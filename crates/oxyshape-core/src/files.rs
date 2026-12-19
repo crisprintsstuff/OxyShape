@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Member, Project, Row};
 
-const FORMAT_VERSION: u32 = 1;
+const BASE_VERSION: u32 = 1;
+const MIRROR_VERSION: u32 = 2;
 const MAX_PROJECT_BYTES: u64 = 128 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -27,7 +28,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     }
     let header: VersionHeader =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    if header.version != FORMAT_VERSION {
+    if !(BASE_VERSION..=MIRROR_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -35,6 +36,9 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     }
     let file: ProjectFile = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     validate(&file.project)?;
+    if file.version == BASE_VERSION && !file.project.recipe().mirrors.is_empty() {
+        return Err("Mirror planes require OxyShape project version 2.".into());
+    }
     Ok(file.project)
 }
 
@@ -51,7 +55,11 @@ pub fn save_project(project: &Project, path: &Path) -> Result<(), String> {
         .unwrap_or_else(|| Path::new("."));
     let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
     let file = ProjectFile {
-        version: FORMAT_VERSION,
+        version: if project.recipe().mirrors.is_empty() {
+            BASE_VERSION
+        } else {
+            MIRROR_VERSION
+        },
         project: project.clone(),
     };
     serde_json::to_writer_pretty(&mut temp, &file).map_err(|error| error.to_string())?;
@@ -93,12 +101,15 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
             rows.extend(
                 stack.primitives[after..group.start]
                     .iter()
-                    .map(|&primitive| Row::Shape { primitive }),
+                    .map(|&primitive| Row::Shape {
+                        primitive,
+                        mirror: None,
+                    }),
             );
             let members = stack.primitives[group.range()]
                 .iter()
                 .copied()
-                .map(Member)
+                .map(Member::from)
                 .collect();
             rows.push(Row::Group {
                 group: oxy_mesh::sdf::Group {
@@ -107,13 +118,17 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
                     ..*group
                 },
                 members,
+                mirror: None,
             });
             after = group.range().end;
         }
         rows.extend(
             stack.primitives[after..]
                 .iter()
-                .map(|&primitive| Row::Shape { primitive }),
+                .map(|&primitive| Row::Shape {
+                    primitive,
+                    mirror: None,
+                }),
         );
         let project = Project {
             rows,
@@ -148,10 +163,9 @@ pub fn bake_glb(project: &Project, path: &Path, name: &str) -> Result<usize, Str
         return Err("Choose a .glb file for the baked mesh.".into());
     }
     let recipe = project.recipe();
-    let mesh = oxy_vdb::model::bake_stack(
-        None,
+    let mesh = oxy_vdb::model::bake_mirrored_stack(
         recipe.stack(),
-        &[],
+        recipe.mirrors,
         project.bake_resolution,
         project.adaptive_detail,
     )?

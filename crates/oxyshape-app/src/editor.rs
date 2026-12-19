@@ -1,22 +1,23 @@
 use eframe::egui;
 use glam::Vec3;
 use oxyshape_core::sdf::{Group, MAX_POSITION, MAX_SIZE, MIN_SIZE, Operation, Primitive, Shape};
-use oxyshape_core::{BAKE_RESOLUTIONS, Project, Row};
+use oxyshape_core::{BAKE_RESOLUTIONS, MirrorPlane, Project, Row};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Selection(pub usize, pub Option<usize>);
 
 pub enum Item<'a> {
-    Shape(&'a mut Primitive),
-    Group(&'a mut Group),
+    Shape(&'a mut Primitive, &'a mut Option<MirrorPlane>),
+    Group(&'a mut Group, &'a mut Option<MirrorPlane>),
 }
 
 pub fn item(project: &mut Project, selection: Selection) -> Option<Item<'_>> {
     match (project.rows.get_mut(selection.0)?, selection.1) {
-        (Row::Shape { primitive }, None) => Some(Item::Shape(primitive)),
-        (Row::Group { group, .. }, None) => Some(Item::Group(group)),
+        (Row::Shape { primitive, mirror }, None) => Some(Item::Shape(primitive, mirror)),
+        (Row::Group { group, mirror, .. }, None) => Some(Item::Group(group, mirror)),
         (Row::Group { members, .. }, Some(index)) => {
-            Some(Item::Shape(&mut members.get_mut(index)?.0))
+            let member = members.get_mut(index)?;
+            Some(Item::Shape(&mut member.primitive, &mut member.mirror))
         }
         _ => None,
     }
@@ -68,7 +69,7 @@ pub fn stack_list(ui: &mut egui::Ui, project: &mut Project, selected: &mut Optio
     for (index, row) in project.rows.iter_mut().enumerate() {
         let parent = Selection(index, None);
         match row {
-            Row::Shape { primitive } => {
+            Row::Shape { primitive, .. } => {
                 row_ui(
                     ui,
                     selected,
@@ -77,7 +78,7 @@ pub fn stack_list(ui: &mut egui::Ui, project: &mut Project, selected: &mut Optio
                     &mut primitive.enabled,
                 );
             }
-            Row::Group { group, members } => {
+            Row::Group { group, members, .. } => {
                 row_ui(ui, selected, parent, "Group", &mut group.enabled);
                 ui.indent(("members", index), |ui| {
                     for (child, member) in members.iter_mut().enumerate() {
@@ -85,8 +86,8 @@ pub fn stack_list(ui: &mut egui::Ui, project: &mut Project, selected: &mut Optio
                             ui,
                             selected,
                             Selection(index, Some(child)),
-                            shape_name(member.0.shape),
-                            &mut member.0.enabled,
+                            shape_name(member.primitive.shape),
+                            &mut member.primitive.enabled,
                         );
                     }
                 });
@@ -146,23 +147,45 @@ pub fn remove(project: &mut Project, selected: Selection) -> Option<Selection> {
 
 pub fn inspector(ui: &mut egui::Ui, target: Item<'_>) {
     match target {
-        Item::Shape(p) => {
+        Item::Shape(p, mirror) => {
             ui.heading(shape_name(p.shape));
             boolean(ui, &mut p.operation, &mut p.blend);
+            mirror_controls(ui, mirror);
             position(ui, &mut p.center);
             if let Some(degrees) = p.shape.degrees_mut() {
                 vector(ui, "Rotation", degrees, -180.0..=180.0, 0.45);
             }
             dimensions(ui, &mut p.shape);
         }
-        Item::Group(g) => {
+        Item::Group(g, mirror) => {
             ui.heading("Group");
             boolean(ui, &mut g.operation, &mut g.blend);
+            mirror_controls(ui, mirror);
             position(ui, &mut g.center);
             vector(ui, "Rotation", &mut g.degrees, -180.0..=180.0, 0.45);
             scalar(ui, "Scale", &mut g.scale, Group::SCALE_RANGE);
         }
     }
+}
+
+fn mirror_controls(ui: &mut egui::Ui, mirror: &mut Option<MirrorPlane>) {
+    ui.horizontal(|ui| {
+        ui.label("Mirror")
+            .on_hover_text("Reflect this operand across a world plane through the origin.");
+        for (label, plane) in [
+            ("Off", None),
+            ("X", Some(MirrorPlane::X)),
+            ("Y", Some(MirrorPlane::Y)),
+            ("Z", Some(MirrorPlane::Z)),
+        ] {
+            let label_text = match plane {
+                None => "Disable symmetry".to_owned(),
+                Some(_) => format!("Mirror across world {label} = 0"),
+            };
+            ui.selectable_value(mirror, plane, label)
+                .on_hover_text(label_text);
+        }
+    });
 }
 
 fn boolean(ui: &mut egui::Ui, operation: &mut Operation, blend: &mut f32) {

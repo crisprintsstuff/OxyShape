@@ -9,13 +9,13 @@ fn grouped_project() -> Project {
         ..Project::default()
     };
     assert!(project.group_with_next(0));
-    let Row::Group { group, members } = &mut project.rows[0] else {
+    let Row::Group { group, members, .. } = &mut project.rows[0] else {
         panic!("expected group");
     };
     group.center = Vec3::new(1.8, -0.3, 0.45);
     group.degrees = Vec3::new(10.0, 20.0, -30.0);
     group.scale = 1.25;
-    members[1].0.blend = 0.06;
+    members[1].primitive.blend = 0.06;
     project
         .add(
             Primitive::new(
@@ -124,10 +124,121 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":2}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":3}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 2")
+            .contains("version 3")
     );
+}
+
+#[test]
+fn mirrored_intersection_reopens_and_bakes_both_sides_on_each_axis() {
+    use oxyshape_core::MirrorPlane;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("intersection.oxyshape");
+    let glb = temp.path().join("intersection.glb");
+    for (plane, axis, ray) in [
+        (MirrorPlane::X, Vec3::X, Vec3::Z),
+        (MirrorPlane::Y, Vec3::Y, Vec3::Z),
+        (MirrorPlane::Z, Vec3::Z, Vec3::Y),
+    ] {
+        let project = Project {
+            rows: vec![
+                Row::Shape {
+                    primitive: Primitive::new(
+                        Shape::Sphere { radius: 1.3 },
+                        Vec3::ZERO,
+                        Operation::Add,
+                    ),
+                    mirror: None,
+                },
+                Row::Shape {
+                    primitive: Primitive {
+                        blend: 0.05,
+                        ..Primitive::new(
+                            Shape::Sphere { radius: 0.37 },
+                            axis * 0.63,
+                            Operation::Intersect,
+                        )
+                    },
+                    mirror: Some(plane),
+                },
+            ],
+            bake_resolution: 64,
+            adaptive_detail: false,
+        };
+        save_project(&project, &path).unwrap();
+        assert_eq!(project, open_project(&path).unwrap());
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("\"version\": 2")
+        );
+        let count = bake_glb(&open_project(&path).unwrap(), &glb, "Mirror").unwrap();
+        let (_, mesh) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+        assert_eq!(mesh.triangle_count(), count);
+        for side in [-1.0, 1.0] {
+            assert!(
+                mesh.raycast(axis * (side * 0.63) + ray * 2.0, -ray)
+                    .is_some()
+            );
+        }
+        assert!(mesh.raycast(ray * 2.0, -ray).is_none());
+    }
+}
+
+#[test]
+fn mirror_of_a_transformed_group_preserves_the_cut_in_both_copies() {
+    use oxyshape_core::MirrorPlane;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("group.oxyshape");
+    let glb = temp.path().join("group.glb");
+    let mut project = Project {
+        bake_resolution: 80,
+        ..Project::default()
+    };
+    assert!(project.group_with_next(0));
+    let Row::Group {
+        group,
+        members,
+        mirror,
+    } = &mut project.rows[0]
+    else {
+        panic!("expected group");
+    };
+    group.center = Vec3::X * 1.4;
+    group.degrees = Vec3::Y * 23.0;
+    group.scale = 0.9;
+    *mirror = Some(MirrorPlane::X);
+    // A disabled child keeps its authoring settings through the file round trip.
+    let cutter = members[1];
+    members.push(oxyshape_core::Member {
+        primitive: Primitive {
+            enabled: false,
+            ..cutter.primitive
+        },
+        mirror: Some(MirrorPlane::Z),
+    });
+    let hole = group.to_world(cutter.primitive.center);
+    let wall = group.to_world(Vec3::new(-0.52, 0.0, 0.0));
+    save_project(&project, &path).unwrap();
+    let reopened = open_project(&path).unwrap();
+    assert_eq!(project, reopened);
+    bake_glb(&reopened, &glb, "Mirrored group").unwrap();
+    let (_, mesh) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+    for sign in [1.0, -1.0] {
+        let mirror = Vec3::new(sign, 1.0, 1.0);
+        assert!(
+            mesh.raycast(hole * mirror + Vec3::Y * 2.0, Vec3::NEG_Y)
+                .is_none()
+        );
+        assert!(
+            mesh.raycast(wall * mirror + Vec3::Y * 2.0, Vec3::NEG_Y)
+                .is_some()
+        );
+    }
+    assert!(mesh.bounds().min.x < -2.0 && mesh.bounds().max.x > 2.0);
 }

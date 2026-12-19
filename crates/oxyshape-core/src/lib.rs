@@ -4,8 +4,9 @@ mod files;
 mod serde_fields;
 
 use glam::Vec3;
+use oxy_mesh::symmetry::Axis;
 pub use oxy_mesh::{Aabb, sdf};
-use sdf::{Group, MAX_SHAPES, Operation, Primitive, Shape, Stack};
+use sdf::{Group, MAX_SHAPES, OperandMirrors, Operation, Primitive, Shape, Stack};
 use serde::{Deserialize, Serialize};
 use serde_fields::{GroupDef, PrimitiveDef};
 
@@ -15,8 +16,40 @@ pub const PROJECT_EXTENSION: &str = "oxyshape";
 pub const BAKE_RESOLUTIONS: [u32; 6] = [32, 64, 128, 256, 384, 512];
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(transparent)]
-pub struct Member(#[serde(with = "PrimitiveDef")] pub Primitive);
+pub struct Member {
+    #[serde(flatten, with = "PrimitiveDef")]
+    pub primitive: Primitive,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mirror: Option<MirrorPlane>,
+}
+
+impl From<Primitive> for Member {
+    fn from(primitive: Primitive) -> Self {
+        Self {
+            primitive,
+            mirror: None,
+        }
+    }
+}
+
+/// Planes perpendicular to a world axis and passing through the origin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MirrorPlane {
+    X,
+    Y,
+    Z,
+}
+
+impl MirrorPlane {
+    fn axis(self) -> Axis {
+        match self {
+            Self::X => Axis::X,
+            Self::Y => Axis::Y,
+            Self::Z => Axis::Z,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -24,11 +57,15 @@ pub enum Row {
     Shape {
         #[serde(with = "PrimitiveDef")]
         primitive: Primitive,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mirror: Option<MirrorPlane>,
     },
     Group {
         #[serde(with = "GroupDef")]
         group: Group,
         members: Vec<Member>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mirror: Option<MirrorPlane>,
     },
 }
 
@@ -56,6 +93,7 @@ impl Default for Project {
             rows: vec![
                 Row::Shape {
                     primitive: Primitive::new(base, Vec3::ZERO, Operation::Add),
+                    mirror: None,
                 },
                 Row::Shape {
                     primitive: Primitive::new(
@@ -63,6 +101,7 @@ impl Default for Project {
                         Vec3::new(0.24, 0.0, 0.06),
                         Operation::Subtract,
                     ),
+                    mirror: None,
                 },
             ],
             bake_resolution: 128,
@@ -75,9 +114,26 @@ impl Default for Project {
 pub struct Recipe {
     pub primitives: Vec<Primitive>,
     pub groups: Vec<Group>,
+    pub mirrors: OperandMirrors,
 }
 
 impl Recipe {
+    fn push(&mut self, primitive: Primitive, mirror: Option<MirrorPlane>) {
+        if let Some(slot) = self.mirrors.shapes.get_mut(self.primitives.len()) {
+            *slot = mirror.map(MirrorPlane::axis);
+        }
+        self.primitives.push(primitive);
+    }
+
+    pub fn bounds(&self) -> Aabb {
+        if self.mirrors.is_empty() {
+            return self.stack().bounds(Aabb::EMPTY);
+        }
+        self.stack()
+            .prepare_with_mirrors(Vec3::ZERO, self.mirrors)
+            .bounds(Aabb::EMPTY)
+    }
+
     pub fn stack(&self) -> Stack<'_> {
         Stack {
             primitives: &self.primitives,
@@ -101,16 +157,25 @@ impl Project {
         let mut recipe = Recipe::default();
         for row in &self.rows {
             match row {
-                Row::Shape { primitive } => recipe.primitives.push(*primitive),
-                Row::Group { group, members } => {
+                Row::Shape { primitive, mirror } => {
+                    recipe.push(*primitive, *mirror);
+                }
+                Row::Group {
+                    group,
+                    members,
+                    mirror,
+                } => {
+                    if let Some(slot) = recipe.mirrors.groups.get_mut(recipe.groups.len()) {
+                        *slot = mirror.map(MirrorPlane::axis);
+                    }
                     recipe.groups.push(Group {
                         start: recipe.primitives.len(),
                         count: members.len(),
                         ..*group
                     });
-                    recipe
-                        .primitives
-                        .extend(members.iter().map(|member| member.0));
+                    for member in members {
+                        recipe.push(member.primitive, member.mirror);
+                    }
                 }
             }
         }
@@ -136,19 +201,28 @@ impl Project {
         if let Some(index) = group_row
             && let Some(Row::Group { members, .. }) = self.rows.get_mut(index)
         {
-            members.push(Member(primitive));
+            members.push(primitive.into());
             return Some((index, Some(members.len() - 1)));
         }
 
-        self.rows.push(Row::Shape { primitive });
+        self.rows.push(Row::Shape {
+            primitive,
+            mirror: None,
+        });
         Some((self.rows.len() - 1, None))
     }
 
     /// The first shape supplies the operation of the group and seeds its field.
     pub fn group_with_next(&mut self, index: usize) -> bool {
         let [
-            Row::Shape { primitive: first },
-            Row::Shape { primitive: second },
+            Row::Shape {
+                primitive: first,
+                mirror: first_mirror,
+            },
+            Row::Shape {
+                primitive: second,
+                mirror: second_mirror,
+            },
             ..,
         ] = self.rows.get(index..).unwrap_or_default()
         else {
@@ -162,9 +236,24 @@ impl Project {
             blend: first.blend,
             ..Group::new(0, 0, first.center)
         };
-        let members = vec![Member(seed), Member(*second)];
-        self.rows
-            .splice(index..index + 2, [Row::Group { group, members }]);
+        let members = vec![
+            Member {
+                primitive: seed,
+                mirror: *first_mirror,
+            },
+            Member {
+                primitive: *second,
+                mirror: *second_mirror,
+            },
+        ];
+        self.rows.splice(
+            index..index + 2,
+            [Row::Group {
+                group,
+                members,
+                mirror: None,
+            }],
+        );
         true
     }
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Mirror a shape or group across a world X, Y, or Z plane. Mirror settings are undoable, saved with the recipe, and shared by the ray-marched preview and mesh bake.
+
 - Edit and group up to 16 primitives with ordered Add, Subtract, and Intersect operations and per-operation blending.
 - Preview the editable stack with OxyBrush Beta’s adaptive ray marcher. Use the move, rotate, and scale gizmo or enter numeric transforms.
 - Save and reopen `.oxyshape` recipes and import saved analytic stacks from Beta `.oxb` projects.
