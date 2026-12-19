@@ -617,3 +617,53 @@ fn color_only_operands_keep_geometry_and_export_ordered_colors_after_reopen() {
         );
     }
 }
+
+#[test]
+fn brush_link_preserves_world_geometry_and_isolates_each_send() {
+    use oxy_io::bridge::{LinkManifest, read_obj_exact};
+    use oxyshape_core::bake_brush_link;
+
+    let project = grouped_project();
+    let name = "../Coupe \"A\" / 形";
+    let first = bake_brush_link(&project, name).unwrap();
+    let second = bake_brush_link(&project, name).unwrap();
+    let link = LinkManifest::load(&first.manifest()).unwrap();
+    assert_eq!(link.app, "OxyShape");
+    assert_eq!(link.objects.len(), 1);
+    let object = &link.objects[0];
+    assert_eq!(object.name, name);
+    assert_eq!(object.obj, link.folder.join("mesh.obj"));
+    assert_eq!(object.result, link.new_pieces.join("mesh.obj"));
+    assert_eq!(object.matrix, glam::Mat4::IDENTITY);
+
+    let (positions, triangles) = read_obj_exact(&object.obj).unwrap();
+    let recipe = project.recipe();
+    let mesh = oxy_vdb::model::bake_colored_stack(
+        recipe.stack(),
+        recipe.mirrors,
+        &recipe.styles,
+        project.bake_resolution,
+        project.adaptive_detail,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(positions, mesh.positions);
+    assert_eq!(triangles, mesh.triangles);
+
+    // Dropping a staged link (e.g. on launch failure) cleans up only its own files.
+    drop(first);
+    assert!(!link.folder.exists());
+    assert!(LinkManifest::load(&second.manifest()).is_ok());
+}
+
+#[test]
+fn brush_link_rejects_invalid_and_empty_recipes() {
+    let mut project = Project {
+        bake_resolution: 0,
+        ..Project::default()
+    };
+    assert!(oxyshape_core::bake_brush_link(&project, "Invalid").is_err());
+    project.bake_resolution = 32;
+    project.rows.clear();
+    assert!(oxyshape_core::bake_brush_link(&project, "Empty").is_err());
+}

@@ -1,7 +1,8 @@
 use std::fs::File;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use oxy_io::bridge;
 use oxy_mesh::sdf::{BlendProfile, Shape, Stack};
 use serde::{Deserialize, Serialize};
 
@@ -210,19 +211,78 @@ pub fn bake_glb(project: &Project, path: &Path, name: &str) -> Result<usize, Str
     {
         return Err("Choose a .glb file for the baked mesh.".into());
     }
+    let mesh = bake_mesh(project)?;
+    let triangles = mesh.triangle_count();
+    oxy_io::export_pieces(&[oxy_io::ExportPiece::new(name, &mesh)], path)
+        .map_err(|error| error.to_string())?;
+    Ok(triangles)
+}
+
+fn bake_mesh(project: &Project) -> Result<oxy_mesh::Mesh, String> {
     let recipe = project.recipe();
-    let mesh = oxy_vdb::model::bake_colored_stack(
+    oxy_vdb::model::bake_colored_stack(
         recipe.stack(),
         recipe.mirrors,
         &recipe.styles,
         project.bake_resolution,
         project.adaptive_detail,
     )?
-    .ok_or("The stack has no surface to bake.")?;
-    let triangles = mesh.triangle_count();
-    oxy_io::export_pieces(&[oxy_io::ExportPiece::new(name, &mesh)], path)
-        .map_err(|error| error.to_string())?;
-    Ok(triangles)
+    .ok_or_else(|| "The stack has no surface to bake.".into())
+}
+
+/// A staged local link. Dropping it removes the files unless the receiver
+/// has been launched and the sender calls `keep`.
+pub struct BrushLink {
+    directory: tempfile::TempDir,
+}
+
+impl BrushLink {
+    pub fn manifest(&self) -> PathBuf {
+        self.directory.path().join("bridge.oxylink.json")
+    }
+
+    /// OxyBrush can forward the link to an existing process and exit before
+    /// that process reads it. Let the system temporary directory own it.
+    pub fn keep(self) {
+        let _ = self.directory.keep();
+    }
+}
+
+pub fn bake_brush_link(project: &Project, name: &str) -> Result<BrushLink, String> {
+    validate(project)?;
+    let mesh = bake_mesh(project)?;
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("oxyshape-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    let link = BrushLink {
+        directory: builder.tempdir().map_err(|e| e.to_string())?,
+    };
+    // Names are display data only. Positions already use OxyBrush world axes.
+    let obj = link.directory.path().join("mesh.obj");
+    bridge::write_obj_ordered(&obj, &mesh.positions, &mesh.triangles, name)
+        .map_err(|e| e.to_string())?;
+    let manifest = serde_json::json!({
+        "format": bridge::MANIFEST_FORMAT,
+        "version": bridge::MANIFEST_VERSION,
+        "app": "OxyShape",
+        "objects": [{
+            "name": name,
+            "obj": "mesh.obj",
+            "result": "out/mesh.obj",
+        }],
+        "new_pieces": "out",
+    });
+    // Publish the manifest last, after the complete OBJ is in place.
+    let mut file =
+        tempfile::NamedTempFile::new_in(link.directory.path()).map_err(|e| e.to_string())?;
+    serde_json::to_writer(&mut file, &manifest).map_err(|e| e.to_string())?;
+    file.persist(link.manifest())
+        .map_err(|e| e.error.to_string())?;
+    Ok(link)
 }
 
 fn validate(project: &Project) -> Result<(), String> {

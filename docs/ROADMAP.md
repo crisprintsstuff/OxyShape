@@ -8,8 +8,9 @@ package rehearsal. [Contributing](../CONTRIBUTING.md)
 OxyShape shares Beta’s analytic evaluator, bake engine, and adaptive
 ray-marched preview. The editor supports primitive stacks, one level of
 groups, gizmo and numeric transforms, undo and redo, and versioned
-`.oxyshape` projects. Import a saved analytic recipe from `.oxb` or bake
-a GLB for OxyBrush. [Modeling and handoff](../README.md#first-modeling-milestone)
+`.oxyshape` projects. Import a saved analytic recipe from `.oxb`, send
+a mesh directly to OxyBrush, or bake a GLB with vertex colors.
+[Modeling and handoff](../README.md#first-modeling-milestone)
 
 Measure viewport redraw and bake time separately before the first package
 release. Extend preview and bake comparisons to dense stacks, thin cuts,
@@ -24,8 +25,7 @@ and complex blends.
   spline sweeps. Shapes and groups can mirror across world X, Y, and Z planes.
 - Set colors per shape or group, paint with color-only operands, and bake GLB vertex colors.
 - Add Emboss, Engrave, Push, and Shell with dimensions in model units.
-- Add local handoff commands and list OxyShape in OxyStudio after a tested
-  prerelease is available.
+- List OxyShape in OxyStudio after a tested prerelease is available.
 
 The workflow and compatibility decisions are in the
 [companion editor RFC](rfcs/0001-companion-editor.md).
