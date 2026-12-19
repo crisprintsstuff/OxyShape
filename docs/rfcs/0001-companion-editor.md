@@ -66,7 +66,10 @@ bakeable in OxyBrush through the transition.
    blend are applied. A mirrored group keeps its internal cuts. Store
    mirror settings in version 2 projects. Version 1 projects open with
    mirrors off, and projects without symmetry can still save as version 1.
-   Add independent top and bottom cylinder radii to support taper and cones.
+   Cylinders expose independent top and bottom radii along local Y. A zero
+   radius makes that end a cone tip. Tapered primitives save in version 3
+   projects. Straight cylinders keep their existing encoding when both radii
+   are equal.
    Add fillet and bevel settings on sharp primitives, followed by a chamfer
    blend between operands.
 3. **Splines and color.** Add a continuous swept solid with editable control

@@ -28,6 +28,17 @@ fn shape_name(shape: Shape) -> &'static str {
         Shape::Sphere { .. } => "Sphere",
         Shape::Box { .. } => "Box",
         Shape::Cylinder { .. } => "Cylinder",
+        Shape::TaperedCylinder {
+            bottom_radius,
+            top_radius,
+            ..
+        } => {
+            if bottom_radius == 0.0 || top_radius == 0.0 {
+                "Cone"
+            } else {
+                "Tapered cylinder"
+            }
+        }
         Shape::Capsule { .. } => "Capsule",
         Shape::RoundedBox { .. } => "Rounded box",
     }
@@ -211,13 +222,60 @@ fn dimensions(ui: &mut egui::Ui, shape: &mut Shape) {
             *rounding = rounding.min(size.min_element() * 0.5);
             scalar(ui, "Rounding", rounding, 0.0..=size.min_element() * 0.5);
         }
-        Shape::Cylinder { radius, height, .. } => {
-            scalar(ui, "Radius", radius, range.clone());
-            scalar(ui, "Height", height, range);
+        Shape::Cylinder {
+            radius,
+            height,
+            degrees,
+        } => {
+            *shape = cylinder_dimensions(ui, *radius, *radius, *height, *degrees);
+        }
+        Shape::TaperedCylinder {
+            bottom_radius,
+            top_radius,
+            height,
+            degrees,
+        } => {
+            *shape = cylinder_dimensions(ui, *bottom_radius, *top_radius, *height, *degrees);
         }
         Shape::Capsule { radius, length, .. } => {
             scalar(ui, "Radius", radius, range);
             scalar(ui, "Length", length, 0.0..=MAX_SIZE);
+        }
+    }
+}
+
+fn cylinder_dimensions(
+    ui: &mut egui::Ui,
+    mut bottom_radius: f32,
+    mut top_radius: f32,
+    mut height: f32,
+    degrees: Vec3,
+) -> Shape {
+    // One end may narrow to a point. Keep enough radius at the other
+    // end to enclose a volume.
+    let min_for = |other| if other < MIN_SIZE { MIN_SIZE } else { 0.0 };
+    let bottom_min = min_for(top_radius);
+    scalar(
+        ui,
+        "Bottom radius",
+        &mut bottom_radius,
+        bottom_min..=MAX_SIZE,
+    );
+    let top_min = min_for(bottom_radius);
+    scalar(ui, "Top radius", &mut top_radius, top_min..=MAX_SIZE);
+    scalar(ui, "Height", &mut height, MIN_SIZE..=MAX_SIZE);
+    if bottom_radius == top_radius {
+        Shape::Cylinder {
+            radius: bottom_radius,
+            height,
+            degrees,
+        }
+    } else {
+        Shape::TaperedCylinder {
+            bottom_radius,
+            top_radius,
+            height,
+            degrees,
         }
     }
 }
