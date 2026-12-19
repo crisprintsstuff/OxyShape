@@ -3,6 +3,7 @@
     windows_subsystem = "windows"
 )]
 
+mod bake;
 mod editor;
 mod gizmo;
 #[cfg(target_os = "macos")]
@@ -20,9 +21,10 @@ use eframe::{
 use glam::Vec3;
 use oxyshape_core::sdf::{MAX_SHAPES, Operation, Primitive};
 use oxyshape_core::{
-    BrushRecipe, PROJECT_EXTENSION, Project, Row, bake_glb, open_brush_recipes, open_project,
+    BrushRecipe, PROJECT_EXTENSION, Project, Row, open_brush_recipes, open_project,
 };
 
+use bake::{BakeOutput, BakeTarget};
 use editor::{Selection, item};
 use gizmo::{Gizmo, Handle};
 use preview::Preview;
@@ -41,6 +43,7 @@ enum Action {
     Save,
     SaveAs,
     Bake,
+    Send,
     Undo,
     Redo,
     Frame,
@@ -54,6 +57,7 @@ const FILE_ACTIONS: &[(&str, Action)] = &[
     ("Save", Action::Save),
     ("Save as…", Action::SaveAs),
     ("Bake mesh for OxyBrush…", Action::Bake),
+    ("Send to OxyBrush", Action::Send),
 ];
 const EDIT_ACTIONS: &[(&str, Action)] = &[("Undo", Action::Undo), ("Redo", Action::Redo)];
 
@@ -73,7 +77,8 @@ struct OxyShapeApp {
     local_axes: bool,
     pending: Option<Action>,
     recipes: Vec<BrushRecipe>,
-    bake: Option<mpsc::Receiver<Result<String, String>>>,
+    brush_path: Option<PathBuf>,
+    bake: Option<mpsc::Receiver<Result<BakeOutput, String>>>,
     status: Result<String, String>,
     allow_close: bool,
     #[cfg(target_os = "macos")]
@@ -95,6 +100,7 @@ impl OxyShapeApp {
             local_axes: false,
             pending: None,
             recipes: Vec::new(),
+            brush_path: std::env::var_os("OXYBRUSH_PATH").map(PathBuf::from),
             bake: None,
             status: Ok(String::new()),
             allow_close: false,
@@ -107,7 +113,9 @@ impl OxyShapeApp {
         match action {
             Action::Undo => self.doc.can_undo(),
             Action::Redo => self.doc.can_redo(),
-            Action::Bake => self.bake.is_none() && !self.doc.current.project.rows.is_empty(),
+            Action::Bake | Action::Send => {
+                self.bake.is_none() && !self.doc.current.project.rows.is_empty()
+            }
             _ => true,
         }
     }
@@ -184,7 +192,7 @@ impl OxyShapeApp {
             Action::Save | Action::SaveAs => {
                 self.save(matches!(action, Action::SaveAs));
             }
-            Action::Bake => self.bake(ctx),
+            Action::Bake | Action::Send => self.bake(ctx, action),
             Action::Undo => {
                 if self.doc.undo() {
                     self.preview.change();
@@ -218,20 +226,28 @@ impl OxyShapeApp {
         self.status.is_ok()
     }
 
-    fn bake(&mut self, ctx: &egui::Context) {
-        if self.bake.is_some() || self.doc.current.project.rows.is_empty() {
+    fn bake(&mut self, ctx: &egui::Context, action: Action) {
+        if !self.enabled(action) {
             return;
         }
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("GLB mesh", &["glb"])
-            .set_file_name(format!("{}.glb", self.doc.name))
-            .set_title("Bake mesh for OxyBrush")
-            .save_file()
-        else {
-            return;
+        let target = if matches!(action, Action::Send) {
+            let Some(path) = self.brush_path.take().or_else(bake::pick_oxybrush) else {
+                return;
+            };
+            bake::executable(path).map(BakeTarget::Brush)
+        } else {
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter("GLB mesh", &["glb"])
+                .set_file_name(format!("{}.glb", self.doc.name))
+                .set_title("Bake mesh for OxyBrush")
+                .save_file()
+            else {
+                return;
+            };
+            output_path(path, "glb").map(BakeTarget::Glb)
         };
-        let path = match output_path(path, "glb") {
-            Ok(path) => path,
+        let target = match target {
+            Ok(target) => target,
             Err(error) => {
                 self.status = Err(error);
                 return;
@@ -247,9 +263,7 @@ impl OxyShapeApp {
             name, project.bake_resolution
         ));
         std::thread::spawn(move || {
-            let result = bake_glb(&project, &path, &name).map(|count| {
-                format!("Baked {count} triangles. In OxyBrush, choose File → Import mesh as piece…")
-            });
+            let result = target.run(&project, name);
             let _ = tx.send(result);
             ctx.request_repaint();
         });
@@ -259,7 +273,15 @@ impl OxyShapeApp {
         if let Some(bake) = &self.bake {
             match bake.try_recv() {
                 Ok(result) => {
-                    self.status = result;
+                    self.status = result.map(|output| match output {
+                        BakeOutput::Glb(count) => format!(
+                            "Baked {count} triangles. In OxyBrush, choose File → Import mesh as piece…"
+                        ),
+                        BakeOutput::Sent { path, name } => {
+                            self.brush_path = Some(path);
+                            format!("Asked OxyBrush to open {name} (geometry only).")
+                        }
+                    });
                     self.bake = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -373,15 +395,18 @@ impl OxyShapeApp {
                 }
                 ui.heading("Mesh bake");
                 editor::bake_settings(ui, project);
-                if ui
-                    .add_enabled(
-                        self.bake.is_none() && !project.rows.is_empty(),
-                        egui::Button::new("Bake GLB…"),
-                    )
-                    .clicked()
-                {
-                    action = Some(Action::Bake);
-                }
+                ui.add_enabled_ui(self.bake.is_none() && !project.rows.is_empty(), |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Bake GLB…").clicked() {
+                            action = Some(Action::Bake);
+                        }
+                        if ui.button("Send to OxyBrush")
+                            .on_hover_text("Send a baked mesh without vertex colors. Use Bake GLB to keep colors.")
+                            .clicked() {
+                            action = Some(Action::Send);
+                        }
+                    });
+                });
             });
         self.track_change(ui.ctx(), before);
         action

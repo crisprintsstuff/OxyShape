@@ -12,6 +12,27 @@ silhouette in a live viewport, then bake a mesh for sculpting in OxyBrush.
 4. Choose **File → Save** to keep the editable recipe in a `.oxyshape` project. To copy an existing analytic stack from OxyBrush Beta, choose **File → Import OxyBrush recipe…** and select a piece. OxyShape reads the saved stack and warns if the piece’s mesh was edited after baking. Converted mesh fields and volume brush strokes require a future sampled preview.
 5. Set the resolution in **Mesh bake** and choose **Bake GLB…**. In OxyBrush, choose **File → Import mesh as piece…** and open the GLB. The `.oxyshape` project remains editable for later bakes. If OxyBrush reports scaling the GLB to match a scene with very different units, undo the scale adjustment once to keep the baked size.
 
+### Send to OxyBrush
+
+Choose **File → Send to OxyBrush** or **Send to OxyBrush** in **Mesh bake**.
+On first use, select your trusted OxyBrush application (on Linux, the
+`oxybrush` binary, on Windows, `oxybrush.exe` or `oxybrush-beta.exe`, and
+on macOS, `OxyBrush.app`). OxyShape remembers the choice for this session.
+You can also set `OXYBRUSH_PATH` to the absolute application path before launch.
+
+Each send bakes the current edits at the selected resolution and asks
+OxyBrush to open a new mesh through its local bridge. Save your sculpt as
+an OxyBrush project. The link is one-way. **Send back** does not update
+the editable OxyShape recipe.
+
+The bridge carries geometry only. Use **Bake GLB…** to keep vertex colors
+or to transfer files between sandboxed apps such as Flatpaks. Each successful
+launch leaves a separate `oxyshape-*` folder in the system temporary directory
+so an existing window can read it. You can remove that folder after closing
+the linked document.
+
+### Modeling controls
+
 Select **Add shape → Spline** to sweep a round solid through two to eight
 control points. Drag the points in the viewport, or select a numbered
 point and edit its **Local position** in the inspector. **Insert point**

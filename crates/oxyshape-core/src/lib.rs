@@ -13,7 +13,10 @@ use sdf::{
 use serde::{Deserialize, Serialize};
 use serde_fields::{GroupDef, PrimitiveDef, StyleDef, style_is_default};
 
-pub use files::{BrushRecipe, bake_glb, open_brush_recipes, open_project, save_project};
+pub use files::{
+    BrushLink, BrushRecipe, bake_brush_link, bake_glb, open_brush_recipes, open_project,
+    save_project,
+};
 
 pub const PROJECT_EXTENSION: &str = "oxyshape";
 pub const BAKE_RESOLUTIONS: [u32; 6] = [32, 64, 128, 256, 384, 512];

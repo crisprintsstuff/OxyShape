@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Send a baked mesh directly to a local OxyBrush window from File or Mesh bake. Use GLB export for vertex colors.
+
 - Drag the shaft or tip of a move arrow to translate a shape or group in the viewport.
 
 - Add per-shape and group color, color-only Boolean masks, and baked GLB vertex colors.

@@ -49,9 +49,27 @@ Import an existing recipe from a Beta `.oxb` piece. If the sculpted surface
 has diverged from the recipe, let the artist choose the saved recipe. Copy it into a new OxyShape project and
 preserve the original OxyBrush project. Mesh sources and volume brush strokes
 require the later sampled-volume workflow. For the first handoff,
-bake to a mesh format OxyBrush already imports, such as GLB. A later
-**Send to OxyBrush** action can use the suite's local bridge to open the
-bake as a separate piece. Keep existing editable SDF projects readable and
+bake to a mesh format OxyBrush already imports, such as GLB.
+
+**Send to OxyBrush** takes a snapshot of the current recipe and uses the
+same background bake as GLB export. The user chooses the local OxyBrush
+application, either in a file picker or through `OXYBRUSH_PATH`. Launch it
+directly with `--link` and the manifest path as separate arguments. A
+project cannot choose an executable or supply a filesystem path.
+
+Use the existing MIT or Apache-2.0 licensed `oxy-io` bridge format and
+ordered OBJ writer. Each send creates a unique temporary folder. Write
+`mesh.obj` in world coordinates, then atomically publish a version 1
+`bridge.oxylink.json` with one object, the default identity matrix and
+return paths inside the folder. Remove the staging folder on failure.
+Keep it after launch because the launcher can exit before a running
+window reads the request. A fresh manifest path also lets OxyBrush open
+a new snapshot instead of focusing a previously linked tab.
+
+This is a one-way geometry handoff. The receiver's OBJ reader omits
+vertex colors. Keep GLB export for color and sandboxed installations.
+OxyShape never applies returned polygon edits to an analytic recipe.
+Keep existing editable SDF projects readable and
 bakeable in OxyBrush through the transition.
 [OxyBrush bridge RFC](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/main/docs/rfcs/0010-blender-bridge.md)
 
