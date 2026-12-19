@@ -22,8 +22,7 @@ and complex blends.
 - Primitive profiles include cylinder taper, box and straight-cylinder
   fillets and chamfers, smooth or chamfered Boolean blends, and editable
   spline sweeps. Shapes and groups can mirror across world X, Y, and Z planes.
-- Add per-shape color with color-only operands.
-  Bake the result as vertex colors.
+- Set colors per shape or group, paint with color-only operands, and bake GLB vertex colors.
 - Add Emboss, Engrave, Push, and Shell with dimensions in model units.
 - Add local handoff commands and list OxyShape in OxyStudio after a tested
   prerelease is available.

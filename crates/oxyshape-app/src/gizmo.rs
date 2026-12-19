@@ -224,7 +224,7 @@ impl Handle {
             return;
         };
         match target {
-            Item::Shape(p, _) => match self.mode {
+            Item::Shape(p, ..) => match self.mode {
                 Mode::Move => {
                     let axis = if local {
                         p.shape.rotation() * unit
@@ -246,7 +246,7 @@ impl Handle {
                 }
                 Mode::Scale => scale_shape(&mut p.shape, self.axis, 1.0 + snap_to(amount, 0.1)),
             },
-            Item::Group(g, _) => match self.mode {
+            Item::Group(g, ..) => match self.mode {
                 Mode::Move => {
                     let axis = if local { g.rotation() * unit } else { unit };
                     g.center = (g.center + axis * snap_to(amount, 0.1))

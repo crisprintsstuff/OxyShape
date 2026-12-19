@@ -1,5 +1,7 @@
 use glam::Vec3;
-use oxy_mesh::sdf::{BlendProfile, EdgeProfile, Group, Operation, Primitive, Shape, SplinePoints};
+use oxy_mesh::sdf::{
+    BlendProfile, EdgeProfile, Group, OperandStyle, Operation, Primitive, Shape, SplinePoints,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
@@ -134,4 +136,17 @@ pub(super) struct GroupDef {
     #[serde(default, skip_serializing_if = "is_smooth", with = "BlendProfileDef")]
     blend_profile: BlendProfile,
     enabled: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(remote = "OperandStyle")]
+pub(super) struct StyleDef {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    color: Option<[u8; 3]>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    paint_only: bool,
+}
+
+pub(super) fn style_is_default(value: &OperandStyle) -> bool {
+    *value == OperandStyle::default()
 }

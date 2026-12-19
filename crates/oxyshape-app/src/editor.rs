@@ -2,7 +2,7 @@ use eframe::egui;
 use glam::Vec3;
 use oxyshape_core::sdf::{
     BlendProfile, EdgeProfile, Group, MAX_POSITION, MAX_SIZE, MAX_SPLINE_CONTROLS, MIN_SIZE,
-    Operation, Primitive, Shape, SplinePoints,
+    OperandStyle, Operation, Primitive, Shape, SplinePoints,
 };
 use oxyshape_core::{BAKE_RESOLUTIONS, MirrorPlane, Project, Row};
 
@@ -10,17 +10,44 @@ use oxyshape_core::{BAKE_RESOLUTIONS, MirrorPlane, Project, Row};
 pub struct Selection(pub usize, pub Option<usize>);
 
 pub enum Item<'a> {
-    Shape(&'a mut Primitive, &'a mut Option<MirrorPlane>),
-    Group(&'a mut Group, &'a mut Option<MirrorPlane>),
+    Shape(
+        &'a mut Primitive,
+        &'a mut Option<MirrorPlane>,
+        &'a mut OperandStyle,
+    ),
+    Group(
+        &'a mut Group,
+        &'a mut Option<MirrorPlane>,
+        &'a mut OperandStyle,
+    ),
 }
 
 pub fn item(project: &mut Project, selection: Selection) -> Option<Item<'_>> {
     match (project.rows.get_mut(selection.0)?, selection.1) {
-        (Row::Shape { primitive, mirror }, None) => Some(Item::Shape(primitive, mirror)),
-        (Row::Group { group, mirror, .. }, None) => Some(Item::Group(group, mirror)),
+        (
+            Row::Shape {
+                primitive,
+                mirror,
+                style,
+            },
+            None,
+        ) => Some(Item::Shape(primitive, mirror, style)),
+        (
+            Row::Group {
+                group,
+                mirror,
+                style,
+                ..
+            },
+            None,
+        ) => Some(Item::Group(group, mirror, style)),
         (Row::Group { members, .. }, Some(index)) => {
             let member = members.get_mut(index)?;
-            Some(Item::Shape(&mut member.primitive, &mut member.mirror))
+            Some(Item::Shape(
+                &mut member.primitive,
+                &mut member.mirror,
+                &mut member.style,
+            ))
         }
         _ => None,
     }
@@ -174,9 +201,15 @@ pub fn remove(project: &mut Project, selected: Selection) -> Option<Selection> {
 
 pub fn inspector(ui: &mut egui::Ui, target: Item<'_>, selected_point: &mut usize) {
     match target {
-        Item::Shape(p, mirror) => {
+        Item::Shape(p, mirror, style) => {
             ui.heading(shape_name(p.shape));
-            boolean(ui, &mut p.operation, &mut p.blend, &mut p.blend_profile);
+            boolean(
+                ui,
+                &mut p.operation,
+                &mut p.blend,
+                &mut p.blend_profile,
+                style,
+            );
             mirror_controls(ui, mirror);
             position(ui, &mut p.center);
             if let Some(degrees) = p.shape.degrees_mut() {
@@ -184,9 +217,15 @@ pub fn inspector(ui: &mut egui::Ui, target: Item<'_>, selected_point: &mut usize
             }
             dimensions(ui, &mut p.shape, selected_point);
         }
-        Item::Group(g, mirror) => {
+        Item::Group(g, mirror, style) => {
             ui.heading("Group");
-            boolean(ui, &mut g.operation, &mut g.blend, &mut g.blend_profile);
+            boolean(
+                ui,
+                &mut g.operation,
+                &mut g.blend,
+                &mut g.blend_profile,
+                style,
+            );
             mirror_controls(ui, mirror);
             position(ui, &mut g.center);
             vector(ui, "Rotation", &mut g.degrees, -180.0..=180.0, 0.45);
@@ -220,23 +259,55 @@ fn boolean(
     operation: &mut Operation,
     blend: &mut f32,
     profile: &mut BlendProfile,
+    style: &mut OperandStyle,
 ) {
-    ui.horizontal(|ui| {
-        ui.selectable_value(operation, Operation::Add, "Add");
-        ui.selectable_value(operation, Operation::Subtract, "Subtract");
-        ui.selectable_value(operation, Operation::Intersect, "Intersect");
-    });
     ui.horizontal_wrapped(|ui| {
-        ui.label("Blend");
-        ui.selectable_value(profile, BlendProfile::Smooth, "Smooth");
-        ui.selectable_value(profile, BlendProfile::Chamfer, "Chamfer");
-        ui.add(
-            egui::DragValue::new(blend)
-                .range(0.0..=MAX_SIZE)
-                .speed(0.015)
-                .max_decimals(3),
-        )
-        .on_hover_text("Blend width in model units. Zero gives a sharp join.");
+        for (value, label) in [
+            (Operation::Add, "Add"),
+            (Operation::Subtract, "Subtract"),
+            (Operation::Intersect, "Intersect"),
+        ] {
+            if ui
+                .selectable_label(!style.paint_only && *operation == value, label)
+                .clicked()
+            {
+                *operation = value;
+                style.paint_only = false;
+            }
+        }
+        if ui
+            .selectable_label(style.paint_only, "Color only")
+            .on_hover_text("Paint the existing surface inside this operand.")
+            .clicked()
+        {
+            style.paint_only = true;
+            style.color.get_or_insert([71, 153, 229]);
+        }
+    });
+    if style.paint_only {
+        scalar(ui, "Color falloff", blend, 0.0..=MAX_SIZE);
+    } else {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Blend");
+            ui.selectable_value(profile, BlendProfile::Smooth, "Smooth");
+            ui.selectable_value(profile, BlendProfile::Chamfer, "Chamfer");
+            ui.add(
+                egui::DragValue::new(blend)
+                    .range(0.0..=MAX_SIZE)
+                    .speed(0.015)
+                    .max_decimals(3),
+            )
+            .on_hover_text("Blend width in model units. Zero gives a sharp join.");
+        });
+    }
+    ui.horizontal(|ui| {
+        let mut custom = style.color.is_some();
+        if ui.checkbox(&mut custom, "Color").changed() {
+            style.color = custom.then_some([255; 3]);
+        }
+        if let Some(color) = &mut style.color {
+            ui.color_edit_button_srgb(color);
+        }
     });
 }
 
