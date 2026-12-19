@@ -1,0 +1,21 @@
+[package]
+name = "oxyshape-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+glam.workspace = true
+oxy-doc.workspace = true
+oxy-io.workspace = true
+oxy-mesh.workspace = true
+oxy-vdb.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

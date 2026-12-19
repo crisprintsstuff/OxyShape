@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Edit and group up to 16 primitives with ordered Add, Subtract, and Intersect operations and per-operation blending.
+- Preview the editable stack with OxyBrush Beta’s adaptive ray marcher. Use the move, rotate, and scale gizmo or enter numeric transforms.
+- Save and reopen `.oxyshape` recipes and import saved analytic stacks from Beta `.oxb` projects.
+- Bake a GLB in the background for OxyBrush’s **Import mesh as piece…** command.
+
 - Establish the OxyShape desktop shell, suite contribution rules, and
   cross-platform package rehearsal.
 - Document the SDF modeling and OxyBrush handoff milestones in

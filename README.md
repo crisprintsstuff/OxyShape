@@ -4,12 +4,18 @@ OxyShape is a standalone signed distance field (SDF) modeling companion to
 OxyBrush. Build models from editable primitive stacks and groups, refine the
 silhouette in a live viewport, then bake a mesh for sculpting in OxyBrush.
 
-## Development status
+## First modeling milestone
 
-The repository currently builds a desktop development shell and rehearses
-the installer and portable packages. The first modeling milestone is an
-editable primitive stack with a ray-marched viewport, save and reopen, and
-a mesh handoff to OxyBrush.
+1. Launch OxyShape to try a rounded box with a cylinder cut. Choose **File → New** for an empty stack.
+2. Use **Add shape** for a Sphere, Box, Cylinder, Capsule, or Rounded box. Select a row to edit its dimensions, transform, Boolean operation, and blend. The stack evaluates from top to bottom. Use the checkbox to disable a shape and **Group with next** to combine two adjacent shapes into an editable group. **Add shape** adds to the group while the group or one of its members is selected.
+3. Drag an arrow to move, an arc to rotate, or a square to scale. **View → Local gizmo axes** switches move and rotation to local coordinates. Scale uses the shape’s axes. Hold **Shift** to snap during a drag or press **Escape** to cancel. The inspector also accepts numeric input.
+4. Choose **File → Save** to keep the editable recipe in a `.oxyshape` project. To copy an existing analytic stack from OxyBrush Beta, choose **File → Import OxyBrush recipe…** and select a piece. OxyShape reads the saved stack and warns if the piece’s mesh was edited after baking. Converted mesh fields and volume brush strokes require a future sampled preview.
+5. Set the resolution in **Mesh bake** and choose **Bake GLB…**. In OxyBrush, choose **File → Import mesh as piece…** and open the GLB. The `.oxyshape` project remains editable for later bakes. If OxyBrush reports scaling the GLB to match a scene with very different units, undo the scale adjustment once to keep the baked size.
+
+Drag empty viewport space to orbit, use middle or right drag to pan, scroll
+to zoom, and press **F** to frame the model. Use **Edit → Undo / Redo**
+after a modeling edit. The ray-marched viewport settles to full quality
+after edits or camera motion.
 
 [OxyShape roadmap](docs/ROADMAP.md) · [Companion editor RFC](docs/rfcs/0001-companion-editor.md)
 
