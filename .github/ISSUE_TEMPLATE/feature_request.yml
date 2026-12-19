@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest an improvement to OxyShape
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: What are you trying to make?
+      description: Describe your workflow and where you get stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What would help?
+    validations:
+      required: true

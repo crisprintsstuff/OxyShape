@@ -1,0 +1,28 @@
+name: Bug report
+description: Report a reproducible OxyShape problem
+body:
+  - type: input
+    id: version
+    attributes:
+      label: OxyShape version
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and version
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the shape stack or package type if it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true

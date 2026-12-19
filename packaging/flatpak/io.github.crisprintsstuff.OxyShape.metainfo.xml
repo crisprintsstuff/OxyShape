@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.crisprintsstuff.OxyShape</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>OxyShape</name>
+  <summary>Build models from editable shapes and volumes</summary>
+  <developer id="io.github.crisprintsstuff">
+    <name>Oxytocin Labs</name>
+  </developer>
+  <description>
+    <p>OxyShape is an SDF modeling companion to OxyBrush. This development build verifies the desktop window and installation packages.</p>
+  </description>
+  <launchable type="desktop-id">io.github.crisprintsstuff.OxyShape.desktop</launchable>
+  <url type="homepage">https://github.com/crisprintsstuff/OxyShape</url>
+  <url type="bugtracker">https://github.com/crisprintsstuff/OxyShape/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>
