@@ -1,0 +1,82 @@
+# RFC 0001 · OxyShape as an OxyBrush companion
+
+**Status** · Proposed editor workflow
+
+## Product boundary
+
+Build OxyShape as a standalone desktop editor for editable signed distance
+field models. Give it a large viewport, an ordered shape stack, and an
+inspector for the selected shape or group. Follow the suite's native menus,
+navigation, shortcuts, and panel conventions. Give OxyBrush a clear handoff
+for polygonal sculpting, remeshing, and paint. [Suite design guide](../DESIGN.md)
+
+Use one transform gizmo with distinct move, rotate, and scale handles.
+Keep numeric fields, local and world axes, snapping, and Escape to cancel
+a gesture. Reordering a shape or group changes the result immediately
+and takes one undo step. A group evaluates its own stack before its
+operation is applied at the group's position in the parent stack.
+
+## Share the engine
+
+OxyBrush Beta already has Sphere, Box, Cylinder, Capsule, and Rounded Box,
+editable transforms, reorder and enable controls, and one-level groups.
+Its GPU preview covers analytic primitive stacks. Converted meshes and
+volume brush strokes use the sampled mesh preview.
+
+Share the primitive and group types from `oxy-mesh`, evaluation and meshing
+from `oxy-vdb`, and analytic preview from `oxy-render`. Keep OxyShape's
+document and selection state in its desktop app. Extract shared entry
+points in OxyBrush Beta where desktop state and evaluation are tied
+together, then pin compatible crate revisions. Check each shape and
+operation against CPU evaluation, the GPU preview, and a mesh bake.
+[OxyBrush SDF modeling RFC](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/main/docs/rfcs/0082-sdf-modeling.md)
+
+Start with adaptive tracing during motion and full quality after it stops.
+Track frame time, redraw latency, and memory with small and large stacks,
+thin cuts, and overlapping blends. Benchmark the bake separately. Add
+direct rendering of edited volume tiles after the analytic and sampled
+paths agree on shared test cases.
+
+## Projects and handoff
+
+Store the ordered recipe as the authoritative model in a versioned OxyShape
+project. Save shapes, groups, transforms, operations, enable state, and
+bake preferences. Save atomically and verify that earlier projects reopen.
+
+Import an existing recipe from a Beta `.oxb` piece. If the sculpted surface
+has diverged from the recipe, let the artist choose the saved recipe or
+a mesh as the source. Preserve the original project. For the first handoff,
+bake to a mesh format OxyBrush already imports, such as GLB. A later
+**Send to OxyBrush** action can use the suite's local bridge to open the
+bake as a separate piece. Keep existing editable SDF projects readable and
+bakeable in OxyBrush through the transition.
+[OxyBrush bridge RFC](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/main/docs/rfcs/0010-blender-bridge.md)
+
+## Feature order
+
+1. **Editable modeling and handoff.** Port the current primitives, stack,
+   and groups. Add the unified gizmo, project round trip, and bake export.
+   Compare both apps on order, transforms, group Booleans, and model scale.
+2. **Symmetry and profiles.** Mirror editable shapes or groups across
+   selectable planes. Add independent top and bottom cylinder radii to
+   support taper and cones. Add fillet and bevel settings on sharp
+   primitives, followed by a chamfer blend between operands.
+3. **Splines and color.** Add a continuous swept solid with editable control
+   points and radius. Give shapes an adjustable color, with defined stack
+   and group precedence. A color-only operation colors the existing surface
+   inside its operand. Use the same color computation in the viewport and
+   bake it to vertex colors for export.
+4. **Volume operations.** Emboss and Engrave raise or cut a footprint on
+   the preceding surface with a height or depth. Push creates adjustable
+   clearance around an operand in the preceding geometry. Shell makes the
+   preceding result hollow with a model-space wall thickness.
+
+## First milestone verification
+
+- Reorder a subtractive shape, then undo.
+- Transform a group containing a subtractive member.
+- Save and reopen the model, then compare the settled preview and bake.
+- Import a Beta recipe and open the baked mesh in OxyBrush. Check scale,
+  orientation, and the original project.
+- Rehearse the suite packages and exercise the desktop window on Windows,
+  macOS, and Linux before the first installable build.

@@ -1,0 +1,17 @@
+/target
+**/*.rs.bk
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.user
+*.log
+/dist
+/flatpak-repo
+/flatpak-build
+/.flatpak-builder
+/linux-build
+/packaging/flatpak/oxyshape

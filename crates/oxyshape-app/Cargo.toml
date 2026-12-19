@@ -1,0 +1,19 @@
+[package]
+name = "oxyshape-app"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "OxyShape desktop editor"
+publish = false
+
+[[bin]]
+name = "oxyshape"
+path = "src/main.rs"
+
+[dependencies]
+eframe.workspace = true
+
+[lints]
+workspace = true

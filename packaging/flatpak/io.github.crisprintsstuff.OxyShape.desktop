@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=OxyShape
+Comment=Build models from editable shapes and volumes
+Exec=oxyshape
+Icon=io.github.crisprintsstuff.OxyShape
+Terminal=false
+Categories=Graphics;3DGraphics;
