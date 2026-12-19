@@ -12,6 +12,7 @@ const MIRROR_VERSION: u32 = 2;
 const TAPER_VERSION: u32 = 3;
 const EDGE_PROFILE_VERSION: u32 = 4;
 const CHAMFER_BLEND_VERSION: u32 = 5;
+const SPLINE_VERSION: u32 = 6;
 const MAX_PROJECT_BYTES: u64 = 128 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -31,7 +32,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     }
     let header: VersionHeader =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    if !(BASE_VERSION..=CHAMFER_BLEND_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=SPLINE_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -50,6 +51,13 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
 
 fn project_version(project: &Project) -> u32 {
     let recipe = project.recipe();
+    if recipe
+        .primitives
+        .iter()
+        .any(|p| matches!(p.shape, Shape::Spline { .. }))
+    {
+        return SPLINE_VERSION;
+    }
     if recipe
         .primitives
         .iter()

@@ -1,7 +1,8 @@
 use eframe::egui;
 use glam::Vec3;
 use oxyshape_core::sdf::{
-    BlendProfile, EdgeProfile, Group, MAX_POSITION, MAX_SIZE, MIN_SIZE, Operation, Primitive, Shape,
+    BlendProfile, EdgeProfile, Group, MAX_POSITION, MAX_SIZE, MAX_SPLINE_CONTROLS, MIN_SIZE,
+    Operation, Primitive, Shape, SplinePoints,
 };
 use oxyshape_core::{BAKE_RESOLUTIONS, MirrorPlane, Project, Row};
 
@@ -28,6 +29,7 @@ pub fn item(project: &mut Project, selection: Selection) -> Option<Item<'_>> {
 fn shape_name(shape: Shape) -> &'static str {
     match shape {
         Shape::Sphere { .. } => "Sphere",
+        Shape::Spline { .. } => "Spline",
         Shape::Box { .. } => "Box",
         Shape::Cylinder { .. } | Shape::ProfiledCylinder { .. } => "Cylinder",
         Shape::TaperedCylinder {
@@ -68,6 +70,17 @@ pub fn shape_menu(ui: &mut egui::Ui) -> Option<Shape> {
         Shape::RoundedBox {
             size: Vec3::ONE,
             rounding: 0.15,
+            degrees,
+        },
+        Shape::Spline {
+            controls: SplinePoints::new(&[
+                Vec3::new(-0.81, -0.30, 0.0),
+                Vec3::new(-0.34, 0.33, 0.10),
+                Vec3::new(0.31, 0.25, 0.28),
+                Vec3::new(0.79, -0.32, 0.06),
+            ])
+            .expect("starter spline controls are valid"),
+            radius: 0.18,
             degrees,
         },
     ];
@@ -159,7 +172,7 @@ pub fn remove(project: &mut Project, selected: Selection) -> Option<Selection> {
     (!project.rows.is_empty()).then(|| Selection(row.min(project.rows.len() - 1), None))
 }
 
-pub fn inspector(ui: &mut egui::Ui, target: Item<'_>) {
+pub fn inspector(ui: &mut egui::Ui, target: Item<'_>, selected_point: &mut usize) {
     match target {
         Item::Shape(p, mirror) => {
             ui.heading(shape_name(p.shape));
@@ -169,7 +182,7 @@ pub fn inspector(ui: &mut egui::Ui, target: Item<'_>) {
             if let Some(degrees) = p.shape.degrees_mut() {
                 vector(ui, "Rotation", degrees, -180.0..=180.0, 0.45);
             }
-            dimensions(ui, &mut p.shape);
+            dimensions(ui, &mut p.shape, selected_point);
         }
         Item::Group(g, mirror) => {
             ui.heading("Group");
@@ -231,10 +244,16 @@ fn position(ui: &mut egui::Ui, value: &mut Vec3) {
     vector(ui, "Position", value, -MAX_POSITION..=MAX_POSITION, 0.015);
 }
 
-fn dimensions(ui: &mut egui::Ui, shape: &mut Shape) {
+fn dimensions(ui: &mut egui::Ui, shape: &mut Shape, selected_point: &mut usize) {
     let range = MIN_SIZE..=MAX_SIZE;
     match shape {
         Shape::Sphere { radius } => scalar(ui, "Radius", radius, range),
+        Shape::Spline {
+            controls, radius, ..
+        } => {
+            scalar(ui, "Sweep radius", radius, range);
+            spline_controls(ui, controls, selected_point);
+        }
         Shape::Box { size, degrees } => {
             *shape = box_dimensions(ui, *size, *degrees, None);
         }
@@ -288,6 +307,50 @@ fn dimensions(ui: &mut egui::Ui, shape: &mut Shape) {
             scalar(ui, "Length", length, 0.0..=MAX_SIZE);
         }
     }
+}
+
+fn spline_controls(ui: &mut egui::Ui, controls: &mut SplinePoints, selected: &mut usize) {
+    let len = controls.as_slice().len();
+    *selected = (*selected).min(len - 1);
+    ui.label("Control points");
+    ui.horizontal_wrapped(|ui| {
+        for index in 0..len {
+            ui.selectable_value(selected, index, (index + 1).to_string());
+        }
+    });
+    ui.push_id(("spline control", *selected), |ui| {
+        vector(
+            ui,
+            "Local position",
+            &mut controls.as_mut_slice()[*selected],
+            -MAX_SIZE..=MAX_SIZE,
+            0.01,
+        );
+    });
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .add_enabled(len < MAX_SPLINE_CONTROLS, egui::Button::new("Insert point"))
+            .clicked()
+        {
+            let points = controls.as_slice();
+            let current = points[*selected];
+            let point = points.get(*selected + 1).map_or_else(
+                || current + (current - points[*selected - 1]) * 0.5,
+                |next| current.midpoint(*next),
+            );
+            let limit = Vec3::splat(MAX_SIZE);
+            if controls.insert(*selected + 1, point.clamp(-limit, limit)) {
+                *selected += 1;
+            }
+        }
+        if ui
+            .add_enabled(len > 2, egui::Button::new("Remove point"))
+            .clicked()
+            && controls.remove(*selected)
+        {
+            *selected = (*selected).min(controls.as_slice().len() - 1);
+        }
+    });
 }
 
 fn box_dimensions(

@@ -79,11 +79,13 @@ bakeable in OxyBrush through the transition.
    width setting the setback at a right-angle join. A zero width gives
    the hard Boolean. Save chamfer blend selections in version 5 projects
    and default earlier recipes to Smooth.
-3. **Splines and color.** Add a continuous swept solid with editable control
-   points and radius. Give shapes an adjustable color, with defined stack
-   and group precedence. A color-only operation colors the existing surface
-   inside its operand. Use the same color computation in the viewport and
-   bake it to vertex colors for export.
+3. **Splines and color.** A continuous round sweep interpolates two to eight
+   local control points. Edit them in the viewport or inspector and set one
+   sweep radius. Version 6 projects store the points and radius. The live
+   preview and bake evaluate the same sampled centerline. Give shapes an
+   adjustable color with defined stack and group precedence. A color-only
+   operation colors the existing surface inside its operand. Use the same
+   color computation in the viewport and bake it to vertex colors for export.
 4. **Volume operations.** Emboss and Engrave raise or cut a footprint on
    the preceding surface with a height or depth. Push creates adjustable
    clearance around an operand in the preceding geometry. Shell makes the

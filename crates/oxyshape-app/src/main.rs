@@ -9,6 +9,7 @@ mod gizmo;
 mod native_menu;
 mod preview;
 mod session;
+mod spline;
 
 use std::{path::PathBuf, sync::mpsc};
 
@@ -26,6 +27,7 @@ use editor::{Selection, item};
 use gizmo::{Gizmo, Handle};
 use preview::Preview;
 use session::{Session, Snapshot, file_name};
+use spline::{PointDrag, SplinePlacement};
 
 const APP_NAME: &str = "OxyShape";
 const ACCENT: egui::Color32 = egui::Color32::from_rgb(232, 149, 104);
@@ -55,12 +57,19 @@ const FILE_ACTIONS: &[(&str, Action)] = &[
 ];
 const EDIT_ACTIONS: &[(&str, Action)] = &[("Undo", Action::Undo), ("Redo", Action::Redo)];
 
+#[derive(Clone, Copy)]
+enum ViewportDrag {
+    Transform(Handle),
+    Point(PointDrag),
+}
+
 struct OxyShapeApp {
     doc: Session,
     preview: Preview,
     gesture: Option<Snapshot>,
-    gizmo_drag: Option<Handle>,
-    gizmo_cancelled: bool,
+    viewport_drag: Option<ViewportDrag>,
+    spline_point: usize,
+    viewport_drag_cancelled: bool,
     local_axes: bool,
     pending: Option<Action>,
     recipes: Vec<BrushRecipe>,
@@ -80,8 +89,9 @@ impl OxyShapeApp {
             doc: Session::new(project, None, "Untitled".into(), false),
             preview,
             gesture: None,
-            gizmo_drag: None,
-            gizmo_cancelled: false,
+            viewport_drag: None,
+            spline_point: 0,
+            viewport_drag_cancelled: false,
             local_axes: false,
             pending: None,
             recipes: Vec::new(),
@@ -118,6 +128,8 @@ impl OxyShapeApp {
     fn replace_document(&mut self, session: Session) {
         self.doc = session;
         self.gesture = None;
+        self.viewport_drag = None;
+        self.spline_point = 0;
         self.preview.frame(&self.doc.current.project);
     }
 
@@ -348,12 +360,15 @@ impl OxyShapeApp {
                 project.group_with_next(row);
             }
         }
+        if *selected != before.selected {
+            self.spline_point = 0;
+        }
         ui.separator();
         egui::ScrollArea::vertical()
             .id_salt("properties")
             .show(ui, |ui| {
                 if let Some(target) = selected.and_then(|s| item(project, s)) {
-                    editor::inspector(ui, target);
+                    editor::inspector(ui, target, &mut self.spline_point);
                     ui.separator();
                 }
                 ui.heading("Mesh bake");
@@ -570,44 +585,65 @@ impl eframe::App for OxyShapeApp {
 
 impl OxyShapeApp {
     fn viewport(&mut self, ui: &mut egui::Ui) {
-        let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::drag());
+        let (rect, response) =
+            ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
         let delta = response.drag_delta();
         let mut navigated = false;
+        if response.clicked_by(egui::PointerButton::Primary)
+            && let Some(pointer) = response.interact_pointer_pos()
+            && let Some(point) = self
+                .spline_for()
+                .and_then(|spline| spline.hit(&self.preview.camera, rect, pointer))
+        {
+            self.spline_point = point.index;
+        }
         if response.drag_started_by(egui::PointerButton::Primary) {
-            self.gizmo_drag = self.gizmo_for(rect).and_then(|gizmo| {
-                ui.input(|i| i.pointer.press_origin())
-                    .and_then(|p| gizmo.hit(p))
+            self.viewport_drag = ui.input(|i| i.pointer.press_origin()).and_then(|pointer| {
+                self.spline_for()
+                    .and_then(|spline| spline.hit(&self.preview.camera, rect, pointer))
+                    .map(ViewportDrag::Point)
+                    .or_else(|| {
+                        self.gizmo_for(rect)?
+                            .hit(pointer)
+                            .map(ViewportDrag::Transform)
+                    })
             });
-            if self.gizmo_drag.is_some() {
+            if let Some(ViewportDrag::Point(point)) = self.viewport_drag {
+                self.spline_point = point.index;
+            }
+            if self.viewport_drag.is_some() {
                 self.gesture = Some(self.doc.current.clone());
             }
         }
         let primary = response.dragged_by(egui::PointerButton::Primary);
-        if primary && let Some(handle) = self.gizmo_drag {
+        if primary && let Some(drag) = self.viewport_drag {
             if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                 if let Some(before) = self.gesture.take() {
                     self.doc.current = before;
                     self.preview.change();
                 }
-                self.gizmo_cancelled = true;
+                self.viewport_drag_cancelled = true;
             }
             if let (Some(before), Some(delta)) = (&self.gesture, response.total_drag_delta())
                 && let Some(selected) = before.selected
             {
                 let mut project = before.project.clone();
-                handle.transform(
-                    &mut project,
-                    selected,
-                    delta,
-                    self.local_axes,
-                    ui.input(|i| i.modifiers.shift),
-                );
+                match drag {
+                    ViewportDrag::Transform(handle) => handle.transform(
+                        &mut project,
+                        selected,
+                        delta,
+                        self.local_axes,
+                        ui.input(|i| i.modifiers.shift),
+                    ),
+                    ViewportDrag::Point(point) => point.apply(&mut project, selected, delta),
+                }
                 if project != self.doc.current.project {
                     self.doc.current.project = project;
                     self.preview.change();
                 }
             }
-        } else if primary && !self.gizmo_cancelled {
+        } else if primary && !self.viewport_drag_cancelled {
             self.preview.camera.orbit(glam::vec2(delta.x, delta.y));
             navigated |= delta != egui::Vec2::ZERO;
         } else if response.dragged_by(egui::PointerButton::Middle)
@@ -619,11 +655,11 @@ impl OxyShapeApp {
             navigated |= delta != egui::Vec2::ZERO;
         }
         if !ui.input(|i| i.pointer.primary_down()) {
-            self.gizmo_drag = None;
-            self.gizmo_cancelled = false;
+            self.viewport_drag = None;
+            self.viewport_drag_cancelled = false;
             self.finish_gesture();
         }
-        if response.hovered() && self.gizmo_drag.is_none() {
+        if response.hovered() && self.viewport_drag.is_none() {
             let scroll = ui.input(|input| input.smooth_scroll_delta.y);
             if scroll != 0.0 {
                 self.preview.camera.zoom(scroll / 55.0);
@@ -637,6 +673,13 @@ impl OxyShapeApp {
         if let Some(gizmo) = self.gizmo_for(rect) {
             gizmo.paint(ui.painter());
         }
+        if let Some(spline) = self.spline_for() {
+            spline.paint(ui, &self.preview.camera, rect, self.spline_point);
+        }
+    }
+
+    fn spline_for(&self) -> Option<SplinePlacement> {
+        SplinePlacement::selected(&self.doc.current.project, self.doc.current.selected?)
     }
 
     fn gizmo_for(&self, rect: egui::Rect) -> Option<Gizmo> {

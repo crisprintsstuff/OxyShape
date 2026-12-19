@@ -1,5 +1,5 @@
 use glam::Vec3;
-use oxy_mesh::sdf::{BlendProfile, EdgeProfile, Group, Operation, Primitive, Shape};
+use oxy_mesh::sdf::{BlendProfile, EdgeProfile, Group, Operation, Primitive, Shape, SplinePoints};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
@@ -46,6 +46,34 @@ enum ShapeDef {
         width: f32,
         degrees: Vec3,
     },
+    Spline {
+        #[serde(with = "spline_points")]
+        controls: SplinePoints,
+        radius: f32,
+        degrees: Vec3,
+    },
+}
+
+mod spline_points {
+    use glam::Vec3;
+    use oxy_mesh::sdf::SplinePoints;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(
+        value: &SplinePoints,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.as_slice().serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<SplinePoints, D::Error> {
+        let controls = Vec::<Vec3>::deserialize(deserializer)?;
+        SplinePoints::new(&controls).ok_or_else(|| {
+            D::Error::custom("A spline needs two to eight valid local control points.")
+        })
+    }
 }
 
 #[derive(Deserialize, Serialize)]
