@@ -1,5 +1,5 @@
 use glam::Vec3;
-use oxy_mesh::sdf::{Group, Operation, Primitive, Shape};
+use oxy_mesh::sdf::{EdgeProfile, Group, Operation, Primitive, Shape};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
@@ -15,6 +15,14 @@ enum ShapeDef {
     Cylinder {
         radius: f32,
         height: f32,
+        degrees: Vec3,
+    },
+    ProfiledCylinder {
+        radius: f32,
+        height: f32,
+        #[serde(with = "EdgeProfileDef")]
+        profile: EdgeProfile,
+        width: f32,
         degrees: Vec3,
     },
     TaperedCylinder {
@@ -33,6 +41,18 @@ enum ShapeDef {
         rounding: f32,
         degrees: Vec3,
     },
+    ChamferedBox {
+        size: Vec3,
+        width: f32,
+        degrees: Vec3,
+    },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(remote = "EdgeProfile", rename_all = "snake_case")]
+enum EdgeProfileDef {
+    Fillet,
+    Chamfer,
 }
 
 #[derive(Deserialize, Serialize)]

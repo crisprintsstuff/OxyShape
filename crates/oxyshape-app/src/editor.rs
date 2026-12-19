@@ -1,6 +1,8 @@
 use eframe::egui;
 use glam::Vec3;
-use oxyshape_core::sdf::{Group, MAX_POSITION, MAX_SIZE, MIN_SIZE, Operation, Primitive, Shape};
+use oxyshape_core::sdf::{
+    EdgeProfile, Group, MAX_POSITION, MAX_SIZE, MIN_SIZE, Operation, Primitive, Shape,
+};
 use oxyshape_core::{BAKE_RESOLUTIONS, MirrorPlane, Project, Row};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,7 +29,7 @@ fn shape_name(shape: Shape) -> &'static str {
     match shape {
         Shape::Sphere { .. } => "Sphere",
         Shape::Box { .. } => "Box",
-        Shape::Cylinder { .. } => "Cylinder",
+        Shape::Cylinder { .. } | Shape::ProfiledCylinder { .. } => "Cylinder",
         Shape::TaperedCylinder {
             bottom_radius,
             top_radius,
@@ -41,6 +43,7 @@ fn shape_name(shape: Shape) -> &'static str {
         }
         Shape::Capsule { .. } => "Capsule",
         Shape::RoundedBox { .. } => "Rounded box",
+        Shape::ChamferedBox { .. } => "Chamfered box",
     }
 }
 
@@ -216,18 +219,45 @@ fn dimensions(ui: &mut egui::Ui, shape: &mut Shape) {
     let range = MIN_SIZE..=MAX_SIZE;
     match shape {
         Shape::Sphere { radius } => scalar(ui, "Radius", radius, range),
-        Shape::Box { size, .. } => vector(ui, "Size", size, range, 0.015),
-        Shape::RoundedBox { size, rounding, .. } => {
-            vector(ui, "Size", size, range, 0.015);
-            *rounding = rounding.min(size.min_element() * 0.5);
-            scalar(ui, "Rounding", rounding, 0.0..=size.min_element() * 0.5);
+        Shape::Box { size, degrees } => {
+            *shape = box_dimensions(ui, *size, *degrees, None);
+        }
+        Shape::RoundedBox {
+            size,
+            rounding,
+            degrees,
+        } => {
+            *shape = box_dimensions(ui, *size, *degrees, Some((EdgeProfile::Fillet, *rounding)));
+        }
+        Shape::ChamferedBox {
+            size,
+            width,
+            degrees,
+        } => {
+            *shape = box_dimensions(ui, *size, *degrees, Some((EdgeProfile::Chamfer, *width)));
         }
         Shape::Cylinder {
             radius,
             height,
             degrees,
         } => {
-            *shape = cylinder_dimensions(ui, *radius, *radius, *height, *degrees);
+            *shape = cylinder_dimensions(ui, *radius, *radius, *height, *degrees, None);
+        }
+        Shape::ProfiledCylinder {
+            radius,
+            height,
+            profile,
+            width,
+            degrees,
+        } => {
+            *shape = cylinder_dimensions(
+                ui,
+                *radius,
+                *radius,
+                *height,
+                *degrees,
+                Some((*profile, *width)),
+            );
         }
         Shape::TaperedCylinder {
             bottom_radius,
@@ -235,12 +265,34 @@ fn dimensions(ui: &mut egui::Ui, shape: &mut Shape) {
             height,
             degrees,
         } => {
-            *shape = cylinder_dimensions(ui, *bottom_radius, *top_radius, *height, *degrees);
+            *shape = cylinder_dimensions(ui, *bottom_radius, *top_radius, *height, *degrees, None);
         }
         Shape::Capsule { radius, length, .. } => {
             scalar(ui, "Radius", radius, range);
             scalar(ui, "Length", length, 0.0..=MAX_SIZE);
         }
+    }
+}
+
+fn box_dimensions(
+    ui: &mut egui::Ui,
+    mut size: Vec3,
+    degrees: Vec3,
+    edge: Option<(EdgeProfile, f32)>,
+) -> Shape {
+    vector(ui, "Size", &mut size, MIN_SIZE..=MAX_SIZE, 0.015);
+    match edge_dimensions(ui, edge, size.min_element() * 0.5) {
+        None => Shape::Box { size, degrees },
+        Some((EdgeProfile::Fillet, rounding)) => Shape::RoundedBox {
+            size,
+            rounding,
+            degrees,
+        },
+        Some((EdgeProfile::Chamfer, width)) => Shape::ChamferedBox {
+            size,
+            width,
+            degrees,
+        },
     }
 }
 
@@ -250,34 +302,75 @@ fn cylinder_dimensions(
     mut top_radius: f32,
     mut height: f32,
     degrees: Vec3,
+    edge: Option<(EdgeProfile, f32)>,
 ) -> Shape {
-    // One end may narrow to a point. Keep enough radius at the other
-    // end to enclose a volume.
-    let min_for = |other| if other < MIN_SIZE { MIN_SIZE } else { 0.0 };
-    let bottom_min = min_for(top_radius);
-    scalar(
-        ui,
-        "Bottom radius",
-        &mut bottom_radius,
-        bottom_min..=MAX_SIZE,
-    );
-    let top_min = min_for(bottom_radius);
-    scalar(ui, "Top radius", &mut top_radius, top_min..=MAX_SIZE);
-    scalar(ui, "Height", &mut height, MIN_SIZE..=MAX_SIZE);
-    if bottom_radius == top_radius {
-        Shape::Cylinder {
-            radius: bottom_radius,
-            height,
-            degrees,
-        }
+    if edge.is_some() {
+        scalar(ui, "Radius", &mut bottom_radius, MIN_SIZE..=MAX_SIZE);
+        top_radius = bottom_radius;
     } else {
-        Shape::TaperedCylinder {
+        // One end may narrow to a point. Keep enough radius at the other
+        // end to enclose a volume.
+        let min_for = |other| if other < MIN_SIZE { MIN_SIZE } else { 0.0 };
+        let bottom_min = min_for(top_radius);
+        scalar(
+            ui,
+            "Bottom radius",
+            &mut bottom_radius,
+            bottom_min..=MAX_SIZE,
+        );
+        let top_min = min_for(bottom_radius);
+        scalar(ui, "Top radius", &mut top_radius, top_min..=MAX_SIZE);
+    }
+    scalar(ui, "Height", &mut height, MIN_SIZE..=MAX_SIZE);
+    if bottom_radius != top_radius {
+        ui.add_enabled_ui(false, |ui| edge_dimensions(ui, None, 0.0))
+            .response
+            .on_disabled_hover_text("Equalize the top and bottom radii to edit the rims.");
+        return Shape::TaperedCylinder {
             bottom_radius,
             top_radius,
             height,
             degrees,
-        }
+        };
     }
+
+    let radius = bottom_radius;
+    match edge_dimensions(ui, edge, radius.min(height * 0.5)) {
+        None => Shape::Cylinder {
+            radius,
+            height,
+            degrees,
+        },
+        Some((profile, width)) => Shape::ProfiledCylinder {
+            radius,
+            height,
+            profile,
+            width,
+            degrees,
+        },
+    }
+}
+
+fn edge_dimensions(
+    ui: &mut egui::Ui,
+    edge: Option<(EdgeProfile, f32)>,
+    limit: f32,
+) -> Option<(EdgeProfile, f32)> {
+    let mut mode = edge.map(|(profile, _)| profile);
+    ui.horizontal(|ui| {
+        ui.label("Edges");
+        ui.selectable_value(&mut mode, None, "Sharp");
+        ui.selectable_value(&mut mode, Some(EdgeProfile::Fillet), "Fillet");
+        ui.selectable_value(&mut mode, Some(EdgeProfile::Chamfer), "Chamfer");
+    });
+    let profile = mode?;
+    let mut width = edge.map_or(limit * 0.24, |(_, width)| width.min(limit));
+    let label = match profile {
+        EdgeProfile::Fillet => "Fillet radius",
+        EdgeProfile::Chamfer => "Chamfer width",
+    };
+    scalar(ui, label, &mut width, 0.0..=limit);
+    Some((profile, width))
 }
 
 fn scalar(ui: &mut egui::Ui, label: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>) {

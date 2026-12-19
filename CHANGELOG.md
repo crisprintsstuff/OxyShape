@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add adjustable fillet radii and chamfer widths to boxes and straight-cylinder rims, with matching live and baked edge profiles.
+
 - Set separate bottom and top cylinder radii. Set one end to zero for a cone, with the same profile in the live preview and mesh bake.
 
 - Mirror a shape or group across a world X, Y, or Z plane. Mirror settings are undoable, saved with the recipe, and shared by the ray-marched preview and mesh bake.

@@ -17,6 +17,12 @@ inspector. Equal radii make a straight cylinder. Unequal radii make a tapered
 cylinder, and setting either radius to **0** makes a cone pointing toward
 that end. The radii follow local Y when you rotate the shape.
 
+For a box or a straight cylinder, use **Edges → Fillet** for a curved
+edge or **Edges → Chamfer** for a flat bevel. Adjust **Fillet radius**
+or **Chamfer width** in model units. **Sharp** restores the original edge.
+On cylinders, the control applies to both rims. Switch to **Sharp** to
+edit the top and bottom radii independently.
+
 Select a shape, group member, or group and choose **Mirror → X**, **Y**,
 or **Z** in its inspector. The plane passes through the world origin
 (`X = 0`, `Y = 0`, or `Z = 0`). Edit the original to move or rotate

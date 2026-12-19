@@ -10,6 +10,7 @@ use crate::{Member, Project, Row};
 const BASE_VERSION: u32 = 1;
 const MIRROR_VERSION: u32 = 2;
 const TAPER_VERSION: u32 = 3;
+const EDGE_PROFILE_VERSION: u32 = 4;
 const MAX_PROJECT_BYTES: u64 = 128 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -29,7 +30,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     }
     let header: VersionHeader =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    if !(BASE_VERSION..=TAPER_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=EDGE_PROFILE_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -48,17 +49,22 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
 
 fn project_version(project: &Project) -> u32 {
     let recipe = project.recipe();
-    if recipe
+    let primitive_version = recipe
         .primitives
         .iter()
-        .any(|p| matches!(p.shape, Shape::TaperedCylinder { .. }))
-    {
-        TAPER_VERSION
-    } else if recipe.mirrors.is_empty() {
+        .map(|p| match p.shape {
+            Shape::ChamferedBox { .. } | Shape::ProfiledCylinder { .. } => EDGE_PROFILE_VERSION,
+            Shape::TaperedCylinder { .. } => TAPER_VERSION,
+            _ => BASE_VERSION,
+        })
+        .max()
+        .unwrap_or(BASE_VERSION);
+    let mirror_version = if recipe.mirrors.is_empty() {
         BASE_VERSION
     } else {
         MIRROR_VERSION
-    }
+    };
+    primitive_version.max(mirror_version)
 }
 
 #[derive(Deserialize)]

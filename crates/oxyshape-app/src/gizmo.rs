@@ -285,7 +285,12 @@ fn scale_shape(shape: &mut Shape, axis: usize, factor: f32) {
     match shape {
         Shape::Sphere { radius } => resize(radius, MIN_SIZE),
         Shape::Box { size, .. } => resize(&mut size[axis], MIN_SIZE),
-        Shape::RoundedBox { size, rounding, .. } => {
+        Shape::RoundedBox { size, rounding, .. }
+        | Shape::ChamferedBox {
+            size,
+            width: rounding,
+            ..
+        } => {
             resize(&mut size[axis], MIN_SIZE);
             *rounding = rounding.min(size.min_element() * 0.5);
         }
@@ -295,6 +300,19 @@ fn scale_shape(shape: &mut Shape, axis: usize, factor: f32) {
             } else {
                 resize(radius, MIN_SIZE);
             }
+        }
+        Shape::ProfiledCylinder {
+            radius,
+            height,
+            width,
+            ..
+        } => {
+            if axis == 1 {
+                resize(height, MIN_SIZE);
+            } else {
+                resize(radius, MIN_SIZE);
+            }
+            *width = width.min(radius.min(*height * 0.5));
         }
         Shape::TaperedCylinder {
             bottom_radius,
