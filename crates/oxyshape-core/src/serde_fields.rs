@@ -17,6 +17,12 @@ enum ShapeDef {
         height: f32,
         degrees: Vec3,
     },
+    TaperedCylinder {
+        bottom_radius: f32,
+        top_radius: f32,
+        height: f32,
+        degrees: Vec3,
+    },
     Capsule {
         radius: f32,
         length: f32,

@@ -124,11 +124,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":3}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":4}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 3")
+            .contains("version 4")
     );
 }
 
@@ -241,4 +241,52 @@ fn mirror_of_a_transformed_group_preserves_the_cut_in_both_copies() {
         );
     }
     assert!(mesh.bounds().min.x < -2.0 && mesh.bounds().max.x > 2.0);
+}
+
+#[test]
+fn tapered_cylinders_keep_their_profile_after_save_and_glb_export() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("taper.oxyshape");
+    let glb = temp.path().join("taper.glb");
+    for (bottom_radius, top_radius) in [(0.72, 0.0), (0.0, 0.72), (0.72, 0.28)] {
+        let project = Project {
+            rows: vec![Row::Shape {
+                primitive: Primitive::new(
+                    Shape::TaperedCylinder {
+                        bottom_radius,
+                        top_radius,
+                        height: 2.0,
+                        degrees: Vec3::ZERO,
+                    },
+                    Vec3::ZERO,
+                    Operation::Add,
+                ),
+                mirror: None,
+            }],
+            bake_resolution: 80,
+            adaptive_detail: false,
+        };
+        save_project(&project, &path).unwrap();
+        let reopened = open_project(&path).unwrap();
+        assert_eq!(project, reopened);
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("\"version\": 3")
+        );
+        let count = bake_glb(&reopened, &glb, "Taper").unwrap();
+        let (_, mesh) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+        assert_eq!(mesh.triangle_count(), count);
+        let bounds = mesh.bounds();
+        assert!((bounds.min.y + 1.0).abs() < 0.03 && (bounds.max.y - 1.0).abs() < 0.03);
+        for y in [-0.5, 0.5] {
+            let hit = mesh.raycast(Vec3::new(2.0, y, 0.0), Vec3::NEG_X).unwrap();
+            let expected_radius = bottom_radius + (top_radius - bottom_radius) * (y + 1.0) * 0.5;
+            assert!(
+                (hit.point.x - expected_radius).abs() < 0.02,
+                "profile at {y}"
+            );
+        }
+        assert!(!oxy_mesh::topo::inspect_import(&mesh).has_findings());
+    }
 }

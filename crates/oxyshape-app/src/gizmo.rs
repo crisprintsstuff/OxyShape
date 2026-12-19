@@ -296,6 +296,18 @@ fn scale_shape(shape: &mut Shape, axis: usize, factor: f32) {
                 resize(radius, MIN_SIZE);
             }
         }
+        Shape::TaperedCylinder {
+            bottom_radius,
+            top_radius,
+            height,
+            ..
+        } => {
+            if axis == 1 {
+                resize(height, MIN_SIZE);
+            } else {
+                oxyshape_core::sdf::scale_cylinder_radii(bottom_radius, top_radius, factor);
+            }
+        }
         Shape::Capsule { radius, length, .. } => {
             if axis == 1 {
                 resize(length, 0.0);

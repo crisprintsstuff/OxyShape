@@ -2,13 +2,14 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 
-use oxy_mesh::sdf::Stack;
+use oxy_mesh::sdf::{Shape, Stack};
 use serde::{Deserialize, Serialize};
 
 use crate::{Member, Project, Row};
 
 const BASE_VERSION: u32 = 1;
 const MIRROR_VERSION: u32 = 2;
+const TAPER_VERSION: u32 = 3;
 const MAX_PROJECT_BYTES: u64 = 128 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -28,7 +29,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     }
     let header: VersionHeader =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    if !(BASE_VERSION..=MIRROR_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=TAPER_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -36,10 +37,28 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     }
     let file: ProjectFile = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     validate(&file.project)?;
-    if file.version == BASE_VERSION && !file.project.recipe().mirrors.is_empty() {
-        return Err("Mirror planes require OxyShape project version 2.".into());
+    let required = project_version(&file.project);
+    if file.version < required {
+        return Err(format!(
+            "This recipe requires OxyShape project version {required}."
+        ));
     }
     Ok(file.project)
+}
+
+fn project_version(project: &Project) -> u32 {
+    let recipe = project.recipe();
+    if recipe
+        .primitives
+        .iter()
+        .any(|p| matches!(p.shape, Shape::TaperedCylinder { .. }))
+    {
+        TAPER_VERSION
+    } else if recipe.mirrors.is_empty() {
+        BASE_VERSION
+    } else {
+        MIRROR_VERSION
+    }
 }
 
 #[derive(Deserialize)]
@@ -55,11 +74,7 @@ pub fn save_project(project: &Project, path: &Path) -> Result<(), String> {
         .unwrap_or_else(|| Path::new("."));
     let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
     let file = ProjectFile {
-        version: if project.recipe().mirrors.is_empty() {
-            BASE_VERSION
-        } else {
-            MIRROR_VERSION
-        },
+        version: project_version(project),
         project: project.clone(),
     };
     serde_json::to_writer_pretty(&mut temp, &file).map_err(|error| error.to_string())?;
