@@ -15,7 +15,7 @@ const COLORS: [egui::Color32; 3] = [
     egui::Color32::from_rgb(104, 175, 242),
 ];
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
     Move,
     Rotate,
@@ -134,12 +134,25 @@ impl Gizmo {
     }
 
     pub fn hit(&self, point: egui::Pos2) -> Option<Handle> {
-        let mut nearest = 9.0;
+        const HIT_RADIUS: f32 = 9.0;
+        const SHAFT_RADIUS: f32 = 4.0;
+        let mut nearest = HIT_RADIUS;
         let mut result = None;
         for grip in &self.handles {
             let mut handle = grip.handle;
             if grip.path.len() == 1 {
-                let distance = point.distance(grip.path[0]);
+                let tip = grip.path[0];
+                let mut distance = point.distance(tip);
+                if matches!(handle.mode, Mode::Move) {
+                    let offset = point - self.origin;
+                    let along = offset.dot(handle.direction);
+                    if (HIT_RADIUS..self.origin.distance(tip)).contains(&along) {
+                        // Give the shaft a narrower hit area and favor arcs and
+                        // squares that project across it.
+                        let across = offset.dot(handle.direction.rot90()).abs();
+                        distance = distance.min(across + (HIT_RADIUS - SHAFT_RADIUS));
+                    }
+                }
                 if distance < nearest {
                     nearest = distance;
                     result = Some(handle);
@@ -335,6 +348,113 @@ fn scale_shape(shape: &mut Shape, axis: usize, factor: f32) {
             } else {
                 resize(radius, MIN_SIZE);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::Session;
+    use oxyshape_core::sdf::{Operation, Primitive};
+
+    fn gizmo(project: &Project, selection: Selection, camera: &Camera) -> Gizmo {
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(800.0, 600.0));
+        Gizmo::new(project, selection, camera, rect, false).unwrap()
+    }
+
+    #[test]
+    fn arrow_shafts_are_draggable_without_stealing_other_handles() {
+        let camera = Camera {
+            yaw: 0.58,
+            pitch: 0.45,
+            ..Camera::default()
+        };
+        let gizmo = gizmo(&Project::default(), Selection(0, None), &camera);
+        assert!(gizmo.hit(gizmo.origin).is_none());
+        assert!(gizmo.hit(gizmo.origin - egui::vec2(45.0, 0.0)).is_none());
+        for grip in &gizmo.handles {
+            let point = grip.path[grip.path.len() / 2];
+            let hit = gizmo.hit(point).unwrap();
+            assert_eq!(hit.axis, grip.handle.axis);
+            assert_eq!(hit.mode, grip.handle.mode);
+            if matches!(hit.mode, Mode::Move) {
+                let shaft = gizmo.origin.lerp(point, 0.5);
+                let hit = gizmo.hit(shaft).unwrap();
+                assert_eq!(hit.mode, Mode::Move);
+                assert_eq!(hit.axis, grip.handle.axis);
+            }
+        }
+    }
+
+    #[test]
+    fn snapped_drags_are_reversible_on_a_shape_and_a_subtractive_group() {
+        let mut project = Project::default();
+        project
+            .add(
+                Primitive::new(
+                    Shape::Sphere { radius: 0.25 },
+                    Vec3::new(-0.4, 0.6, 0.0),
+                    Operation::Add,
+                ),
+                None,
+            )
+            .unwrap();
+        assert!(project.group_with_next(1));
+        let mut session = Session::new(project, None, "Test".into(), false);
+        let camera = Camera {
+            orthographic: true,
+            ..Camera::default()
+        };
+        for row in [0, 1] {
+            let selected = Selection(row, None);
+            session.current.selected = Some(selected);
+            let start = session.current.project.clone();
+            // Front view: X arrow, X scale square, then the Z arc near 45°.
+            for (offset, delta) in [
+                (
+                    egui::vec2(60.0, 0.0),
+                    egui::vec2(0.1 / camera.world_per_pixel(Vec3::ZERO, 600.0), 0.0),
+                ),
+                (egui::vec2(88.0, 0.0), egui::vec2(18.0, 0.0)),
+                (egui::vec2(31.0, -31.0), egui::vec2(-8.0, -8.0)),
+            ] {
+                let before = session.current.clone();
+                let gizmo = gizmo(&before.project, selected, &camera);
+                let handle = gizmo.hit(gizmo.origin + offset).unwrap();
+                handle.transform(&mut session.current.project, selected, delta, false, true);
+                assert_ne!(session.current.project, before.project);
+                session.record(before.clone());
+                assert!(session.undo());
+                assert_eq!(session.current.project, before.project);
+                assert!(session.redo());
+            }
+            let end = &session.current.project;
+            assert!(end.valid());
+            assert_eq!(start.rows[1 - row], end.rows[1 - row]);
+            let (center, rotation) = match &end.rows[row] {
+                Row::Shape { primitive, .. } => {
+                    let Shape::RoundedBox { size, .. } = primitive.shape else {
+                        unreachable!()
+                    };
+                    assert!(size.abs_diff_eq(Vec3::new(2.28, 1.35, 1.65), 1e-5));
+                    (primitive.center, primitive.shape.rotation())
+                }
+                Row::Group { group, members, .. } => {
+                    let Row::Group {
+                        members: original, ..
+                    } = &start.rows[row]
+                    else {
+                        unreachable!()
+                    };
+                    assert_eq!(members, original);
+                    assert_eq!(group.operation, Operation::Subtract);
+                    assert_eq!(group.scale, 1.2);
+                    (group.center - group.pivot, group.rotation())
+                }
+            };
+            assert!(center.abs_diff_eq(Vec3::X * 0.1, 1e-5));
+            assert!(rotation.abs_diff_eq(Quat::from_rotation_z(15_f32.to_radians()), 1e-5));
         }
     }
 }
