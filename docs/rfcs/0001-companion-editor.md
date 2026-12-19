@@ -70,8 +70,11 @@ bakeable in OxyBrush through the transition.
    radius makes that end a cone tip. Tapered primitives save in version 3
    projects. Straight cylinders keep their existing encoding when both radii
    are equal.
-   Add fillet and bevel settings on sharp primitives, followed by a chamfer
-   blend between operands.
+   Box edges and straight-cylinder rims support sharp, fillet, and chamfer
+   profiles. A fillet size is its radius. A chamfer size is the setback along
+   each adjoining face or rim. Both stay within the primitive's outer
+   dimensions. Chamfered boxes and profiled cylinders save in version 4.
+   Chamfer blends between operands come next.
 3. **Splines and color.** Add a continuous swept solid with editable control
    points and radius. Give shapes an adjustable color, with defined stack
    and group precedence. A color-only operation colors the existing surface

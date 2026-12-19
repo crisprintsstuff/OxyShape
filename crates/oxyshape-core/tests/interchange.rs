@@ -124,11 +124,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":4}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":5}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 4")
+            .contains("version 5")
     );
 }
 
@@ -287,6 +287,92 @@ fn tapered_cylinders_keep_their_profile_after_save_and_glb_export() {
                 "profile at {y}"
             );
         }
+        assert!(!oxy_mesh::topo::inspect_import(&mesh).has_findings());
+    }
+}
+
+#[test]
+fn fillets_and_chamfers_keep_distinct_edge_profiles_after_reopening_and_baking() {
+    use oxyshape_core::sdf::EdgeProfile;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("edges.oxyshape");
+    let glb = temp.path().join("edges.glb");
+    let width = 0.2;
+    let size = Vec3::splat(1.4);
+    let diag = Vec3::new(1.0, 0.0, 1.0);
+    let cylinder_sample = Vec3::new(2.0, 0.65, 0.0);
+    for (shape, origin, ray, expected_x) in [
+        (
+            Shape::RoundedBox {
+                size,
+                rounding: width,
+                degrees: Vec3::ZERO,
+            },
+            diag * 2.0,
+            -diag.normalize(),
+            0.7 - width + width * std::f32::consts::FRAC_1_SQRT_2,
+        ),
+        (
+            Shape::ChamferedBox {
+                size,
+                width,
+                degrees: Vec3::ZERO,
+            },
+            diag * 2.0,
+            -diag.normalize(),
+            0.7 - width * 0.5,
+        ),
+        (
+            Shape::ProfiledCylinder {
+                radius: 0.58,
+                height: 1.4,
+                profile: EdgeProfile::Fillet,
+                width,
+                degrees: Vec3::ZERO,
+            },
+            cylinder_sample,
+            Vec3::NEG_X,
+            0.58 - width + (width * width - 0.15_f32.powi(2)).sqrt(),
+        ),
+        (
+            Shape::ProfiledCylinder {
+                radius: 0.58,
+                height: 1.4,
+                profile: EdgeProfile::Chamfer,
+                width,
+                degrees: Vec3::ZERO,
+            },
+            cylinder_sample,
+            Vec3::NEG_X,
+            0.58 - 0.15,
+        ),
+    ] {
+        let project = Project {
+            rows: vec![Row::Shape {
+                primitive: Primitive::new(shape, Vec3::ZERO, Operation::Add),
+                mirror: None,
+            }],
+            bake_resolution: 96,
+            adaptive_detail: false,
+        };
+        save_project(&project, &path).unwrap();
+        let reopened = open_project(&path).unwrap();
+        assert_eq!(project, reopened);
+        let raw = std::fs::read_to_string(&path).unwrap();
+        let version = if matches!(shape, Shape::RoundedBox { .. }) {
+            1
+        } else {
+            4
+        };
+        assert!(raw.contains(&format!("\"version\": {version}")));
+        bake_glb(&reopened, &glb, "Edge sample").unwrap();
+        let (_, mesh) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+        let hit = mesh.raycast(origin, ray).unwrap();
+        assert!(
+            (hit.point.x - expected_x).abs() < 0.009,
+            "{shape:?}: {hit:?}, expected {expected_x}"
+        );
         assert!(!oxy_mesh::topo::inspect_import(&mesh).has_findings());
     }
 }
