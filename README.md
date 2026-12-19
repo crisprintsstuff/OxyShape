@@ -7,10 +7,17 @@ silhouette in a live viewport, then bake a mesh for sculpting in OxyBrush.
 ## First modeling milestone
 
 1. Launch OxyShape to try a rounded box with a cylinder cut. Choose **File → New** for an empty stack.
-2. Use **Add shape** for a Sphere, Box, Cylinder, Capsule, or Rounded box. Select a row to edit its dimensions, transform, Boolean operation, and blend. The stack evaluates from top to bottom. Use the checkbox to disable a shape and **Group with next** to combine two adjacent shapes into an editable group. **Add shape** adds to the group while the group or one of its members is selected.
+2. Use **Add shape** for a Sphere, Box, Cylinder, Capsule, Rounded box, or Spline. Select a row to edit its dimensions, transform, Boolean operation, and blend. The stack evaluates from top to bottom. Use the checkbox to disable a shape and **Group with next** to combine two adjacent shapes into an editable group. **Add shape** adds to the group while the group or one of its members is selected.
 3. Drag an arrow to move, an arc to rotate, or a square to scale. **View → Local gizmo axes** switches move and rotation to local coordinates. Scale uses the shape’s axes. Hold **Shift** to snap during a drag or press **Escape** to cancel. The inspector also accepts numeric input.
 4. Choose **File → Save** to keep the editable recipe in a `.oxyshape` project. To copy an existing analytic stack from OxyBrush Beta, choose **File → Import OxyBrush recipe…** and select a piece. OxyShape reads the saved stack and warns if the piece’s mesh was edited after baking. Converted mesh fields and volume brush strokes require a future sampled preview.
 5. Set the resolution in **Mesh bake** and choose **Bake GLB…**. In OxyBrush, choose **File → Import mesh as piece…** and open the GLB. The `.oxyshape` project remains editable for later bakes. If OxyBrush reports scaling the GLB to match a scene with very different units, undo the scale adjustment once to keep the baked size.
+
+Select **Add shape → Spline** to sweep a round solid through two to eight
+control points. Drag the points in the viewport, or select a numbered
+point and edit its **Local position** in the inspector. **Insert point**
+adds a point after the selected one. **Sweep radius** changes the width
+along the whole curve. The spline uses the same Boolean operations,
+blends, and group transforms as other shapes.
 
 Select a **Cylinder** and edit **Bottom radius** and **Top radius** in the
 inspector. Equal radii make a straight cylinder. Unequal radii make a tapered

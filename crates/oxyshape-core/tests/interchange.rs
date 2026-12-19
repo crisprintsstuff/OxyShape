@@ -124,11 +124,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":6}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":7}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 6")
+            .contains("version 7")
     );
 }
 
@@ -458,5 +458,57 @@ fn chamfer_booleans_keep_their_flat_join_after_save_and_glb_export() {
             "{operation:?}: {hit:?}, expected {expected_y}"
         );
         assert!(!oxy_mesh::topo::inspect_import(&mesh).has_findings());
+    }
+}
+
+#[test]
+fn spline_sweep_preserves_controls_and_bakes_a_continuous_solid() {
+    use oxyshape_core::sdf::SplinePoints;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("sweep.oxyshape");
+    let glb = temp.path().join("sweep.glb");
+    let controls = SplinePoints::new(&[
+        Vec3::new(-0.9, -0.3, 0.0),
+        Vec3::new(-0.5, 0.4, 0.1),
+        Vec3::new(0.15, 0.48, 0.2),
+        Vec3::new(0.55, -0.28, 0.0),
+        Vec3::new(0.9, -0.32, -0.1),
+    ])
+    .unwrap();
+    let radius = 0.16;
+    let spline = Primitive::new(
+        Shape::Spline {
+            controls,
+            radius,
+            degrees: Vec3::ZERO,
+        },
+        Vec3::ZERO,
+        Operation::Add,
+    );
+    let project = Project {
+        rows: vec![Row::Shape {
+            primitive: spline,
+            mirror: None,
+        }],
+        bake_resolution: 96,
+        adaptive_detail: false,
+    };
+    save_project(&project, &path).unwrap();
+    let reopened = open_project(&path).unwrap();
+    assert_eq!(reopened, project);
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("\"version\": 6")
+    );
+
+    bake_glb(&reopened, &glb, "Sweep").unwrap();
+    let (_, mesh) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+    assert!(!oxy_mesh::topo::inspect_import(&mesh).has_findings());
+    for point in controls.samples(radius) {
+        let front = mesh.raycast(point + Vec3::Z, Vec3::NEG_Z).unwrap();
+        let back = mesh.raycast(point - Vec3::Z, Vec3::Z).unwrap();
+        assert!(front.point.z > point.z + 0.14 && back.point.z < point.z - 0.14);
     }
 }

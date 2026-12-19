@@ -284,6 +284,9 @@ fn scale_shape(shape: &mut Shape, axis: usize, factor: f32) {
     let resize = |value: &mut f32, min| *value = (*value * factor).clamp(min, MAX_SIZE);
     match shape {
         Shape::Sphere { radius } => resize(radius, MIN_SIZE),
+        Shape::Spline {
+            controls, radius, ..
+        } => controls.resize(radius, factor),
         Shape::Box { size, .. } => resize(&mut size[axis], MIN_SIZE),
         Shape::RoundedBox { size, rounding, .. }
         | Shape::ChamferedBox {
