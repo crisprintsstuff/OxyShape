@@ -3,19 +3,650 @@
     windows_subsystem = "windows"
 )]
 
-use eframe::egui;
+mod editor;
+mod gizmo;
+#[cfg(target_os = "macos")]
+mod native_menu;
+mod preview;
+mod session;
+
+use std::{path::PathBuf, sync::mpsc};
+
+use eframe::{
+    egui,
+    egui_wgpu::{self, wgpu},
+};
+use glam::Vec3;
+use oxyshape_core::sdf::{MAX_SHAPES, Operation, Primitive};
+use oxyshape_core::{
+    BrushRecipe, PROJECT_EXTENSION, Project, Row, bake_glb, open_brush_recipes, open_project,
+};
+
+use editor::{Selection, item};
+use gizmo::{Gizmo, Handle};
+use preview::Preview;
+use session::{Session, Snapshot, file_name};
 
 const APP_NAME: &str = "OxyShape";
+const ACCENT: egui::Color32 = egui::Color32::from_rgb(232, 149, 104);
 
-struct OxyShapeApp;
+#[derive(Clone, Copy)]
+enum Action {
+    New,
+    Open,
+    Import,
+    Close,
+    Save,
+    SaveAs,
+    Bake,
+    Undo,
+    Redo,
+    Frame,
+    ToggleAxes,
+}
+
+const FILE_ACTIONS: &[(&str, Action)] = &[
+    ("New", Action::New),
+    ("Open…", Action::Open),
+    ("Import OxyBrush recipe…", Action::Import),
+    ("Save", Action::Save),
+    ("Save as…", Action::SaveAs),
+    ("Bake mesh for OxyBrush…", Action::Bake),
+];
+const EDIT_ACTIONS: &[(&str, Action)] = &[("Undo", Action::Undo), ("Redo", Action::Redo)];
+
+struct OxyShapeApp {
+    doc: Session,
+    preview: Preview,
+    gesture: Option<Snapshot>,
+    gizmo_drag: Option<Handle>,
+    gizmo_cancelled: bool,
+    local_axes: bool,
+    pending: Option<Action>,
+    recipes: Vec<BrushRecipe>,
+    bake: Option<mpsc::Receiver<Result<String, String>>>,
+    status: Result<String, String>,
+    allow_close: bool,
+    #[cfg(target_os = "macos")]
+    native_menu: Option<native_menu::NativeMenu>,
+}
+
+impl OxyShapeApp {
+    fn new(state: egui_wgpu::RenderState) -> Self {
+        let project = Project::default();
+        let mut preview = Preview::new(state);
+        preview.frame(&project);
+        Self {
+            doc: Session::new(project, None, "Untitled".into(), false),
+            preview,
+            gesture: None,
+            gizmo_drag: None,
+            gizmo_cancelled: false,
+            local_axes: false,
+            pending: None,
+            recipes: Vec::new(),
+            bake: None,
+            status: Ok(String::new()),
+            allow_close: false,
+            #[cfg(target_os = "macos")]
+            native_menu: None,
+        }
+    }
+
+    fn enabled(&self, action: Action) -> bool {
+        match action {
+            Action::Undo => self.doc.can_undo(),
+            Action::Redo => self.doc.can_redo(),
+            Action::Bake => self.bake.is_none() && !self.doc.current.project.rows.is_empty(),
+            _ => true,
+        }
+    }
+
+    fn request(&mut self, action: Action, ctx: &egui::Context) {
+        self.finish_gesture();
+        if matches!(
+            action,
+            Action::New | Action::Open | Action::Import | Action::Close
+        ) && self.doc.dirty()
+        {
+            self.pending = Some(action);
+        } else {
+            self.action(action, ctx);
+        }
+    }
+
+    fn replace_document(&mut self, session: Session) {
+        self.doc = session;
+        self.gesture = None;
+        self.preview.frame(&self.doc.current.project);
+    }
+
+    fn finish_gesture(&mut self) {
+        if let Some(before) = self.gesture.take() {
+            self.doc.record(before);
+        }
+    }
+}
+
+impl OxyShapeApp {
+    fn action(&mut self, action: Action, ctx: &egui::Context) {
+        match action {
+            Action::New => {
+                let project = Project {
+                    rows: Vec::new(),
+                    ..Project::default()
+                };
+                self.replace_document(Session::new(project, None, "Untitled".into(), false));
+                self.status = Ok(String::new());
+            }
+            Action::Open => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("OxyShape project", &[PROJECT_EXTENSION])
+                    .pick_file()
+                {
+                    match open_project(&path) {
+                        Ok(project) => {
+                            let name = file_name(&path);
+                            self.replace_document(Session::new(project, Some(path), name, false));
+                            self.status = Ok("Project opened".into());
+                        }
+                        Err(error) => self.status = Err(error),
+                    }
+                }
+            }
+            Action::Import => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("OxyBrush project", &["oxb"])
+                    .pick_file()
+                {
+                    match open_brush_recipes(&path) {
+                        Ok(recipes) => self.recipes = recipes,
+                        Err(error) => self.status = Err(error),
+                    }
+                }
+            }
+            Action::Close => {
+                self.allow_close = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            Action::Save | Action::SaveAs => {
+                self.save(matches!(action, Action::SaveAs));
+            }
+            Action::Bake => self.bake(ctx),
+            Action::Undo => {
+                if self.doc.undo() {
+                    self.preview.change();
+                }
+            }
+            Action::Redo => {
+                if self.doc.redo() {
+                    self.preview.change();
+                }
+            }
+            Action::Frame => self.preview.frame(&self.doc.current.project),
+            Action::ToggleAxes => self.local_axes = !self.local_axes,
+        }
+    }
+
+    fn save(&mut self, save_as: bool) -> bool {
+        let path = if !save_as {
+            self.doc.path.clone()
+        } else {
+            None
+        };
+        let path = path.or_else(|| {
+            rfd::FileDialog::new()
+                .add_filter("OxyShape project", &[PROJECT_EXTENSION])
+                .set_file_name(format!("{}.{}", self.doc.name, PROJECT_EXTENSION))
+                .save_file()
+        });
+        let Some(path) = path else { return false };
+        let result = output_path(path, PROJECT_EXTENSION).and_then(|path| self.doc.save(path));
+        self.status = result.map(|()| "Project saved".into());
+        self.status.is_ok()
+    }
+
+    fn bake(&mut self, ctx: &egui::Context) {
+        if self.bake.is_some() || self.doc.current.project.rows.is_empty() {
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("GLB mesh", &["glb"])
+            .set_file_name(format!("{}.glb", self.doc.name))
+            .set_title("Bake mesh for OxyBrush")
+            .save_file()
+        else {
+            return;
+        };
+        let path = match output_path(path, "glb") {
+            Ok(path) => path,
+            Err(error) => {
+                self.status = Err(error);
+                return;
+            }
+        };
+        let project = self.doc.current.project.clone();
+        let name = self.doc.name.clone();
+        let ctx = ctx.clone();
+        let (tx, rx) = mpsc::channel();
+        self.bake = Some(rx);
+        self.status = Ok(format!(
+            "Baking {} at resolution {}…",
+            name, project.bake_resolution
+        ));
+        std::thread::spawn(move || {
+            let result = bake_glb(&project, &path, &name).map(|count| {
+                format!("Baked {count} triangles. In OxyBrush, choose File → Import mesh as piece…")
+            });
+            let _ = tx.send(result);
+            ctx.request_repaint();
+        });
+    }
+
+    fn poll_bake(&mut self) {
+        if let Some(bake) = &self.bake {
+            match bake.try_recv() {
+                Ok(result) => {
+                    self.status = result;
+                    self.bake = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.status = Err("The bake did not finish.".into());
+                    self.bake = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+    }
+}
+
+fn output_path(mut path: PathBuf, extension: &str) -> Result<PathBuf, String> {
+    match path.extension() {
+        Some(ext) if !ext.eq_ignore_ascii_case(extension) => {
+            return Err(format!("Choose a .{extension} filename."));
+        }
+        None => {
+            path.set_extension(extension);
+            if path.exists() {
+                return Err(format!(
+                    "Enter the full .{extension} filename to confirm replacement."
+                ));
+            }
+        }
+        _ => {}
+    }
+    Ok(path)
+}
+
+impl OxyShapeApp {
+    fn stack_panel(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        let before = self.doc.current.clone();
+        let Snapshot { project, selected } = &mut self.doc.current;
+        let mut action = None;
+        ui.horizontal(|ui| {
+            ui.heading("Shapes");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let count = project.shape_count();
+                ui.label(egui::RichText::new(format!("{count} / {MAX_SHAPES}")).weak());
+                ui.add_enabled_ui(count < MAX_SHAPES, |ui| {
+                    ui.menu_button("Add shape", |ui| {
+                        if let Some(shape) = editor::shape_menu(ui) {
+                            let group = selected
+                                .map(|s| s.0)
+                                .filter(|&row| matches!(project.rows[row], Row::Group { .. }));
+                            let center = match group {
+                                Some(row) => match &project.rows[row] {
+                                    Row::Group { group, .. } => group.pivot,
+                                    _ => unreachable!(),
+                                },
+                                None if count == 0 => Vec3::ZERO,
+                                None => self.preview.camera.target + Vec3::new(0.70, 0.20, 0.30),
+                            };
+                            *selected = project
+                                .add(Primitive::new(shape, center, Operation::Add), group)
+                                .map(|(row, child)| Selection(row, child));
+                            ui.close();
+                            if count == 0 {
+                                self.preview.frame(project);
+                            }
+                        }
+                    });
+                });
+            });
+        });
+        ui.separator();
+        egui::ScrollArea::vertical()
+            .id_salt("stack")
+            .max_height(194.0)
+            .show(ui, |ui| {
+                ui.set_min_height(77.0);
+                editor::stack_list(ui, project, selected);
+            });
+        ui.horizontal_wrapped(|ui| {
+            if let Some(s) = *selected {
+                for (text, direction) in [("Move up", -1), ("Move down", 1)] {
+                    if ui.button(text).clicked()
+                        && let Some(next) = editor::reorder(project, s, direction)
+                    {
+                        *selected = Some(next);
+                    }
+                }
+                if ui.button("Delete").clicked() {
+                    *selected = editor::remove(project, s);
+                }
+            }
+        });
+        if let Some(Selection(row, None)) = *selected {
+            let can_group = matches!(
+                project.rows.get(row..),
+                Some([Row::Shape { .. }, Row::Shape { .. }, ..])
+            );
+            if ui
+                .add_enabled(can_group, egui::Button::new("Group with next"))
+                .clicked()
+            {
+                project.group_with_next(row);
+            }
+        }
+        ui.separator();
+        egui::ScrollArea::vertical()
+            .id_salt("properties")
+            .show(ui, |ui| {
+                if let Some(target) = selected.and_then(|s| item(project, s)) {
+                    editor::inspector(ui, target);
+                    ui.separator();
+                }
+                ui.heading("Mesh bake");
+                editor::bake_settings(ui, project);
+                if ui
+                    .add_enabled(
+                        self.bake.is_none() && !project.rows.is_empty(),
+                        egui::Button::new("Bake GLB…"),
+                    )
+                    .clicked()
+                {
+                    action = Some(Action::Bake);
+                }
+            });
+        self.track_change(ui.ctx(), before);
+        action
+    }
+
+    fn track_change(&mut self, ctx: &egui::Context, before: Snapshot) {
+        if before.project != self.doc.current.project {
+            self.preview.change();
+            self.gesture.get_or_insert(before);
+        }
+        if !ctx.input(|i| i.pointer.primary_down()) {
+            self.finish_gesture();
+        }
+    }
+
+    fn menus(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        let mut next = None;
+        #[cfg(not(target_os = "macos"))]
+        egui::MenuBar::new().ui(ui, |ui| {
+            for (title, commands) in [("File", FILE_ACTIONS), ("Edit", EDIT_ACTIONS)] {
+                ui.menu_button(title, |ui| {
+                    for &(label, action) in commands {
+                        if ui
+                            .add_enabled(self.enabled(action), egui::Button::new(label))
+                            .clicked()
+                        {
+                            next = Some(action);
+                            ui.close();
+                        }
+                    }
+                });
+            }
+            ui.menu_button("View", |ui| {
+                let mut local = self.local_axes;
+                if ui.checkbox(&mut local, "Local gizmo axes").changed() {
+                    next = Some(Action::ToggleAxes);
+                }
+                if ui.button("Frame model").clicked() {
+                    next = Some(Action::Frame);
+                    ui.close();
+                }
+            });
+            ui.separator();
+            self.document_label(ui);
+        });
+        #[cfg(target_os = "macos")]
+        {
+            self.document_label(ui);
+            let ctx = ui.ctx().clone();
+            let native = self
+                .native_menu
+                .get_or_insert_with(|| native_menu::NativeMenu::install(ctx.clone()));
+            for action in native.chosen() {
+                if self.pending.is_none() && self.recipes.is_empty() {
+                    next = Some(action);
+                }
+            }
+            if let Some(native) = &self.native_menu {
+                native.refresh(self);
+            }
+        }
+        next
+    }
+
+    fn document_label(&self, ui: &mut egui::Ui) {
+        ui.label(if self.doc.dirty() {
+            format!("{} *", self.doc.name)
+        } else {
+            self.doc.name.clone()
+        });
+    }
+}
+
+impl OxyShapeApp {
+    fn dialogs(&mut self, ctx: &egui::Context) {
+        if let Some(next) = self.pending {
+            let response = egui::Modal::new(egui::Id::unique("unsaved")).show(ctx, |ui| {
+                ui.heading("Save changes?");
+                ui.label(format!(
+                    "Save changes to {} before continuing?",
+                    self.doc.name
+                ));
+                ui.horizontal(|ui| {
+                    if ui.button("Save").clicked() && self.save(false) {
+                        return Some(true);
+                    }
+                    if ui.button("Discard").clicked() {
+                        return Some(true);
+                    }
+                    ui.button("Cancel").clicked().then_some(false)
+                })
+                .inner
+            });
+            if response.inner.is_some() || response.should_close() {
+                self.pending = None;
+            }
+            if response.inner == Some(true) {
+                self.action(next, ctx);
+            }
+        }
+
+        if !self.recipes.is_empty() {
+            let response = egui::Modal::new(egui::Id::unique("recipes")).show(ctx, |ui| {
+                ui.heading("Import a saved SDF recipe");
+                ui.label("Choose a piece from the OxyBrush project.");
+                egui::ScrollArea::vertical()
+                    .max_height(320.0)
+                    .show(ui, |ui| {
+                        for (index, recipe) in self.recipes.iter().enumerate() {
+                            if ui.button(&recipe.name).clicked() {
+                                return Some(index);
+                            }
+                            if recipe.diverged {
+                                ui.label("The saved recipe predates edits to this piece’s mesh.");
+                            }
+                        }
+                        None
+                    })
+                    .inner
+            });
+            if let Some(index) = response.inner {
+                let recipe = self.recipes.swap_remove(index);
+                self.recipes.clear();
+                self.replace_document(Session::new(recipe.project, None, recipe.name, true));
+                self.status = Ok("Saved OxyBrush recipe imported".into());
+            } else if response.should_close() {
+                self.recipes.clear();
+            }
+        }
+    }
+
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.text_edit_focused() || self.pending.is_some() || !self.recipes.is_empty() {
+            return;
+        }
+        let command = egui::Modifiers::COMMAND;
+        let shift_command = command | egui::Modifiers::SHIFT;
+        let next = ctx.input_mut(|input| {
+            [
+                #[cfg(not(target_os = "macos"))]
+                (command, egui::Key::N, Action::New),
+                #[cfg(not(target_os = "macos"))]
+                (command, egui::Key::O, Action::Open),
+                #[cfg(not(target_os = "macos"))]
+                (shift_command, egui::Key::S, Action::SaveAs),
+                #[cfg(not(target_os = "macos"))]
+                (command, egui::Key::S, Action::Save),
+                (shift_command, egui::Key::Z, Action::Redo),
+                (command, egui::Key::Y, Action::Redo),
+                (command, egui::Key::Z, Action::Undo),
+                (egui::Modifiers::NONE, egui::Key::F, Action::Frame),
+            ]
+            .into_iter()
+            .find_map(|(mods, key, action)| input.consume_key(mods, key).then_some(action))
+        });
+        if let Some(action) = next {
+            self.request(action, ctx);
+        }
+    }
+}
 
 impl eframe::App for OxyShapeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.centered_and_justified(|ui| {
-                ui.label("The SDF editor is in development.");
+        let ctx = ui.ctx().clone();
+        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.doc.dirty() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.request(Action::Close, &ctx);
+        }
+        self.poll_bake();
+        self.shortcuts(&ctx);
+        let menu = egui::Panel::top("menu").show(ui, |ui| self.menus(ui)).inner;
+        egui::Panel::bottom("status").show(ui, |ui| {
+            ui.horizontal(|ui| match &self.status {
+                Ok(status) if !status.is_empty() => {
+                    ui.label(status);
+                }
+                Err(error) => {
+                    ui.colored_label(egui::Color32::LIGHT_RED, error);
+                }
+                Ok(_) => {
+                    ui.label(
+                        "Drag to orbit · Middle or right drag to pan · Wheel to zoom · F to frame",
+                    );
+                }
             });
         });
+        let panel = egui::Panel::right("shapes")
+            .default_size(280.0)
+            .size_range(232.0..=420.0)
+            .show(ui, |ui| self.stack_panel(ui))
+            .inner;
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| self.viewport(ui));
+        if let Some(action) = menu.or(panel) {
+            self.request(action, &ctx);
+        }
+        self.dialogs(&ctx);
+    }
+}
+
+impl OxyShapeApp {
+    fn viewport(&mut self, ui: &mut egui::Ui) {
+        let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::drag());
+        let delta = response.drag_delta();
+        let mut navigated = false;
+        if response.drag_started_by(egui::PointerButton::Primary) {
+            self.gizmo_drag = self.gizmo_for(rect).and_then(|gizmo| {
+                ui.input(|i| i.pointer.press_origin())
+                    .and_then(|p| gizmo.hit(p))
+            });
+            if self.gizmo_drag.is_some() {
+                self.gesture = Some(self.doc.current.clone());
+            }
+        }
+        let primary = response.dragged_by(egui::PointerButton::Primary);
+        if primary && let Some(handle) = self.gizmo_drag {
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                if let Some(before) = self.gesture.take() {
+                    self.doc.current = before;
+                    self.preview.change();
+                }
+                self.gizmo_cancelled = true;
+            }
+            if let (Some(before), Some(delta)) = (&self.gesture, response.total_drag_delta())
+                && let Some(selected) = before.selected
+            {
+                let mut project = before.project.clone();
+                handle.transform(
+                    &mut project,
+                    selected,
+                    delta,
+                    self.local_axes,
+                    ui.input(|i| i.modifiers.shift),
+                );
+                if project != self.doc.current.project {
+                    self.doc.current.project = project;
+                    self.preview.change();
+                }
+            }
+        } else if primary && !self.gizmo_cancelled {
+            self.preview.camera.orbit(glam::vec2(delta.x, delta.y));
+            navigated |= delta != egui::Vec2::ZERO;
+        } else if response.dragged_by(egui::PointerButton::Middle)
+            || response.dragged_by(egui::PointerButton::Secondary)
+        {
+            self.preview
+                .camera
+                .pan(glam::vec2(delta.x, delta.y), rect.height());
+            navigated |= delta != egui::Vec2::ZERO;
+        }
+        if !ui.input(|i| i.pointer.primary_down()) {
+            self.gizmo_drag = None;
+            self.gizmo_cancelled = false;
+            self.finish_gesture();
+        }
+        if response.hovered() && self.gizmo_drag.is_none() {
+            let scroll = ui.input(|input| input.smooth_scroll_delta.y);
+            if scroll != 0.0 {
+                self.preview.camera.zoom(scroll / 55.0);
+                navigated = true;
+            }
+        }
+        if navigated {
+            self.preview.change();
+        }
+        self.preview.show(ui, rect, &self.doc.current.project);
+        if let Some(gizmo) = self.gizmo_for(rect) {
+            gizmo.paint(ui.painter());
+        }
+    }
+
+    fn gizmo_for(&self, rect: egui::Rect) -> Option<Gizmo> {
+        Gizmo::new(
+            &self.doc.current.project,
+            self.doc.current.selected?,
+            &self.preview.camera,
+            rect,
+            self.local_axes,
+        )
     }
 }
 
@@ -36,6 +667,20 @@ fn main() -> eframe::Result<()> {
     }
     let options = eframe::NativeOptions {
         viewport,
+        renderer: eframe::Renderer::Wgpu,
+        wgpu_options: egui_wgpu::WgpuConfiguration {
+            wgpu_setup: egui_wgpu::WgpuSetupCreateNew {
+                device_descriptor: std::sync::Arc::new(|adapter| wgpu::DeviceDescriptor {
+                    label: Some("OxyShape GPU"),
+                    required_limits: adapter.limits(),
+                    required_features: adapter.features() & oxy_render::optional_features(),
+                    ..Default::default()
+                }),
+                ..egui_wgpu::WgpuSetupCreateNew::without_display_handle()
+            }
+            .into(),
+            ..Default::default()
+        },
         ..Default::default()
     };
 
@@ -43,8 +688,17 @@ fn main() -> eframe::Result<()> {
         APP_NAME,
         options,
         Box::new(|creation| {
-            creation.egui_ctx.set_visuals(egui::Visuals::dark());
-            Ok(Box::new(OxyShapeApp))
+            let mut visuals = egui::Visuals::dark();
+            visuals.selection.bg_fill = egui::Color32::from_rgb(106, 66, 48);
+            visuals.selection.stroke.color = ACCENT;
+            visuals.window_fill = egui::Color32::from_rgb(34, 35, 39);
+            visuals.panel_fill = egui::Color32::from_rgb(29, 30, 33);
+            creation.egui_ctx.set_visuals(visuals);
+            let state = creation
+                .wgpu_render_state
+                .clone()
+                .ok_or("OxyShape needs a WGPU render device.")?;
+            Ok(Box::new(OxyShapeApp::new(state)))
         }),
     )
 }

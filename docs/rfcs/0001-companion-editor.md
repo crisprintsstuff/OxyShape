@@ -1,6 +1,6 @@
 # RFC 0001 · OxyShape as an OxyBrush companion
 
-**Status** · Proposed editor workflow
+**Status** · First editable modeling milestone implemented
 
 ## Product boundary
 
@@ -27,7 +27,8 @@ Share the primitive and group types from `oxy-mesh`, evaluation and meshing
 from `oxy-vdb`, and analytic preview from `oxy-render`. Keep OxyShape's
 document and selection state in its desktop app. Extract shared entry
 points in OxyBrush Beta where desktop state and evaluation are tied
-together, then pin compatible crate revisions. Check each shape and
+together, then pin compatible crate revisions. The first milestone pins the engine and
+I/O crates to Beta revision `76ac5fd`. Check each shape and
 operation against CPU evaluation, the GPU preview, and a mesh bake.
 [OxyBrush SDF modeling RFC](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/main/docs/rfcs/0082-sdf-modeling.md)
 
@@ -44,8 +45,9 @@ project. Save shapes, groups, transforms, operations, enable state, and
 bake preferences. Save atomically and verify that earlier projects reopen.
 
 Import an existing recipe from a Beta `.oxb` piece. If the sculpted surface
-has diverged from the recipe, let the artist choose the saved recipe or
-a mesh as the source. Preserve the original project. For the first handoff,
+has diverged from the recipe, let the artist choose the saved recipe. Copy it into a new OxyShape project and
+preserve the original OxyBrush project. Mesh sources and volume brush strokes
+require the later sampled-volume workflow. For the first handoff,
 bake to a mesh format OxyBrush already imports, such as GLB. A later
 **Send to OxyBrush** action can use the suite's local bridge to open the
 bake as a separate piece. Keep existing editable SDF projects readable and

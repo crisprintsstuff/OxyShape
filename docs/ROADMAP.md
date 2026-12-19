@@ -5,16 +5,19 @@ package rehearsal. [Contributing](../CONTRIBUTING.md)
 
 ## First modeling milestone
 
-- Share the primitive and group evaluator, bake engine, and ray-marched
-  preview from OxyBrush.
-- Open an existing SDF recipe. Add, reorder, disable, and group shapes, and
-  edit their transforms with one gizmo and numeric controls.
-- Save and reopen an editable OxyShape project. Bake a sculptable mesh and
-  open it in OxyBrush as a separate piece.
-- Measure interactive redraw and bake time separately. Compare silhouettes
-  for supported CPU, GPU, and baked recipes.
+OxyShape shares Beta’s analytic evaluator, bake engine, and adaptive
+ray-marched preview. The editor supports primitive stacks, one level of
+groups, gizmo and numeric transforms, undo and redo, and versioned
+`.oxyshape` projects. Import a saved analytic recipe from `.oxb` or bake
+a GLB for OxyBrush. [Modeling and handoff](../README.md#first-modeling-milestone)
+
+Measure viewport redraw and bake time separately before the first package
+release. Extend preview and bake comparisons to dense stacks, thin cuts,
+and complex blends.
 
 ## After the first handoff
+
+- Import sampled mesh fields and volume brush strokes and preview editable volume tiles.
 
 - Add symmetry, cylinder taper, primitive fillets and chamfers, and
   chamfer blends between shapes.

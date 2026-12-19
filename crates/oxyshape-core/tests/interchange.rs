@@ -1,0 +1,133 @@
+use glam::Vec3;
+use oxy_doc::{Piece, Scene, sdf::SdfModel};
+use oxyshape_core::sdf::{Operation, Primitive, Shape};
+use oxyshape_core::{Project, Row, bake_glb, open_brush_recipes, open_project, save_project};
+
+fn grouped_project() -> Project {
+    let mut project = Project {
+        bake_resolution: 48,
+        ..Project::default()
+    };
+    assert!(project.group_with_next(0));
+    let Row::Group { group, members } = &mut project.rows[0] else {
+        panic!("expected group");
+    };
+    group.center = Vec3::new(1.8, -0.3, 0.45);
+    group.degrees = Vec3::new(10.0, 20.0, -30.0);
+    group.scale = 1.25;
+    members[1].0.blend = 0.06;
+    project
+        .add(
+            Primitive::new(
+                Shape::Capsule {
+                    radius: 0.4,
+                    length: 3.2,
+                    degrees: Vec3::new(0.0, 0.0, 18.0),
+                },
+                Vec3::new(1.25, 0.0, 0.0),
+                Operation::Intersect,
+            ),
+            None,
+        )
+        .unwrap();
+    project
+}
+
+#[test]
+fn saves_grouped_recipe_and_hands_off_the_same_geometry_to_oxybrush() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.oxyshape");
+    let glb = temp.path().join("test.glb");
+    let project = grouped_project();
+    save_project(&Project::default(), &path).unwrap();
+    save_project(&project, &path).unwrap();
+    let reopened = open_project(&path).unwrap();
+    assert_eq!(reopened, project);
+
+    let recipe = project.recipe();
+    let mesh = oxy_vdb::model::bake_stack(
+        None,
+        recipe.stack(),
+        &[],
+        project.bake_resolution,
+        project.adaptive_detail,
+    )
+    .unwrap()
+    .unwrap();
+    let count = bake_glb(&reopened, &glb, "Test SDF").unwrap();
+    let mut pieces = oxy_io::import_pieces(&glb).unwrap();
+    assert_eq!(pieces.len(), 1);
+    let (name, imported) = pieces.pop().unwrap();
+    assert_eq!(name, "Test SDF");
+    assert_eq!(imported.triangle_count(), count);
+    assert_eq!(imported.triangle_count(), mesh.triangle_count());
+    let bounds = imported.bounds();
+    assert!(bounds.min.abs_diff_eq(mesh.bounds().min, 1e-5));
+    assert!(bounds.max.abs_diff_eq(mesh.bounds().max, 1e-5));
+
+    let mut brush = Scene::empty();
+    brush.pieces.push(Piece::new("Original", mesh));
+    brush.pieces.push(Piece::new(name, imported));
+    let path = temp.path().join("brush.oxb");
+    oxy_doc::format::save(&brush.to_data(), &path).unwrap();
+    let opened = Scene::from_data(oxy_doc::format::load(&path).unwrap()).unwrap();
+    assert_eq!(opened.pieces.len(), 2);
+    assert_eq!(opened.pieces[1].name, "Test SDF");
+    assert_eq!(opened.pieces[1].mesh.triangle_count(), count);
+}
+
+#[test]
+fn imports_analytic_beta_recipe_without_altering_source() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("beta.oxb");
+    let project = grouped_project();
+    let recipe = project.recipe();
+    let mesh = oxy_vdb::model::bake_stack(
+        None,
+        recipe.stack(),
+        &[],
+        project.bake_resolution,
+        project.adaptive_detail,
+    )
+    .unwrap()
+    .unwrap();
+    let mut model = SdfModel::new(recipe.primitives, project.bake_resolution, &mesh);
+    model.groups = recipe.groups;
+    let mut piece = Piece::new("Beta SDF", mesh);
+    piece.sdf_model = Some(Box::new(model));
+    oxy_doc::format::save(&Scene::new(piece).to_data(), &source).unwrap();
+    let before = std::fs::read(&source).unwrap();
+
+    let recipes = open_brush_recipes(&source).unwrap();
+    assert_eq!(recipes.len(), 1);
+    assert_eq!(recipes[0].name, "Beta SDF");
+    assert_eq!(recipes[0].project, project);
+    assert!(!recipes[0].diverged);
+    assert_eq!(std::fs::read(source).unwrap(), before);
+}
+
+#[test]
+fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
+    let temp = tempfile::tempdir().unwrap();
+    let project_path = temp.path().join("saved.oxyshape");
+    let mesh_path = temp.path().join("saved.glb");
+    let mut project = Project::default();
+    save_project(&project, &project_path).unwrap();
+    let saved = std::fs::read(&project_path).unwrap();
+    project.bake_resolution = 0;
+    assert!(save_project(&project, &project_path).is_err());
+    assert_eq!(std::fs::read(&project_path).unwrap(), saved);
+
+    project.bake_resolution = 32;
+    project.rows.clear();
+    std::fs::write(&mesh_path, b"existing file").unwrap();
+    assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
+    assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
+
+    std::fs::write(&project_path, b"{\"version\":2}").unwrap();
+    assert!(
+        open_project(&project_path)
+            .unwrap_err()
+            .contains("version 2")
+    );
+}
