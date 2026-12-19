@@ -17,6 +17,11 @@ inspector. Equal radii make a straight cylinder. Unequal radii make a tapered
 cylinder, and setting either radius to **0** makes a cone pointing toward
 that end. The radii follow local Y when you rotate the shape.
 
+For the join between shapes, select the shape or group that applies the
+Boolean. Choose **Blend → Chamfer** for a flat join or **Smooth** for a
+rounded join, then set the width in model units. Zero gives a sharp join.
+The same controls work with Add, Subtract, and Intersect.
+
 For a box or a straight cylinder, use **Edges → Fillet** for a curved
 edge or **Edges → Chamfer** for a flat bevel. Adjust **Fillet radius**
 or **Chamfer width** in model units. **Sharp** restores the original edge.

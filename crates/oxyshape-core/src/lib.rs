@@ -6,7 +6,7 @@ mod serde_fields;
 use glam::Vec3;
 use oxy_mesh::symmetry::Axis;
 pub use oxy_mesh::{Aabb, sdf};
-use sdf::{Group, MAX_SHAPES, OperandMirrors, Operation, Primitive, Shape, Stack};
+use sdf::{BlendProfile, Group, MAX_SHAPES, OperandMirrors, Operation, Primitive, Shape, Stack};
 use serde::{Deserialize, Serialize};
 use serde_fields::{GroupDef, PrimitiveDef};
 
@@ -231,9 +231,11 @@ impl Project {
         let mut seed = *first;
         seed.operation = Operation::Add;
         seed.blend = 0.0;
+        seed.blend_profile = BlendProfile::Smooth;
         let group = Group {
             operation: first.operation,
             blend: first.blend,
+            blend_profile: first.blend_profile,
             ..Group::new(0, 0, first.center)
         };
         let members = vec![

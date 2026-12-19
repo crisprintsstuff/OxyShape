@@ -124,11 +124,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":5}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":6}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 5")
+            .contains("version 6")
     );
 }
 
@@ -372,6 +372,90 @@ fn fillets_and_chamfers_keep_distinct_edge_profiles_after_reopening_and_baking()
         assert!(
             (hit.point.x - expected_x).abs() < 0.009,
             "{shape:?}: {hit:?}, expected {expected_x}"
+        );
+        assert!(!oxy_mesh::topo::inspect_import(&mesh).has_findings());
+    }
+}
+
+#[test]
+fn chamfer_booleans_keep_their_flat_join_after_save_and_glb_export() {
+    use oxyshape_core::sdf::{BlendProfile, Group};
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("chamfer.oxyshape");
+    let glb = temp.path().join("chamfer.glb");
+    let base = Primitive::new(
+        Shape::Box {
+            size: Vec3::new(1.8, 1.4, 1.5),
+            degrees: Vec3::ZERO,
+        },
+        Vec3::ZERO,
+        Operation::Add,
+    );
+    let arm = Primitive::new(
+        Shape::Box {
+            size: Vec3::new(0.8, 2.2, 0.9),
+            degrees: Vec3::ZERO,
+        },
+        Vec3::ZERO,
+        Operation::Add,
+    );
+    let blend = 0.36;
+    for (operation, side, expected_y) in [
+        (Operation::Add, 1.0, 0.7 + blend * 0.5),
+        (Operation::Subtract, 1.0, 0.7 - blend * 0.5),
+        (Operation::Intersect, -1.0, 0.7 - blend * 0.5),
+    ] {
+        let operand = if operation == Operation::Intersect {
+            Row::Group {
+                group: Group {
+                    operation,
+                    blend,
+                    blend_profile: BlendProfile::Chamfer,
+                    ..Group::new(0, 0, Vec3::ZERO)
+                },
+                members: vec![arm.into()],
+                mirror: None,
+            }
+        } else {
+            Row::Shape {
+                primitive: Primitive {
+                    operation,
+                    blend,
+                    blend_profile: BlendProfile::Chamfer,
+                    ..arm
+                },
+                mirror: None,
+            }
+        };
+        let project = Project {
+            rows: vec![
+                Row::Shape {
+                    primitive: base,
+                    mirror: None,
+                },
+                operand,
+            ],
+            bake_resolution: 96,
+            adaptive_detail: false,
+        };
+        save_project(&project, &path).unwrap();
+        let reopened = open_project(&path).unwrap();
+        assert_eq!(reopened, project);
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("\"version\": 5")
+        );
+
+        bake_glb(&reopened, &glb, "Chamfer").unwrap();
+        let (_, mesh) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+        let hit = mesh
+            .raycast(Vec3::new(0.4 + side * blend * 0.5, 2.0, 0.03), Vec3::NEG_Y)
+            .unwrap();
+        assert!(
+            (hit.point.y - expected_y).abs() < 0.015,
+            "{operation:?}: {hit:?}, expected {expected_y}"
         );
         assert!(!oxy_mesh::topo::inspect_import(&mesh).has_findings());
     }

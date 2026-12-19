@@ -19,9 +19,9 @@ and complex blends.
 
 - Import sampled mesh fields and volume brush strokes and preview editable volume tiles.
 
-- Add chamfer blends between operands. Boxes and straight cylinders
-  support adjustable fillets and chamfers. Cylinder taper and shape and
-  group mirrors across world X, Y, and Z planes are implemented.
+- Primitive profiles include cylinder taper, box and straight-cylinder
+  fillets and chamfers, and smooth or chamfered Boolean blends. Shapes
+  and groups can mirror across world X, Y, and Z planes.
 - Add editable swept splines and per-shape color with color-only operands.
   Bake the result as vertex colors.
 - Add Emboss, Engrave, Push, and Shell with dimensions in model units.
