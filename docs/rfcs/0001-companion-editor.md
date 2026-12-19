@@ -74,7 +74,11 @@ bakeable in OxyBrush through the transition.
    profiles. A fillet size is its radius. A chamfer size is the setback along
    each adjoining face or rim. Both stay within the primitive's outer
    dimensions. Chamfered boxes and profiled cylinders save in version 4.
-   Chamfer blends between operands come next.
+   Add, Subtract, and Intersect can use a smooth or chamfered blend at the
+   Boolean boundary. The chamfer profile uses a flat transition, with the
+   width setting the setback at a right-angle join. A zero width gives
+   the hard Boolean. Save chamfer blend selections in version 5 projects
+   and default earlier recipes to Smooth.
 3. **Splines and color.** Add a continuous swept solid with editable control
    points and radius. Give shapes an adjustable color, with defined stack
    and group precedence. A color-only operation colors the existing surface

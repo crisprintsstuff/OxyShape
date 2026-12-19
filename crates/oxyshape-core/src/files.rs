@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 
-use oxy_mesh::sdf::{Shape, Stack};
+use oxy_mesh::sdf::{BlendProfile, Shape, Stack};
 use serde::{Deserialize, Serialize};
 
 use crate::{Member, Project, Row};
@@ -11,6 +11,7 @@ const BASE_VERSION: u32 = 1;
 const MIRROR_VERSION: u32 = 2;
 const TAPER_VERSION: u32 = 3;
 const EDGE_PROFILE_VERSION: u32 = 4;
+const CHAMFER_BLEND_VERSION: u32 = 5;
 const MAX_PROJECT_BYTES: u64 = 128 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -30,7 +31,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     }
     let header: VersionHeader =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    if !(BASE_VERSION..=EDGE_PROFILE_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=CHAMFER_BLEND_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -49,6 +50,17 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
 
 fn project_version(project: &Project) -> u32 {
     let recipe = project.recipe();
+    if recipe
+        .primitives
+        .iter()
+        .any(|p| p.blend_profile == BlendProfile::Chamfer)
+        || recipe
+            .groups
+            .iter()
+            .any(|g| g.blend_profile == BlendProfile::Chamfer)
+    {
+        return CHAMFER_BLEND_VERSION;
+    }
     let primitive_version = recipe
         .primitives
         .iter()

@@ -1,7 +1,7 @@
 use eframe::egui;
 use glam::Vec3;
 use oxyshape_core::sdf::{
-    EdgeProfile, Group, MAX_POSITION, MAX_SIZE, MIN_SIZE, Operation, Primitive, Shape,
+    BlendProfile, EdgeProfile, Group, MAX_POSITION, MAX_SIZE, MIN_SIZE, Operation, Primitive, Shape,
 };
 use oxyshape_core::{BAKE_RESOLUTIONS, MirrorPlane, Project, Row};
 
@@ -163,7 +163,7 @@ pub fn inspector(ui: &mut egui::Ui, target: Item<'_>) {
     match target {
         Item::Shape(p, mirror) => {
             ui.heading(shape_name(p.shape));
-            boolean(ui, &mut p.operation, &mut p.blend);
+            boolean(ui, &mut p.operation, &mut p.blend, &mut p.blend_profile);
             mirror_controls(ui, mirror);
             position(ui, &mut p.center);
             if let Some(degrees) = p.shape.degrees_mut() {
@@ -173,7 +173,7 @@ pub fn inspector(ui: &mut egui::Ui, target: Item<'_>) {
         }
         Item::Group(g, mirror) => {
             ui.heading("Group");
-            boolean(ui, &mut g.operation, &mut g.blend);
+            boolean(ui, &mut g.operation, &mut g.blend, &mut g.blend_profile);
             mirror_controls(ui, mirror);
             position(ui, &mut g.center);
             vector(ui, "Rotation", &mut g.degrees, -180.0..=180.0, 0.45);
@@ -202,13 +202,29 @@ fn mirror_controls(ui: &mut egui::Ui, mirror: &mut Option<MirrorPlane>) {
     });
 }
 
-fn boolean(ui: &mut egui::Ui, operation: &mut Operation, blend: &mut f32) {
+fn boolean(
+    ui: &mut egui::Ui,
+    operation: &mut Operation,
+    blend: &mut f32,
+    profile: &mut BlendProfile,
+) {
     ui.horizontal(|ui| {
         ui.selectable_value(operation, Operation::Add, "Add");
         ui.selectable_value(operation, Operation::Subtract, "Subtract");
         ui.selectable_value(operation, Operation::Intersect, "Intersect");
     });
-    scalar(ui, "Blend", blend, 0.0..=MAX_SIZE);
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Blend");
+        ui.selectable_value(profile, BlendProfile::Smooth, "Smooth");
+        ui.selectable_value(profile, BlendProfile::Chamfer, "Chamfer");
+        ui.add(
+            egui::DragValue::new(blend)
+                .range(0.0..=MAX_SIZE)
+                .speed(0.015)
+                .max_decimals(3),
+        )
+        .on_hover_text("Blend width in model units. Zero gives a sharp join.");
+    });
 }
 
 fn position(ui: &mut egui::Ui, value: &mut Vec3) {

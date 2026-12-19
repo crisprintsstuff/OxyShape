@@ -1,5 +1,5 @@
 use glam::Vec3;
-use oxy_mesh::sdf::{EdgeProfile, Group, Operation, Primitive, Shape};
+use oxy_mesh::sdf::{BlendProfile, EdgeProfile, Group, Operation, Primitive, Shape};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
@@ -56,6 +56,17 @@ enum EdgeProfileDef {
 }
 
 #[derive(Deserialize, Serialize)]
+#[serde(remote = "BlendProfile", rename_all = "snake_case")]
+enum BlendProfileDef {
+    Smooth,
+    Chamfer,
+}
+
+fn is_smooth(profile: &BlendProfile) -> bool {
+    *profile == BlendProfile::Smooth
+}
+
+#[derive(Deserialize, Serialize)]
 #[serde(remote = "Operation", rename_all = "snake_case")]
 enum OperationDef {
     Add,
@@ -72,6 +83,8 @@ pub(super) struct PrimitiveDef {
     #[serde(with = "OperationDef")]
     operation: Operation,
     blend: f32,
+    #[serde(default, skip_serializing_if = "is_smooth", with = "BlendProfileDef")]
+    blend_profile: BlendProfile,
     enabled: bool,
 }
 
@@ -90,5 +103,7 @@ pub(super) struct GroupDef {
     #[serde(with = "OperationDef")]
     operation: Operation,
     blend: f32,
+    #[serde(default, skip_serializing_if = "is_smooth", with = "BlendProfileDef")]
+    blend_profile: BlendProfile,
     enabled: bool,
 }
