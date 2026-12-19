@@ -27,8 +27,9 @@ Share the primitive and group types from `oxy-mesh`, evaluation and meshing
 from `oxy-vdb`, and analytic preview from `oxy-render`. Keep OxyShape's
 document and selection state in its desktop app. Extract shared entry
 points in OxyBrush Beta where desktop state and evaluation are tied
-together, then pin compatible crate revisions. The first milestone pins the engine and
-I/O crates to Beta revision `76ac5fd`. Check each shape and
+together, then pin compatible crate revisions. The first milestone pinned the engine and
+I/O crates to Beta revision `76ac5fd`. Operand mirrors use the shared
+engine API added at `fb48bb9`. Check each shape and
 operation against CPU evaluation, the GPU preview, and a mesh bake.
 [OxyBrush SDF modeling RFC](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/main/docs/rfcs/0082-sdf-modeling.md)
 
@@ -59,10 +60,15 @@ bakeable in OxyBrush through the transition.
 1. **Editable modeling and handoff.** Port the current primitives, stack,
    and groups. Add the unified gizmo, project round trip, and bake export.
    Compare both apps on order, transforms, group Booleans, and model scale.
-2. **Symmetry and profiles.** Mirror editable shapes or groups across
-   selectable planes. Add independent top and bottom cylinder radii to
-   support taper and cones. Add fillet and bevel settings on sharp
-   primitives, followed by a chamfer blend between operands.
+2. **Symmetry and profiles.** Mirror a shape, group member, or entire group
+   across a world-origin X, Y, or Z plane. The editable original and its
+   reflection form one operand before Add, Subtract, or Intersect and its
+   blend are applied. A mirrored group keeps its internal cuts. Store
+   mirror settings in version 2 projects. Version 1 projects open with
+   mirrors off, and projects without symmetry can still save as version 1.
+   Add independent top and bottom cylinder radii to support taper and cones.
+   Add fillet and bevel settings on sharp primitives, followed by a chamfer
+   blend between operands.
 3. **Splines and color.** Add a continuous swept solid with editable control
    points and radius. Give shapes an adjustable color, with defined stack
    and group precedence. A color-only operation colors the existing surface

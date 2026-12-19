@@ -49,15 +49,15 @@ impl Gizmo {
         local: bool,
     ) -> Option<Self> {
         let (parent, shape, center, rotation) = match (&project.rows[selection.0], selection.1) {
-            (Row::Shape { primitive }, _) => (
+            (Row::Shape { primitive, .. }, _) => (
                 None,
                 Some(primitive.shape),
                 primitive.center,
                 primitive.shape.rotation(),
             ),
             (Row::Group { group, .. }, None) => (None, None, group.center, group.rotation()),
-            (Row::Group { group, members }, Some(index)) => {
-                let p = members[index].0;
+            (Row::Group { group, members, .. }, Some(index)) => {
+                let p = members[index].primitive;
                 (
                     Some(*group),
                     Some(p.shape),
@@ -224,7 +224,7 @@ impl Handle {
             return;
         };
         match target {
-            Item::Shape(p) => match self.mode {
+            Item::Shape(p, _) => match self.mode {
                 Mode::Move => {
                     let axis = if local {
                         p.shape.rotation() * unit
@@ -246,7 +246,7 @@ impl Handle {
                 }
                 Mode::Scale => scale_shape(&mut p.shape, self.axis, 1.0 + snap_to(amount, 0.1)),
             },
-            Item::Group(g) => match self.mode {
+            Item::Group(g, _) => match self.mode {
                 Mode::Move => {
                     let axis = if local { g.rotation() * unit } else { unit };
                     g.center = (g.center + axis * snap_to(amount, 0.1))

@@ -12,6 +12,12 @@ silhouette in a live viewport, then bake a mesh for sculpting in OxyBrush.
 4. Choose **File → Save** to keep the editable recipe in a `.oxyshape` project. To copy an existing analytic stack from OxyBrush Beta, choose **File → Import OxyBrush recipe…** and select a piece. OxyShape reads the saved stack and warns if the piece’s mesh was edited after baking. Converted mesh fields and volume brush strokes require a future sampled preview.
 5. Set the resolution in **Mesh bake** and choose **Bake GLB…**. In OxyBrush, choose **File → Import mesh as piece…** and open the GLB. The `.oxyshape` project remains editable for later bakes. If OxyBrush reports scaling the GLB to match a scene with very different units, undo the scale adjustment once to keep the baked size.
 
+Select a shape, group member, or group and choose **Mirror → X**, **Y**,
+or **Z** in its inspector. The plane passes through the world origin
+(`X = 0`, `Y = 0`, or `Z = 0`). Edit the original to move or rotate
+both halves. A group mirrors its entire result, including cuts. Press
+**F** to frame both halves and use **Mirror → Off** to remove symmetry.
+
 Drag empty viewport space to orbit, use middle or right drag to pan, scroll
 to zoom, and press **F** to frame the model. Use **Edit → Undo / Redo**
 after a modeling edit. The ray-marched viewport settles to full quality

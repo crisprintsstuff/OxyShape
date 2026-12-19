@@ -5,7 +5,7 @@ use eframe::{
     egui_wgpu::{RenderState, wgpu},
 };
 use oxy_render::{Camera, RenderTarget, SdfPreview, ViewSettings, ViewportRenderer};
-use oxyshape_core::{Aabb, Project};
+use oxyshape_core::Project;
 
 const SETTLE_TIME: Duration = Duration::from_millis(140);
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -43,7 +43,7 @@ impl Preview {
     }
 
     pub fn frame(&mut self, project: &Project) {
-        let bounds = project.recipe().stack().bounds(Aabb::EMPTY);
+        let bounds = project.recipe().bounds();
         self.camera.frame(bounds);
         self.dirty = true;
     }
@@ -80,7 +80,7 @@ impl Preview {
         if self.dirty {
             let RenderState { device, queue, .. } = &self.state;
             let recipe = project.recipe();
-            self.renderer.set_sdf_preview(
+            self.renderer.set_sdf_preview_with_mirrors(
                 device,
                 Some(SdfPreview {
                     stack: recipe.stack(),
@@ -89,6 +89,7 @@ impl Preview {
                     tinted: false,
                     interactive: self.interactive_until.is_some(),
                 }),
+                recipe.mirrors,
             );
             let mut encoder =
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
