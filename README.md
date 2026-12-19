@@ -19,6 +19,13 @@ adds a point after the selected one. **Sweep radius** changes the width
 along the whole curve. The spline uses the same Boolean operations,
 blends, and group transforms as other shapes.
 
+Enable **Color** on a shape and open its swatch to set the surface color.
+A group swatch overrides the colors of its members. Set an operand to
+**Color only** to paint the existing surface inside its volume. Move it
+below the shapes it should color. **Color falloff** softens the edge,
+and zero gives a hard edge. Colors save with the editable project and
+are included in the GLB as vertex colors.
+
 Select a **Cylinder** and edit **Bottom radius** and **Top radius** in the
 inspector. Equal radii make a straight cylinder. Unequal radii make a tapered
 cylinder, and setting either radius to **0** makes a cone pointing toward

@@ -86,6 +86,13 @@ bakeable in OxyBrush through the transition.
    adjustable color with defined stack and group precedence. A color-only
    operation colors the existing surface inside its operand. Use the same
    color computation in the viewport and bake it to vertex colors for export.
+   Version 7 stores optional sRGB swatches and color-only flags. Geometry
+   operations resolve colors in stack order, including on cut faces.
+   A group keeps its members' colors unless its own swatch overrides them.
+   A color-only operand updates preceding colors inside its field and leaves
+   the solid intact. Its falloff is a smooth band around the mask boundary.
+   The preview and bake share linear RGB blend rules. Baked color boundaries
+   follow the vertex density of the exported mesh.
 4. **Volume operations.** Emboss and Engrave raise or cut a footprint on
    the preceding surface with a height or depth. Push creates adjustable
    clearance around an operand in the preceding geometry. Shell makes the

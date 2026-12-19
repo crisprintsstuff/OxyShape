@@ -13,6 +13,7 @@ const TAPER_VERSION: u32 = 3;
 const EDGE_PROFILE_VERSION: u32 = 4;
 const CHAMFER_BLEND_VERSION: u32 = 5;
 const SPLINE_VERSION: u32 = 6;
+const COLOR_VERSION: u32 = 7;
 const MAX_PROJECT_BYTES: u64 = 128 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -32,7 +33,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     }
     let header: VersionHeader =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    if !(BASE_VERSION..=SPLINE_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=COLOR_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -51,6 +52,9 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
 
 fn project_version(project: &Project) -> u32 {
     let recipe = project.recipe();
+    if !recipe.styles.is_empty() {
+        return COLOR_VERSION;
+    }
     if recipe
         .primitives
         .iter()
@@ -145,6 +149,7 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
                     .map(|&primitive| Row::Shape {
                         primitive,
                         mirror: None,
+                        style: Default::default(),
                     }),
             );
             let members = stack.primitives[group.range()]
@@ -160,6 +165,7 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
                 },
                 members,
                 mirror: None,
+                style: Default::default(),
             });
             after = group.range().end;
         }
@@ -169,6 +175,7 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
                 .map(|&primitive| Row::Shape {
                     primitive,
                     mirror: None,
+                    style: Default::default(),
                 }),
         );
         let project = Project {
@@ -204,9 +211,10 @@ pub fn bake_glb(project: &Project, path: &Path, name: &str) -> Result<usize, Str
         return Err("Choose a .glb file for the baked mesh.".into());
     }
     let recipe = project.recipe();
-    let mesh = oxy_vdb::model::bake_mirrored_stack(
+    let mesh = oxy_vdb::model::bake_colored_stack(
         recipe.stack(),
         recipe.mirrors,
+        &recipe.styles,
         project.bake_resolution,
         project.adaptive_detail,
     )?

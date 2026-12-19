@@ -80,7 +80,7 @@ impl Preview {
         if self.dirty {
             let RenderState { device, queue, .. } = &self.state;
             let recipe = project.recipe();
-            self.renderer.set_sdf_preview_with_mirrors(
+            self.renderer.set_sdf_preview_with_styles(
                 device,
                 Some(SdfPreview {
                     stack: recipe.stack(),
@@ -90,6 +90,7 @@ impl Preview {
                     interactive: self.interactive_until.is_some(),
                 }),
                 recipe.mirrors,
+                &recipe.styles,
             );
             let mut encoder =
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());

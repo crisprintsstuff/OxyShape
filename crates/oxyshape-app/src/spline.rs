@@ -110,7 +110,7 @@ pub struct PointDrag {
 
 impl PointDrag {
     pub fn apply(self, project: &mut Project, selection: Selection, delta: egui::Vec2) {
-        let Some(Item::Shape(primitive, _)) = item(project, selection) else {
+        let Some(Item::Shape(primitive, ..)) = item(project, selection) else {
             return;
         };
         if let Shape::Spline { controls, .. } = &mut primitive.shape

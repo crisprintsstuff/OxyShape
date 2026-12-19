@@ -6,9 +6,12 @@ mod serde_fields;
 use glam::Vec3;
 use oxy_mesh::symmetry::Axis;
 pub use oxy_mesh::{Aabb, sdf};
-use sdf::{BlendProfile, Group, MAX_SHAPES, OperandMirrors, Operation, Primitive, Shape, Stack};
+use sdf::{
+    BlendProfile, Group, MAX_SHAPES, OperandMirrors, OperandStyle, OperandStyles, Operation,
+    Primitive, Shape, Stack,
+};
 use serde::{Deserialize, Serialize};
-use serde_fields::{GroupDef, PrimitiveDef};
+use serde_fields::{GroupDef, PrimitiveDef, StyleDef, style_is_default};
 
 pub use files::{BrushRecipe, bake_glb, open_brush_recipes, open_project, save_project};
 
@@ -21,6 +24,8 @@ pub struct Member {
     pub primitive: Primitive,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mirror: Option<MirrorPlane>,
+    #[serde(default, skip_serializing_if = "style_is_default", with = "StyleDef")]
+    pub style: OperandStyle,
 }
 
 impl From<Primitive> for Member {
@@ -28,6 +33,7 @@ impl From<Primitive> for Member {
         Self {
             primitive,
             mirror: None,
+            style: OperandStyle::default(),
         }
     }
 }
@@ -59,6 +65,8 @@ pub enum Row {
         primitive: Primitive,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mirror: Option<MirrorPlane>,
+        #[serde(default, skip_serializing_if = "style_is_default", with = "StyleDef")]
+        style: OperandStyle,
     },
     Group {
         #[serde(with = "GroupDef")]
@@ -66,6 +74,8 @@ pub enum Row {
         members: Vec<Member>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mirror: Option<MirrorPlane>,
+        #[serde(default, skip_serializing_if = "style_is_default", with = "StyleDef")]
+        style: OperandStyle,
     },
 }
 
@@ -94,6 +104,7 @@ impl Default for Project {
                 Row::Shape {
                     primitive: Primitive::new(base, Vec3::ZERO, Operation::Add),
                     mirror: None,
+                    style: OperandStyle::default(),
                 },
                 Row::Shape {
                     primitive: Primitive::new(
@@ -102,6 +113,7 @@ impl Default for Project {
                         Operation::Subtract,
                     ),
                     mirror: None,
+                    style: OperandStyle::default(),
                 },
             ],
             bake_resolution: 128,
@@ -115,22 +127,26 @@ pub struct Recipe {
     pub primitives: Vec<Primitive>,
     pub groups: Vec<Group>,
     pub mirrors: OperandMirrors,
+    pub styles: OperandStyles,
 }
 
 impl Recipe {
-    fn push(&mut self, primitive: Primitive, mirror: Option<MirrorPlane>) {
+    fn push(&mut self, primitive: Primitive, mirror: Option<MirrorPlane>, style: OperandStyle) {
         if let Some(slot) = self.mirrors.shapes.get_mut(self.primitives.len()) {
             *slot = mirror.map(MirrorPlane::axis);
+        }
+        if let Some(slot) = self.styles.shapes.get_mut(self.primitives.len()) {
+            *slot = style;
         }
         self.primitives.push(primitive);
     }
 
     pub fn bounds(&self) -> Aabb {
-        if self.mirrors.is_empty() {
+        if self.mirrors.is_empty() && self.styles.is_empty() {
             return self.stack().bounds(Aabb::EMPTY);
         }
         self.stack()
-            .prepare_with_mirrors(Vec3::ZERO, self.mirrors)
+            .prepare_with_styles(Vec3::ZERO, self.mirrors, &self.styles)
             .bounds(Aabb::EMPTY)
     }
 
@@ -157,16 +173,24 @@ impl Project {
         let mut recipe = Recipe::default();
         for row in &self.rows {
             match row {
-                Row::Shape { primitive, mirror } => {
-                    recipe.push(*primitive, *mirror);
+                Row::Shape {
+                    primitive,
+                    mirror,
+                    style,
+                } => {
+                    recipe.push(*primitive, *mirror, *style);
                 }
                 Row::Group {
                     group,
                     members,
                     mirror,
+                    style,
                 } => {
                     if let Some(slot) = recipe.mirrors.groups.get_mut(recipe.groups.len()) {
                         *slot = mirror.map(MirrorPlane::axis);
+                    }
+                    if let Some(slot) = recipe.styles.groups.get_mut(recipe.groups.len()) {
+                        *slot = *style;
                     }
                     recipe.groups.push(Group {
                         start: recipe.primitives.len(),
@@ -174,7 +198,7 @@ impl Project {
                         ..*group
                     });
                     for member in members {
-                        recipe.push(member.primitive, member.mirror);
+                        recipe.push(member.primitive, member.mirror, member.style);
                     }
                 }
             }
@@ -208,6 +232,7 @@ impl Project {
         self.rows.push(Row::Shape {
             primitive,
             mirror: None,
+            style: OperandStyle::default(),
         });
         Some((self.rows.len() - 1, None))
     }
@@ -218,10 +243,12 @@ impl Project {
             Row::Shape {
                 primitive: first,
                 mirror: first_mirror,
+                style: first_style,
             },
             Row::Shape {
                 primitive: second,
                 mirror: second_mirror,
+                style: second_style,
             },
             ..,
         ] = self.rows.get(index..).unwrap_or_default()
@@ -242,10 +269,15 @@ impl Project {
             Member {
                 primitive: seed,
                 mirror: *first_mirror,
+                style: OperandStyle {
+                    paint_only: false,
+                    ..*first_style
+                },
             },
             Member {
                 primitive: *second,
                 mirror: *second_mirror,
+                style: *second_style,
             },
         ];
         self.rows.splice(
@@ -254,6 +286,10 @@ impl Project {
                 group,
                 members,
                 mirror: None,
+                style: OperandStyle {
+                    paint_only: first_style.paint_only,
+                    color: None,
+                },
             }],
         );
         true

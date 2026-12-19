@@ -124,11 +124,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":7}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":8}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 7")
+            .contains("version 8")
     );
 }
 
@@ -153,6 +153,7 @@ fn mirrored_intersection_reopens_and_bakes_both_sides_on_each_axis() {
                         Operation::Add,
                     ),
                     mirror: None,
+                    style: Default::default(),
                 },
                 Row::Shape {
                     primitive: Primitive {
@@ -164,6 +165,7 @@ fn mirrored_intersection_reopens_and_bakes_both_sides_on_each_axis() {
                         )
                     },
                     mirror: Some(plane),
+                    style: Default::default(),
                 },
             ],
             bake_resolution: 64,
@@ -205,6 +207,7 @@ fn mirror_of_a_transformed_group_preserves_the_cut_in_both_copies() {
         group,
         members,
         mirror,
+        ..
     } = &mut project.rows[0]
     else {
         panic!("expected group");
@@ -221,6 +224,7 @@ fn mirror_of_a_transformed_group_preserves_the_cut_in_both_copies() {
             ..cutter.primitive
         },
         mirror: Some(MirrorPlane::Z),
+        style: Default::default(),
     });
     let hole = group.to_world(cutter.primitive.center);
     let wall = group.to_world(Vec3::new(-0.52, 0.0, 0.0));
@@ -262,6 +266,7 @@ fn tapered_cylinders_keep_their_profile_after_save_and_glb_export() {
                     Operation::Add,
                 ),
                 mirror: None,
+                style: Default::default(),
             }],
             bake_resolution: 80,
             adaptive_detail: false,
@@ -352,6 +357,7 @@ fn fillets_and_chamfers_keep_distinct_edge_profiles_after_reopening_and_baking()
             rows: vec![Row::Shape {
                 primitive: Primitive::new(shape, Vec3::ZERO, Operation::Add),
                 mirror: None,
+                style: Default::default(),
             }],
             bake_resolution: 96,
             adaptive_detail: false,
@@ -416,6 +422,7 @@ fn chamfer_booleans_keep_their_flat_join_after_save_and_glb_export() {
                 },
                 members: vec![arm.into()],
                 mirror: None,
+                style: Default::default(),
             }
         } else {
             Row::Shape {
@@ -426,6 +433,7 @@ fn chamfer_booleans_keep_their_flat_join_after_save_and_glb_export() {
                     ..arm
                 },
                 mirror: None,
+                style: Default::default(),
             }
         };
         let project = Project {
@@ -433,6 +441,7 @@ fn chamfer_booleans_keep_their_flat_join_after_save_and_glb_export() {
                 Row::Shape {
                     primitive: base,
                     mirror: None,
+                    style: Default::default(),
                 },
                 operand,
             ],
@@ -490,6 +499,7 @@ fn spline_sweep_preserves_controls_and_bakes_a_continuous_solid() {
         rows: vec![Row::Shape {
             primitive: spline,
             mirror: None,
+            style: Default::default(),
         }],
         bake_resolution: 96,
         adaptive_detail: false,
@@ -510,5 +520,100 @@ fn spline_sweep_preserves_controls_and_bakes_a_continuous_solid() {
         let front = mesh.raycast(point + Vec3::Z, Vec3::NEG_Z).unwrap();
         let back = mesh.raycast(point - Vec3::Z, Vec3::Z).unwrap();
         assert!(front.point.z > point.z + 0.14 && back.point.z < point.z - 0.14);
+    }
+}
+
+#[test]
+fn color_only_operands_keep_geometry_and_export_ordered_colors_after_reopen() {
+    use oxyshape_core::MirrorPlane;
+    use oxyshape_core::sdf::{Group, OperandStyle};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("paint.oxyshape");
+    let glb = tmp.path().join("paint.glb");
+    let base = Primitive::new(
+        Shape::Box {
+            size: Vec3::new(2.0, 1.0, 0.8),
+            degrees: Vec3::ZERO,
+        },
+        Vec3::ZERO,
+        Operation::Add,
+    );
+    let red = [228, 44, 64];
+    let blue = [52, 82, 232];
+    let green = [53, 203, 100];
+    let mut project = Project {
+        rows: vec![Row::Shape {
+            primitive: base,
+            mirror: None,
+            style: OperandStyle {
+                color: Some(red),
+                paint_only: false,
+            },
+        }],
+        bake_resolution: 80,
+        adaptive_detail: false,
+    };
+    let base_bounds = project.recipe().bounds();
+    bake_glb(&project, &glb, "Base").unwrap();
+    let (_, baseline) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+
+    let patch = Primitive::new(
+        Shape::Sphere { radius: 0.30 },
+        Vec3::new(0.48, 0.0, 0.4),
+        Operation::Add,
+    );
+    project.rows.push(Row::Group {
+        group: Group {
+            blend: 0.1,
+            ..Group::new(0, 0, Vec3::ZERO)
+        },
+        members: vec![patch.into()],
+        mirror: Some(MirrorPlane::X),
+        style: OperandStyle {
+            color: Some(blue),
+            paint_only: true,
+        },
+    });
+    project.rows.push(Row::Shape {
+        primitive: Primitive::new(Shape::Sphere { radius: 0.12 }, patch.center, Operation::Add),
+        mirror: None,
+        style: OperandStyle {
+            color: Some(green),
+            paint_only: true,
+        },
+    });
+
+    save_project(&project, &path).unwrap();
+    let reopened = open_project(&path).unwrap();
+    assert_eq!(reopened, project);
+    assert_eq!(reopened.recipe().bounds(), base_bounds);
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("\"version\": 7"));
+    std::fs::write(&path, saved.replace("\"version\": 7", "\"version\": 6")).unwrap();
+    assert!(open_project(&path).is_err());
+
+    bake_glb(&reopened, &glb, "Paint").unwrap();
+    let (_, mesh) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+    assert_eq!(mesh.positions, baseline.positions);
+    assert_eq!(mesh.triangles, baseline.triangles);
+    assert_eq!(mesh.color.len(), mesh.positions.len());
+    for (x, swatch) in [(0.0, red), (-0.48, blue), (0.48, green)] {
+        let probe = Vec3::new(x, 0.0, 0.4);
+        let i = mesh
+            .positions
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| {
+                a.distance_squared(probe)
+                    .total_cmp(&b.distance_squared(probe))
+            })
+            .unwrap()
+            .0;
+        let expected = Vec3::from_array(swatch.map(|c| f32::from(c) / 255.0));
+        assert!(
+            (mesh.color[i] - expected).abs().max_element() < 0.012,
+            "color at {probe:?}"
+        );
     }
 }

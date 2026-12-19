@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add per-shape and group color, color-only Boolean masks, and baked GLB vertex colors.
 - Add continuous spline sweeps with viewport and numeric control editing, adjustable radius, and matching live and baked geometry.
 - Add chamfered Boolean blends for shapes and groups in Add, Subtract, and Intersect. Save the blend profile and use it in both the live preview and bake.
 
