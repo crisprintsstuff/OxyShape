@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.1.0-alpha.3](docs/releases/v0.1.0-alpha.3.md)
+
 - Taper a spline with **Point radius**, or choose **Make uniform** to
   apply one point's radius along the entire curve. Save individual
   radii in project v13 and import them from OxyBrush SDFM v24.
@@ -10,7 +12,7 @@
   and choose **Extend spline**. Undo and redo restore point selection.
 - Use **Push** on a shape or group to keep a colored insert in a socket
   with an adjustable gap. Blend the rim or set the gap to zero to join
-  the solids. Projects with inserts require version 12. Import editable
+  the solids. Projects with inserts require v12 or later. Import editable
   inserts from OxyBrush SDFM v23.
 - Find the former **Push** operation under **Clearance cut** on shapes
   and groups. Existing projects still produce the same empty openings.

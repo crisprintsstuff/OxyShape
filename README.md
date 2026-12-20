@@ -6,15 +6,17 @@ silhouette in a live viewport, then bake a mesh for sculpting in OxyBrush.
 
 ## Testing the alpha
 
-The [0.1.0-alpha.2 notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.2.md)
-list the Windows, Linux and macOS packages, checksum commands and a
-starter model walkthrough. Look for the prerelease on the
-[Releases page](https://github.com/crisprintsstuff/OxyShape/releases).
-Keep a copy of older projects before editing. Non-unit local scale
-requires project version 11 or later. [Push](#push) requires version 12
-or later and [per-point radii](#edit-a-spline) require version 13.
-Alpha.1 and alpha.2 cannot open these newer formats. Use GLB for vertex colors and
-for handoff between sandboxed apps.
+The [0.1.0-alpha.3 notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.3.md)
+cover downloads, checksum verification and two short exercises for
+[Push](#push) and [tapered splines](#edit-a-spline). Look for the
+prerelease on the [Releases page](https://github.com/crisprintsstuff/OxyShape/releases).
+
+Keep a copy of older projects. Push from alpha.1 and alpha.2 reopens as
+**Clearance cut** and still leaves an empty socket. Saving a retained
+insert requires project v12 or later. Per-point spline radii require v13.
+Alpha.1 and alpha.2 cannot open those formats. Non-unit local scale still
+requires v11 or later. Use GLB for vertex colors and for handoff between
+sandboxed apps.
 
 ## First modeling milestone
 
@@ -125,7 +127,7 @@ The group's own gap stays in model units as you scale it. A member's gap
 scales with its parent. Switching between **Push** and **Clearance cut**
 keeps the distance. Choose **Edit → Undo** to reverse the switch.
 
-Push requires project version 12, including when disabled. Use **File →
+Push requires project version 12 or later, even when disabled. Use **File →
 Save as…** to keep an older copy for alpha.2. **Import OxyBrush recipe…**
 reads retained inserts from SDFM v23.
 
