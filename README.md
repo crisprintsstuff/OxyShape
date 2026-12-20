@@ -31,6 +31,24 @@ launch leaves a separate `oxyshape-*` folder in the system temporary directory
 so an existing window can read it. You can remove that folder after closing
 the linked document.
 
+### Emboss and Engrave
+
+Select the **Cylinder** in the starter model and choose **Emboss** to raise
+a circular pad on the rounded box. Adjust **Emboss height**, then switch
+to **Engrave** to cut a recess. **Engrave depth** starts at the height
+you just set. Both distances are in model units. Zero leaves the surface
+unchanged.
+
+Place the shape or group below the solid in the stack. It must cross the
+surface and extend far enough to cover the requested height or depth.
+The starter cylinder crosses both faces. Move it up along Y to affect only
+the top. Use **Blend** to soften or chamfer the join. Scaling a group
+changes its footprint and scales any relief inside it. The group's own
+height or depth stays fixed.
+
+Projects with either operation require a version 8 reader. Projects without
+them still save in the earliest compatible format.
+
 ### Modeling controls
 
 Select **Add shape → Spline** to sweep a round solid through two to eight

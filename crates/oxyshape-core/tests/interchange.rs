@@ -124,11 +124,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":8}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":9}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 8")
+            .contains("version 9")
     );
 }
 
@@ -666,4 +666,97 @@ fn brush_link_rejects_invalid_and_empty_recipes() {
     project.bake_resolution = 32;
     project.rows.clear();
     assert!(oxyshape_core::bake_brush_link(&project, "Empty").is_err());
+}
+
+#[test]
+fn relief_round_trips_and_caps_the_exported_surface() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("relief.oxyshape");
+    let glb = temp.path().join("relief.glb");
+    let mut project = Project {
+        bake_resolution: 96,
+        ..Project::default()
+    };
+    // The starter cylinder crosses the rounded box's flat top at Y = 0.675.
+    let Row::Shape { primitive, .. } = &mut project.rows[1] else {
+        unreachable!()
+    };
+    primitive.operation = Operation::Emboss { height: 0.18 };
+    let stamp = Primitive::new(
+        Shape::Cylinder {
+            radius: 0.23,
+            height: 1.25,
+            degrees: Vec3::ZERO,
+        },
+        Vec3::new(-0.4, 0.675, 0.0),
+        Operation::Engrave { depth: 0.16 },
+    );
+    project.add(stamp, None).unwrap();
+    project
+        .add(
+            Primitive::new(
+                Shape::Sphere { radius: 0.2 },
+                stamp.center + 0.27 * Vec3::Z,
+                Operation::Add,
+            ),
+            None,
+        )
+        .unwrap();
+    assert!(project.group_with_next(2));
+    let Row::Group { group, members, .. } = &mut project.rows[2] else {
+        unreachable!()
+    };
+    assert_eq!(group.operation, stamp.operation);
+    assert_eq!(members[0].primitive.operation, Operation::Add);
+    group.scale = 0.8;
+    group.degrees.y = 25.0;
+    group.blend = 0.04;
+
+    save_project(&project, &path).unwrap();
+    let reopened = open_project(&path).unwrap();
+    assert_eq!(reopened, project);
+    bake_glb(&reopened, &glb, "Relief").unwrap();
+    let (_, mesh) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+    // Scaling the footprint must leave the outer group depth in model units.
+    for (x, expected) in [(0.24, 0.855), (-0.4, 0.515), (0.65, 0.675)] {
+        let hit = mesh.raycast(Vec3::new(x, 2.0, 0.0), Vec3::NEG_Y).unwrap();
+        assert!((hit.point.y - expected).abs() < 0.02, "x={x}: {hit:?}");
+    }
+
+    let recipe = reopened.recipe();
+    let mut model = SdfModel::new(recipe.primitives, reopened.bake_resolution, &mesh);
+    model.groups = recipe.groups;
+    let mut piece = Piece::new("Relief", mesh);
+    piece.sdf_model = Some(Box::new(model));
+    let source = temp.path().join("relief.oxb");
+    oxy_doc::format::save(&Scene::new(piece).to_data(), &source).unwrap();
+    assert_eq!(open_brush_recipes(&source).unwrap()[0].project, project);
+}
+
+#[test]
+fn relief_requires_version_eight_even_for_a_zero_cap_or_group_member() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("stamp.oxyshape");
+    for (index, grouped) in [(1, false), (0, true), (1, true)] {
+        let mut project = Project::default();
+        let Row::Shape { primitive, .. } = &mut project.rows[index] else {
+            unreachable!()
+        };
+        primitive.operation = Operation::Engrave { depth: 0.0 };
+        if grouped {
+            assert!(project.group_with_next(0));
+        }
+        save_project(&project, &path).unwrap();
+        assert_eq!(open_project(&path).unwrap(), project);
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["version"], 8);
+        json["version"] = 7.into();
+        std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+        assert!(
+            open_project(&path)
+                .unwrap_err()
+                .contains("requires OxyShape project version 8")
+        );
+    }
 }

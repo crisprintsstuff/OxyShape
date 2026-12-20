@@ -2553,8 +2553,8 @@ dependencies = [
 
 [[package]]
 name = "oxy-doc"
-version = "6.0.0-beta.10"
-source = "git+https://github.com/crisprintsstuff/OxyBrush-Beta?rev=f74efe1f1a54598f90f9c3af4bbd7df07cc46314#f74efe1f1a54598f90f9c3af4bbd7df07cc46314"
+version = "6.0.0-beta.11"
+source = "git+https://github.com/crisprintsstuff/OxyBrush-Beta?rev=a4ce31c5431f5e14134796f29380836411f6753d#a4ce31c5431f5e14134796f29380836411f6753d"
 dependencies = [
  "crc32fast",
  "dirs",
@@ -2567,8 +2567,8 @@ dependencies = [
 
 [[package]]
 name = "oxy-io"
-version = "6.0.0-beta.10"
-source = "git+https://github.com/crisprintsstuff/OxyBrush-Beta?rev=f74efe1f1a54598f90f9c3af4bbd7df07cc46314#f74efe1f1a54598f90f9c3af4bbd7df07cc46314"
+version = "6.0.0-beta.11"
+source = "git+https://github.com/crisprintsstuff/OxyBrush-Beta?rev=a4ce31c5431f5e14134796f29380836411f6753d#a4ce31c5431f5e14134796f29380836411f6753d"
 dependencies = [
  "crc32fast",
  "earcut",
@@ -2587,8 +2587,8 @@ dependencies = [
 
 [[package]]
 name = "oxy-mesh"
-version = "6.0.0-beta.10"
-source = "git+https://github.com/crisprintsstuff/OxyBrush-Beta?rev=f74efe1f1a54598f90f9c3af4bbd7df07cc46314#f74efe1f1a54598f90f9c3af4bbd7df07cc46314"
+version = "6.0.0-beta.11"
+source = "git+https://github.com/crisprintsstuff/OxyBrush-Beta?rev=a4ce31c5431f5e14134796f29380836411f6753d#a4ce31c5431f5e14134796f29380836411f6753d"
 dependencies = [
  "glam",
  "rayon",
@@ -2597,8 +2597,8 @@ dependencies = [
 
 [[package]]
 name = "oxy-render"
-version = "6.0.0-beta.10"
-source = "git+https://github.com/crisprintsstuff/OxyBrush-Beta?rev=f74efe1f1a54598f90f9c3af4bbd7df07cc46314#f74efe1f1a54598f90f9c3af4bbd7df07cc46314"
+version = "6.0.0-beta.11"
+source = "git+https://github.com/crisprintsstuff/OxyBrush-Beta?rev=a4ce31c5431f5e14134796f29380836411f6753d#a4ce31c5431f5e14134796f29380836411f6753d"
 dependencies = [
  "bytemuck",
  "glam",
@@ -2611,8 +2611,8 @@ dependencies = [
 
 [[package]]
 name = "oxy-vdb"
-version = "6.0.0-beta.10"
-source = "git+https://github.com/crisprintsstuff/OxyBrush-Beta?rev=f74efe1f1a54598f90f9c3af4bbd7df07cc46314#f74efe1f1a54598f90f9c3af4bbd7df07cc46314"
+version = "6.0.0-beta.11"
+source = "git+https://github.com/crisprintsstuff/OxyBrush-Beta?rev=a4ce31c5431f5e14134796f29380836411f6753d#a4ce31c5431f5e14134796f29380836411f6753d"
 dependencies = [
  "glam",
  "oxy-mesh",
@@ -2622,8 +2622,8 @@ dependencies = [
 
 [[package]]
 name = "oxy-ztl"
-version = "6.0.0-beta.10"
-source = "git+https://github.com/crisprintsstuff/OxyBrush-Beta?rev=f74efe1f1a54598f90f9c3af4bbd7df07cc46314#f74efe1f1a54598f90f9c3af4bbd7df07cc46314"
+version = "6.0.0-beta.11"
+source = "git+https://github.com/crisprintsstuff/OxyBrush-Beta?rev=a4ce31c5431f5e14134796f29380836411f6753d#a4ce31c5431f5e14134796f29380836411f6753d"
 dependencies = [
  "glam",
  "log",

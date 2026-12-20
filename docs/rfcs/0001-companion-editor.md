@@ -111,10 +111,22 @@ bakeable in OxyBrush through the transition.
    the solid intact. Its falloff is a smooth band around the mask boundary.
    The preview and bake share linear RGB blend rules. Baked color boundaries
    follow the vertex density of the exported mesh.
-4. **Volume operations.** Emboss and Engrave raise or cut a footprint on
-   the preceding surface with a height or depth. Push creates adjustable
-   clearance around an operand in the preceding geometry. Shell makes the
-   preceding result hollow with a model-space wall thickness.
+4. **Volume operations.** Emboss and Engrave raise or cut the preceding
+   surface within a primitive or group. The inspector starts at 0.1 model
+   units and preserves the distance when switching between the two modes.
+   Zero leaves geometry unchanged. A group applies its outer cap once in
+   model units after transforming its members. Its scale affects each
+   member's local relief distance.
+
+   Version 8 projects store the operation as `{"emboss":{"height":0.1}}`
+   or `{"engrave":{"depth":0.1}}`. Existing Boolean names and project
+   versions remain unchanged for recipes without relief. The shared
+   [OxyBrush analytic operations](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/a4ce31c5431f5e14134796f29380836411f6753d/docs/rfcs/0082-sdf-modeling.md#analytic-emboss-and-engrave-for-oxyshape)
+   (MIT or Apache-2.0) provide SDFM v19 import, bounds, preview and bake.
+
+   Push creates adjustable clearance around an operand in the preceding
+   geometry. Shell makes the preceding result hollow with a model-space
+   wall thickness.
 
 ## First milestone verification
 

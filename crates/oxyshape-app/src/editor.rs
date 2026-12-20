@@ -203,7 +203,7 @@ pub fn inspector(ui: &mut egui::Ui, target: Item<'_>, selected_point: &mut usize
     match target {
         Item::Shape(p, mirror, style) => {
             ui.heading(shape_name(p.shape));
-            boolean(
+            operation_controls(
                 ui,
                 &mut p.operation,
                 &mut p.blend,
@@ -219,7 +219,7 @@ pub fn inspector(ui: &mut egui::Ui, target: Item<'_>, selected_point: &mut usize
         }
         Item::Group(g, mirror, style) => {
             ui.heading("Group");
-            boolean(
+            operation_controls(
                 ui,
                 &mut g.operation,
                 &mut g.blend,
@@ -254,7 +254,7 @@ fn mirror_controls(ui: &mut egui::Ui, mirror: &mut Option<MirrorPlane>) {
     });
 }
 
-fn boolean(
+fn operation_controls(
     ui: &mut egui::Ui,
     operation: &mut Operation,
     blend: &mut f32,
@@ -275,6 +275,35 @@ fn boolean(
                 style.paint_only = false;
             }
         }
+    });
+    ui.horizontal_wrapped(|ui| {
+        // Preserve the cap (including zero) when switching between relief modes.
+        let amount = if operation.is_relief() {
+            operation.relief_amount()
+        } else {
+            0.1
+        };
+        for (value, label, hint) in [
+            (
+                Operation::Emboss { height: amount },
+                "Emboss",
+                "Raise the preceding surface where this operand overlaps it.",
+            ),
+            (
+                Operation::Engrave { depth: amount },
+                "Engrave",
+                "Cut into the preceding surface where this operand overlaps it.",
+            ),
+        ] {
+            if ui
+                .selectable_label(!style.paint_only && *operation == value, label)
+                .on_hover_text(hint)
+                .clicked()
+            {
+                *operation = value;
+                style.paint_only = false;
+            }
+        }
         if ui
             .selectable_label(style.paint_only, "Color only")
             .on_hover_text("Paint the existing surface inside this operand.")
@@ -287,6 +316,11 @@ fn boolean(
     if style.paint_only {
         scalar(ui, "Color falloff", blend, 0.0..=MAX_SIZE);
     } else {
+        match operation {
+            Operation::Emboss { height } => scalar(ui, "Emboss height", height, 0.0..=MAX_SIZE),
+            Operation::Engrave { depth } => scalar(ui, "Engrave depth", depth, 0.0..=MAX_SIZE),
+            _ => {}
+        }
         ui.horizontal_wrapped(|ui| {
             ui.label("Blend");
             ui.selectable_value(profile, BlendProfile::Smooth, "Smooth");

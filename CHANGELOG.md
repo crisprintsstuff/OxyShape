@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Emboss or engrave a surface with a shape or group. Set height or depth in model units, save in version 8 projects, and import OxyBrush SDFM v19 recipes.
+
 - Send a baked mesh directly to a local OxyBrush window from File or Mesh bake. Use GLB export for vertex colors.
 
 - Drag the shaft or tip of a move arrow to translate a shape or group in the viewport.
