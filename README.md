@@ -214,6 +214,15 @@ Drag empty viewport space to orbit, use middle or right drag to pan, scroll
 to zoom, and press **F** to frame the model. Use **Edit → Undo / Redo**
 after a modeling edit.
 
+**View → Ambient occlusion** adds soft shadows in recesses such as the
+hole in the starter model. It starts on. Uncheck it to see the surface
+without those shadows and skip that shading pass. The setting stays in
+effect when you open another project in the same session.
+
+| Ambient occlusion on | Ambient occlusion off |
+| --- | --- |
+| ![Soft shadows inside the starter cut](docs/images/ao-on.png) | ![The same cut without ambient occlusion](docs/images/ao-off.png) |
+
 In **View → Viewport resolution**, choose **100%** (default), **75%** or
 **50%** of the display width and height available to the preview. Try
 75% if a large window or a dense model feels slow.

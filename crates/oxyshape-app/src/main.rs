@@ -51,10 +51,16 @@ enum Action {
     Redo,
     Frame,
     ToggleAxes,
+    ToggleAmbientOcclusion,
     SetResolution(Resolution),
     SetMotion(Motion),
     SetOutlines(Outlines),
 }
+
+const VIEW_TOGGLES: &[(&str, Action)] = &[
+    ("Local gizmo axes", Action::ToggleAxes),
+    ("Ambient occlusion", Action::ToggleAmbientOcclusion),
+];
 
 const PREVIEW_OPTIONS: &[(&str, &[(&str, Action)])] = &[
     (
@@ -158,6 +164,7 @@ impl OxyShapeApp {
     fn checked(&self, action: Action) -> bool {
         match action {
             Action::ToggleAxes => self.local_axes,
+            Action::ToggleAmbientOcclusion => self.preview.ambient_occlusion(),
             Action::SetOutlines(value) => self.outlines == value,
             Action::SetResolution(value) => self.preview.quality.resolution == value,
             Action::SetMotion(value) => self.preview.quality.motion == value,
@@ -251,6 +258,10 @@ impl OxyShapeApp {
             }
             Action::Frame => self.preview.frame(&self.doc.current.project),
             Action::ToggleAxes => self.local_axes = !self.local_axes,
+            Action::ToggleAmbientOcclusion => {
+                self.preview.toggle_ambient_occlusion();
+                ctx.request_repaint();
+            }
             Action::SetResolution(value) => {
                 self.preview.quality.resolution = value;
                 ctx.request_repaint();
@@ -529,9 +540,11 @@ impl OxyShapeApp {
                 });
             }
             ui.menu_button("View", |ui| {
-                let mut local = self.local_axes;
-                if ui.checkbox(&mut local, "Local gizmo axes").changed() {
-                    next = Some(Action::ToggleAxes);
+                for &(label, action) in VIEW_TOGGLES {
+                    let mut checked = self.checked(action);
+                    if ui.checkbox(&mut checked, label).changed() {
+                        next = Some(action);
+                    }
                 }
                 if ui.button("Frame model").clicked() {
                     next = Some(Action::Frame);

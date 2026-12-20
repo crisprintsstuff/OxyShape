@@ -65,6 +65,18 @@ impl Quality {
     }
 }
 
+fn view_settings(ambient_occlusion: bool) -> ViewSettings {
+    let mut settings = ViewSettings {
+        background: [0.018, 0.020, 0.023],
+        background_center: [0.070, 0.077, 0.088],
+        ..ViewSettings::default()
+    };
+    if !ambient_occlusion {
+        settings.ambient_occlusion = 0.0;
+    }
+    settings
+}
+
 struct Image {
     id: egui::TextureId,
     view: wgpu::TextureView,
@@ -76,6 +88,7 @@ pub struct Preview {
     renderer: ViewportRenderer,
     image: Option<Image>,
     pub camera: Camera,
+    ambient_occlusion: bool,
     dirty: bool,
     pub quality: Quality,
     // None means the scene changed. Camera-only redraws can reuse the uploaded stack.
@@ -94,10 +107,21 @@ impl Preview {
                 pitch: 0.45,
                 ..Camera::default()
             },
+            ambient_occlusion: true,
             dirty: true,
             quality: Quality::default(),
             scene_interactive: None,
         }
+    }
+
+    pub fn ambient_occlusion(&self) -> bool {
+        self.ambient_occlusion
+    }
+
+    pub fn toggle_ambient_occlusion(&mut self) {
+        self.ambient_occlusion = !self.ambient_occlusion;
+        // Redraw the cached scene without rebuilding it or ending motion.
+        self.dirty = true;
     }
 
     pub fn frame(&mut self, project: &Project) {
@@ -153,11 +177,7 @@ impl Preview {
         if self.dirty {
             let mut encoder =
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-            let settings = ViewSettings {
-                background: [0.018, 0.020, 0.023],
-                background_center: [0.070, 0.077, 0.088],
-                ..ViewSettings::default()
-            };
+            let settings = view_settings(self.ambient_occlusion);
             let target = RenderTarget {
                 view: &image.view,
                 size,
@@ -222,6 +242,22 @@ impl Preview {
 mod tests {
     use super::*;
     use egui::vec2;
+
+    #[test]
+    fn ambient_occlusion_uses_the_renderer_strength_or_skips_the_pass() {
+        let on = view_settings(true);
+        let off = view_settings(false);
+        assert!(on.ambient_occlusion > 0.0);
+        assert_eq!(
+            on.ambient_occlusion,
+            ViewSettings::default().ambient_occlusion
+        );
+        assert_eq!(off.ambient_occlusion, 0.0);
+        assert_eq!(off.cavity, on.cavity);
+        assert_eq!(off.anti_aliasing, on.anti_aliasing);
+        assert_eq!(off.background, on.background);
+        assert_eq!(off.background_center, on.background_center);
+    }
 
     #[test]
     fn moving_halves_each_dimension_then_restores_the_selected_scale() {

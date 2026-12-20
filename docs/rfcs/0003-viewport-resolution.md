@@ -37,6 +37,23 @@ when its dimensions change. Reuse the renderer's prepared scene across
 camera movements. Replace it when the recipe changes or the adaptive pass
 switches on or off. Changing a bake setting alone needs no viewport work.
 
+## Ambient occlusion
+
+**View → Ambient occlusion** starts checked and uses the shared renderer's
+default strength. Unchecking it sets the strength to zero, which skips the
+ambient occlusion pass. Cavity shading and anti-aliasing keep their existing
+settings. Redraw the cached scene immediately without uploading the stack
+again, resizing the target or changing the motion timer.
+
+| Before | With the shading toggle |
+| --- | --- |
+| ![View menu before the toggle](../images/ao-before.png) | ![View menu with Ambient occlusion enabled](../images/ao-after.png) |
+
+Check the inner wall of the starter cylinder cut. It should brighten when
+unchecked and return to the original shading when checked again. Open
+another project in the same session and verify that the choice carries
+over. Toggling the setting leaves the recipe and its undo history intact.
+
 ## Tradeoffs and verification
 
 Half resolution is the default during motion. Its lower pixel count can

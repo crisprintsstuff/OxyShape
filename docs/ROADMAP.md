@@ -34,7 +34,7 @@ or the whole stack, including group members and mirrored copies.
 ## Viewport performance
 
 [Viewport quality](../README.md#viewport-quality) controls the display
-resolution and the detail used while navigating and editing.
+resolution, ambient occlusion and the detail used while navigating and editing.
 [Preview settings](rfcs/0003-viewport-resolution.md) · [Modeling checks](MODELING_CHECKS.md)
 
 ## Stack editing

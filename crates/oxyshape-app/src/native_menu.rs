@@ -4,7 +4,7 @@ use eframe::egui;
 use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
-use crate::{Action, EDIT_ACTIONS, FILE_ACTIONS, OxyShapeApp, PREVIEW_OPTIONS};
+use crate::{Action, EDIT_ACTIONS, FILE_ACTIONS, OxyShapeApp, PREVIEW_OPTIONS, VIEW_TOGGLES};
 
 pub struct NativeMenu {
     _menu: Menu,
@@ -44,9 +44,12 @@ impl NativeMenu {
 
         let view = Submenu::new("View", true);
         add(&view, &mut actions, "Frame model", Action::Frame);
-        let axes = CheckMenuItem::new("Local gizmo axes", true, false, None);
-        let _ = view.append(&axes);
-        let mut checks = vec![(axes, Action::ToggleAxes)];
+        let mut checks = Vec::new();
+        for &(label, action) in VIEW_TOGGLES {
+            let item = CheckMenuItem::new(label, true, false, None);
+            let _ = view.append(&item);
+            checks.push((item, action));
+        }
         for &(title, options) in PREVIEW_OPTIONS {
             let section = Submenu::new(title, true);
             for &(label, action) in options {
