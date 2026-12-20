@@ -15,6 +15,7 @@ surface positions to within 0.02 model units.
 | Thin cut | A 0.08-unit slot stays open between two solid sides. |
 | Blends | Three overlapping spheres have distinct smooth and chamfer joins around a central bore. |
 | Shell | A rotated, scaled group has a 0.12-unit wall. Section cuts expose the left cavity and open the right side through the back. |
+| [Legacy Push](../crates/oxyshape-core/tests/modeling/push-v9.oxyshape) | All three holes stay open through the plate. The rotated group has half scale and the same 0.12 clearance as the standalone cutter. |
 
 ## Measure redraws and bakes
 

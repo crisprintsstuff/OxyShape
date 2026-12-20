@@ -158,7 +158,50 @@ fn shell() -> Case {
     }
 }
 
-fn cases() -> [Case; 5] {
+fn legacy_push() -> Case {
+    // Read a fixed v9 recipe independently of the current writer. A retained
+    // insert would fill the centers even if the preview and bake agreed.
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/modeling/push-v9.oxyshape");
+    let mut case = Case {
+        name: "legacy push",
+        project: open_project(&path).unwrap(),
+        probes: Vec::new(),
+    };
+    // All three radii are 0.16 after scaling. The group header's 0.12
+    // clearance stays in model units, so the openings extend to 0.28.
+    for (x, y) in [(-0.55, 0.0), (0.55, -0.32), (0.55, 0.32)] {
+        case.probes
+            .extend([(x, y, None), (x + 0.24, y, None), (x + 0.35, y, Some(0.2))]);
+    }
+    case
+}
+
+#[test]
+fn editing_a_legacy_push_project_preserves_both_cut_operations() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edited.oxyshape");
+    let mut case = legacy_push();
+    for (scale, version) in [(1.0, 9), (1.5, 11), (1.0, 9)] {
+        let Row::Shape { primitive, .. } = &mut case.project.rows[1] else {
+            panic!("expected the standalone cutter")
+        };
+        // Stretch the cutter along the bore, leaving its radius unchanged.
+        primitive.local_scale.y = scale;
+        save_project(&case.project, &path).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["version"], version);
+        let rows = &saved["project"]["rows"];
+        let cut = serde_json::json!({"push": {"clearance": 0.12}});
+        assert_eq!(rows[1]["primitive"]["operation"], cut);
+        assert_eq!(rows[2]["group"]["operation"], cut);
+        let reopened = open_project(&path).unwrap();
+        assert_eq!(reopened, case.project);
+        case.project = reopened;
+    }
+}
+
+fn cases() -> [Case; 6] {
     [
         Case {
             name: "starter",
@@ -169,6 +212,7 @@ fn cases() -> [Case; 5] {
         thin_cut(),
         blends(),
         shell(),
+        legacy_push(),
     ]
 }
 
