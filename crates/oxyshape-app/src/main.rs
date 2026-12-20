@@ -4,6 +4,7 @@
 )]
 
 mod bake;
+mod cutters;
 mod editor;
 mod gizmo;
 #[cfg(target_os = "macos")]
@@ -25,6 +26,7 @@ use oxyshape_core::{
 };
 
 use bake::{BakeOutput, BakeTarget};
+use cutters::Outlines;
 use editor::{Selection, item};
 use gizmo::{Gizmo, Handle};
 use preview::{Motion, Preview, Resolution};
@@ -50,6 +52,7 @@ enum Action {
     ToggleAxes,
     SetResolution(Resolution),
     SetMotion(Motion),
+    SetOutlines(Outlines),
 }
 
 const PREVIEW_OPTIONS: &[(&str, &[(&str, Action)])] = &[
@@ -67,6 +70,14 @@ const PREVIEW_OPTIONS: &[(&str, &[(&str, Action)])] = &[
             ("Half resolution", Action::SetMotion(Motion::Half)),
             ("Adaptive", Action::SetMotion(Motion::Adaptive)),
             ("Full detail", Action::SetMotion(Motion::Full)),
+        ],
+    ),
+    (
+        "Cutter outlines",
+        &[
+            ("Selected", Action::SetOutlines(Outlines::Selected)),
+            ("All", Action::SetOutlines(Outlines::All)),
+            ("Off", Action::SetOutlines(Outlines::Off)),
         ],
     ),
 ];
@@ -96,6 +107,7 @@ struct OxyShapeApp {
     spline_point: usize,
     viewport_drag_cancelled: bool,
     local_axes: bool,
+    outlines: Outlines,
     pending: Option<Action>,
     recipes: Vec<BrushRecipe>,
     brush_path: Option<PathBuf>,
@@ -119,6 +131,7 @@ impl OxyShapeApp {
             spline_point: 0,
             viewport_drag_cancelled: false,
             local_axes: false,
+            outlines: Outlines::Selected,
             pending: None,
             recipes: Vec::new(),
             brush_path: std::env::var_os("OXYBRUSH_PATH").map(PathBuf::from),
@@ -144,6 +157,7 @@ impl OxyShapeApp {
     fn checked(&self, action: Action) -> bool {
         match action {
             Action::ToggleAxes => self.local_axes,
+            Action::SetOutlines(value) => self.outlines == value,
             Action::SetResolution(value) => self.preview.quality.resolution == value,
             Action::SetMotion(value) => self.preview.quality.motion == value,
             _ => false,
@@ -238,6 +252,10 @@ impl OxyShapeApp {
             Action::ToggleAxes => self.local_axes = !self.local_axes,
             Action::SetResolution(value) => {
                 self.preview.quality.resolution = value;
+                ctx.request_repaint();
+            }
+            Action::SetOutlines(value) => {
+                self.outlines = value;
                 ctx.request_repaint();
             }
             Action::SetMotion(value) => {
@@ -773,6 +791,8 @@ impl OxyShapeApp {
             self.preview.motion();
         }
         self.preview.show(ui, rect, &self.doc.current.project);
+        self.outlines
+            .paint(ui.painter(), rect, &self.preview.camera, &self.doc.current);
         if let Some(gizmo) = self.gizmo_for(rect) {
             gizmo.paint(ui.painter());
         }

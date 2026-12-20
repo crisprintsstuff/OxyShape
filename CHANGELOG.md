@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- See cutter outlines through the solid. Choose Selected, All or Off in
+  **View → Cutter outlines** for Subtract, Push and Engrave.
 - Choose 100%, 75% or 50% viewport resolution. Navigation and drag edits
   use half resolution by default. Choose Adaptive or Full detail in View
   to retain more detail during motion.
