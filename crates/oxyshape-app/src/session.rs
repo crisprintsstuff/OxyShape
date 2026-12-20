@@ -10,6 +10,7 @@ const HISTORY_LIMIT: usize = 100;
 pub struct Snapshot {
     pub project: Project,
     pub selected: Option<Selection>,
+    pub spline_point: usize,
 }
 
 pub struct Session {
@@ -26,7 +27,11 @@ impl Session {
         let selected = (!project.rows.is_empty()).then_some(Selection(0, None));
         Self {
             saved: (!dirty).then(|| project.clone()),
-            current: Snapshot { project, selected },
+            current: Snapshot {
+                project,
+                selected,
+                spline_point: 0,
+            },
             path,
             name,
             undo: Vec::new(),

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select numbered spline points in the viewport or press **1** through
+  **8**. Click **+** to insert on the curve, or select the last point
+  and choose **Extend spline**. Undo and redo restore point selection.
 - Use **Push** on a shape or group to keep a colored insert in a socket
   with an adjustable gap. Blend the rim or set the gap to zero to join
   the solids. Projects with inserts require version 12. Import editable

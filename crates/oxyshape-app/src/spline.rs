@@ -3,13 +3,14 @@ use glam::{Quat, Vec3, vec2};
 use oxy_render::Camera;
 use oxyshape_core::{
     Project, Row,
-    sdf::{MAX_SIZE, Shape, SplinePoints},
+    sdf::{MAX_SIZE, MAX_SPLINE_CONTROLS, Shape, SplinePoints},
 };
 
 use crate::editor::{Item, Selection, item};
 
 pub struct SplinePlacement {
     controls: SplinePoints,
+    radius: f32,
     center: Vec3,
     rotation: Quat,
     scale: Vec3,
@@ -28,15 +29,29 @@ impl SplinePlacement {
             }
             _ => return None,
         };
-        let Shape::Spline { controls, .. } = primitive.shape else {
+        let Shape::Spline {
+            controls, radius, ..
+        } = primitive.shape
+        else {
             return None;
         };
         let rotation = primitive.shape.rotation();
         Some(Self {
             controls,
+            radius,
             center: parent.map_or(primitive.center, |group| group.to_world(primitive.center)),
             rotation: parent.map_or(rotation, |group| group.rotation() * rotation),
             scale: primitive.local_scale * parent.map_or(1.0, |group| group.scale),
+        })
+    }
+
+    pub fn point_shortcut(&self, ctx: &egui::Context) -> Option<usize> {
+        use egui::Key::*;
+        let keys: [_; MAX_SPLINE_CONTROLS] = [Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8];
+        ctx.input_mut(|input| {
+            keys[..self.controls.as_slice().len()]
+                .iter()
+                .position(|&key| input.consume_key(egui::Modifiers::NONE, key))
         })
     }
 
@@ -44,52 +59,51 @@ impl SplinePlacement {
         self.center + self.rotation * (control * self.scale)
     }
 
-    fn projected(&self, camera: &Camera, rect: egui::Rect) -> Vec<Option<egui::Pos2>> {
-        self.controls
+    fn project(&self, camera: &Camera, rect: egui::Rect, local: Vec3) -> Option<egui::Pos2> {
+        camera
+            .project(self.world(local), vec2(rect.width(), rect.height()))
+            .map(|pixel| rect.min + egui::vec2(pixel.x, pixel.y))
+    }
+
+    pub fn overlay(&self, camera: &Camera, rect: egui::Rect) -> Overlay {
+        let project = |p| self.project(camera, rect, p);
+        let samples = self.controls.samples(self.radius);
+        let points: Vec<_> = self
+            .controls
             .as_slice()
             .iter()
-            .map(|&point| {
-                camera
-                    .project(self.world(point), vec2(rect.width(), rect.height()))
-                    .map(|pixel| rect.min + egui::vec2(pixel.x, pixel.y))
-            })
-            .collect()
-    }
-
-    pub fn paint(&self, ui: &egui::Ui, camera: &Camera, rect: egui::Rect, selected: usize) {
-        let painter = ui.painter().with_clip_rect(rect);
-        let points = self.projected(camera, rect);
-        let line = egui::Stroke::new(1.5, egui::Color32::from_rgb(133, 202, 230));
-        for pair in points.windows(2) {
-            if let [Some(first), Some(second)] = pair {
-                painter.line_segment([*first, *second], line);
+            .copied()
+            .map(project)
+            .collect();
+        let mut inserts: Vec<(Insertion, egui::Pos2)> = Vec::new();
+        for insert in midpoints(&self.controls, &samples) {
+            let Some(pos) = project(insert.local) else {
+                continue;
+            };
+            // Numbered controls always have priority in a crowded view.
+            if points.iter().flatten().all(|p| p.distance(pos) >= 24.0)
+                && inserts.iter().all(|(_, p)| p.distance(pos) >= 20.0)
+            {
+                inserts.push((insert, pos));
             }
         }
-        for (index, point) in points.into_iter().enumerate() {
-            if let Some(point) = point {
-                let fill = if index == selected {
-                    crate::ACCENT
-                } else {
-                    line.color
-                };
-                painter.circle_filled(point, 5.0, fill);
-                painter.circle_stroke(
-                    point,
-                    5.0,
-                    egui::Stroke::new(1.0, egui::Color32::from_black_alpha(160)),
-                );
-            }
+        Overlay {
+            points,
+            path: samples.iter().copied().map(project).collect(),
+            inserts,
         }
     }
 
-    pub fn hit(&self, camera: &Camera, rect: egui::Rect, pointer: egui::Pos2) -> Option<PointDrag> {
-        let (index, _) = self
-            .projected(camera, rect)
-            .into_iter()
-            .enumerate()
-            .filter_map(|(i, point)| point.map(|p| (i, p.distance_sq(pointer))))
-            .filter(|&(_, distance)| distance < 9.0 * 9.0)
-            .min_by(|a, b| a.1.total_cmp(&b.1))?;
+    pub fn drag(
+        &self,
+        camera: &Camera,
+        rect: egui::Rect,
+        pointer: egui::Pos2,
+        selected: usize,
+    ) -> Option<PointDrag> {
+        let Target::Point(index) = self.overlay(camera, rect).hit(pointer, selected)? else {
+            return None;
+        };
         let local = self.controls.as_slice()[index];
         let scale = self.scale.recip() * camera.world_per_pixel(self.world(local), rect.height());
         let inverse = self.rotation.conjugate();
@@ -101,6 +115,166 @@ impl SplinePlacement {
             horizontal: inverse * right * scale,
             vertical: inverse * -up * scale,
         })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Insertion {
+    index: usize,
+    local: Vec3,
+}
+
+// The shared sampler retains each distinct interval endpoint, even at its
+// sample limit. Walk them in order so repeated controls don't shift indices.
+fn midpoints<'a>(
+    controls: &'a SplinePoints,
+    mut samples: &'a [Vec3],
+) -> impl Iterator<Item = Insertion> + 'a {
+    let points = controls.as_slice();
+    points.windows(2).enumerate().filter_map(move |(i, pair)| {
+        if points.len() == MAX_SPLINE_CONTROLS || pair[0] == pair[1] {
+            return None;
+        }
+        let end = samples.iter().position(|&p| p == pair[1])?;
+        let span = &samples[..=end];
+        samples = &samples[end..];
+        // Adaptive samples are denser near bends. Measure distance, not sample count.
+        let mut remaining = span.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>() * 0.5;
+        for edge in span.windows(2) {
+            let length = edge[0].distance(edge[1]);
+            if length > 0.0 && remaining <= length {
+                let limit = Vec3::splat(MAX_SIZE);
+                let local = edge[0]
+                    .lerp(edge[1], remaining / length)
+                    .clamp(-limit, limit);
+                return Some(Insertion {
+                    index: i + 1,
+                    local,
+                });
+            }
+            remaining -= length;
+        }
+        None
+    })
+}
+
+impl Insertion {
+    pub fn after(controls: &SplinePoints, radius: f32, selected: usize) -> Option<Self> {
+        let points = controls.as_slice();
+        if points.len() == MAX_SPLINE_CONTROLS {
+            return None;
+        }
+        let index = selected + 1;
+        if index < points.len() {
+            return midpoints(controls, &controls.samples(radius))
+                .find(|target| target.index == index);
+        }
+        let last = *points.get(selected)?;
+        let previous = points[..selected].iter().rev().find(|&&p| p != last)?;
+        let limit = Vec3::splat(MAX_SIZE);
+        let local = (last + (last - *previous) * 0.5).clamp(-limit, limit);
+        (local != last).then_some(Self { index, local })
+    }
+
+    pub fn apply(self, controls: &mut SplinePoints, selected: &mut usize) {
+        if controls.insert(self.index, self.local) {
+            *selected = self.index;
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Target {
+    Point(usize),
+    Insert(Insertion),
+}
+
+impl Target {
+    pub fn activate(self, current: &mut crate::session::Snapshot) {
+        match self {
+            Self::Point(index) => current.spline_point = index,
+            Self::Insert(insert) => {
+                if let Some(selection) = current.selected
+                    && let Some(Item::Shape(p, ..)) = item(&mut current.project, selection)
+                    && let Shape::Spline { controls, .. } = &mut p.shape
+                {
+                    insert.apply(controls, &mut current.spline_point);
+                }
+            }
+        }
+    }
+}
+
+pub struct Overlay {
+    points: Vec<Option<egui::Pos2>>,
+    path: Vec<Option<egui::Pos2>>,
+    inserts: Vec<(Insertion, egui::Pos2)>,
+}
+
+impl Overlay {
+    pub fn hit(&self, pointer: egui::Pos2, selected: usize) -> Option<Target> {
+        let point = self
+            .points
+            .iter()
+            .enumerate()
+            .filter_map(|(i, point)| point.map(|p| (i, p.distance_sq(pointer))))
+            .filter(|&(_, distance)| distance <= 12.0 * 12.0)
+            .min_by(|a, b| {
+                a.1.total_cmp(&b.1)
+                    .then_with(|| (a.0 != selected).cmp(&(b.0 != selected)))
+            });
+        if let Some((i, _)) = point {
+            return Some(Target::Point(i));
+        }
+        self.inserts
+            .iter()
+            .find(|(_, pos)| pos.distance(pointer) <= 10.0)
+            .map(|&(insert, _)| Target::Insert(insert))
+    }
+
+    pub fn paint(&self, painter: &egui::Painter, selected: usize, hover: Option<Target>) {
+        let blue = egui::Color32::from_rgb(146, 212, 241);
+        let ink = egui::Color32::from_rgb(22, 30, 40);
+        for pair in self.path.windows(2) {
+            if let [Some(first), Some(second)] = pair {
+                painter.line_segment([*first, *second], egui::Stroke::new(1.5, blue));
+            }
+        }
+        for &(insert, pos) in &self.inserts {
+            let hot = hover == Some(Target::Insert(insert));
+            let color = if hot { egui::Color32::WHITE } else { blue };
+            painter.circle(
+                pos,
+                if hot { 9.0 } else { 8.0 },
+                ink,
+                egui::Stroke::new(1.5, color),
+            );
+            for axis in [egui::Vec2::X, egui::Vec2::Y] {
+                painter.line_segment(
+                    [pos - axis * 4.0, pos + axis * 4.0],
+                    egui::Stroke::new(1.5, color),
+                );
+            }
+        }
+        // Draw the selected number last so coincident controls remain editable.
+        let indices = 0..self.points.len();
+        for i in indices.filter(|&i| i != selected).chain([selected]) {
+            let Some(&Some(pos)) = self.points.get(i) else {
+                continue;
+            };
+            let fill = if i == selected { crate::ACCENT } else { blue };
+            if i == selected || hover == Some(Target::Point(i)) {
+                painter.circle_stroke(pos, 11.0, egui::Stroke::new(1.5, egui::Color32::WHITE));
+            }
+            painter.circle(pos, 9.5, fill, egui::Stroke::new(1.5, ink));
+            painter.text(
+                pos,
+                egui::Align2::CENTER_CENTER,
+                (i + 1).to_string(),
+                egui::FontId::proportional(13.0),
+                ink,
+            );
+        }
     }
 }
 
@@ -128,38 +302,4 @@ impl PointDrag {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scaled_spline_controls_follow_the_pointer_inside_a_rotated_group() {
-        let mut project = Project::default();
-        project.group_with_next(0);
-        let Row::Group { group, members, .. } = &mut project.rows[0] else {
-            unreachable!()
-        };
-        group.degrees = Vec3::Z * 20.0;
-        group.scale = 1.2;
-        let p = &mut members[0].primitive;
-        let control = Vec3::new(0.35, 0.2, 0.1);
-        p.shape = Shape::Spline {
-            controls: SplinePoints::new(&[control, -control]).unwrap(),
-            radius: 0.1,
-            degrees: Vec3::Y * 15.0,
-        };
-        p.local_scale = Vec3::new(1.5, 0.8, 0.6);
-        let expected = group.to_world(p.center + p.shape.rotation() * (p.local_scale * control));
-        let selection = Selection(0, Some(0));
-        let before = SplinePlacement::selected(&project, selection).unwrap();
-        assert!(before.world(control).abs_diff_eq(expected, 1e-5));
-        let camera = Camera::default();
-        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 480.0));
-        let start = before.projected(&camera, rect)[0].unwrap();
-        let drag = before.hit(&camera, rect, start).unwrap();
-        let delta = egui::vec2(18.0, -23.0);
-        drag.apply(&mut project, selection, delta);
-        let after = SplinePlacement::selected(&project, selection).unwrap();
-        let end = after.projected(&camera, rect)[0].unwrap();
-        assert!(end.distance(start + delta) < 0.001);
-    }
-}
+mod tests;

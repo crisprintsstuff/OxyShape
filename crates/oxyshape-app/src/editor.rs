@@ -358,7 +358,7 @@ fn dimensions(ui: &mut egui::Ui, shape: &mut Shape, selected_point: &mut usize) 
             controls, radius, ..
         } => {
             scalar(ui, "Sweep radius", radius, range);
-            spline_controls(ui, controls, selected_point);
+            spline_controls(ui, controls, *radius, selected_point);
         }
         Shape::Box { size, degrees } => {
             *shape = box_dimensions(ui, *size, *degrees, None);
@@ -415,13 +415,20 @@ fn dimensions(ui: &mut egui::Ui, shape: &mut Shape, selected_point: &mut usize) 
     }
 }
 
-fn spline_controls(ui: &mut egui::Ui, controls: &mut SplinePoints, selected: &mut usize) {
+fn spline_controls(
+    ui: &mut egui::Ui,
+    controls: &mut SplinePoints,
+    radius: f32,
+    selected: &mut usize,
+) {
     let len = controls.as_slice().len();
     *selected = (*selected).min(len - 1);
-    ui.label("Control points");
+    ui.label(format!("Control point {} of {len}", *selected + 1));
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 3.0;
         for index in 0..len {
-            ui.selectable_value(selected, index, (index + 1).to_string());
+            ui.selectable_value(selected, index, (index + 1).to_string())
+                .on_hover_text(format!("Press {} to select this point.", index + 1));
         }
     });
     ui.push_id(("spline control", *selected), |ui| {
@@ -434,20 +441,29 @@ fn spline_controls(ui: &mut egui::Ui, controls: &mut SplinePoints, selected: &mu
         );
     });
     ui.horizontal_wrapped(|ui| {
+        let extend = *selected + 1 == len;
+        let label = if extend {
+            "Extend spline"
+        } else {
+            "Insert point"
+        };
+        let insertion = crate::spline::Insertion::after(controls, radius, *selected);
         if ui
-            .add_enabled(len < MAX_SPLINE_CONTROLS, egui::Button::new("Insert point"))
+            .add_enabled(insertion.is_some(), egui::Button::new(label))
+            .on_disabled_hover_text(if len == MAX_SPLINE_CONTROLS {
+                "A spline can have up to eight points."
+            } else {
+                "Move the points apart or away from the size limit first."
+            })
+            .on_hover_text(if extend {
+                "Continue in the direction of the last segment."
+            } else {
+                "Insert halfway along the curve to the next point."
+            })
             .clicked()
+            && let Some(insert) = insertion
         {
-            let points = controls.as_slice();
-            let current = points[*selected];
-            let point = points.get(*selected + 1).map_or_else(
-                || current + (current - points[*selected - 1]) * 0.5,
-                |next| current.midpoint(*next),
-            );
-            let limit = Vec3::splat(MAX_SIZE);
-            if controls.insert(*selected + 1, point.clamp(-limit, limit)) {
-                *selected += 1;
-            }
+            insert.apply(controls, selected);
         }
         if ui
             .add_enabled(len > 2, egui::Button::new("Remove point"))
