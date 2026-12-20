@@ -11,7 +11,7 @@ use oxyshape_core::{
 use crate::editor::{Item, Selection, item};
 
 const AXES: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
-const COLORS: [egui::Color32; 3] = [
+pub(crate) const COLORS: [egui::Color32; 3] = [
     egui::Color32::from_rgb(238, 104, 99),
     egui::Color32::from_rgb(143, 210, 118),
     egui::Color32::from_rgb(104, 175, 242),

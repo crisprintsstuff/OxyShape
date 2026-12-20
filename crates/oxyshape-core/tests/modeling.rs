@@ -5,7 +5,7 @@ mod viewport;
 use glam::Vec3;
 use oxy_mesh::Mesh;
 use oxyshape_core::sdf::{BlendProfile, Operation, Primitive, Shape};
-use oxyshape_core::{Project, Row, bake_glb, open_project, save_project};
+use oxyshape_core::{MirrorPlane, Project, Row, bake_glb, open_project, save_project};
 use std::path::Path;
 
 struct Case {
@@ -252,7 +252,50 @@ fn tapered_cut() -> Case {
     case
 }
 
-fn cases() -> [Case; 8] {
+fn mirrored_drills() -> Case {
+    let mut case = plate("mirrored drills");
+    let drill = Shape::Cylinder {
+        radius: 0.14,
+        height: 0.9,
+        degrees: Vec3::X * 90.0,
+    };
+    for (center, op) in [
+        (Vec3::ZERO, Operation::Subtract),
+        (Vec3::Y * 0.4, Operation::Add),
+    ] {
+        case.project
+            .add(Primitive::new(drill, center, op), None)
+            .unwrap();
+    }
+    assert!(case.project.group_with_next(1));
+    let Row::Group {
+        group,
+        members,
+        mirror,
+        ..
+    } = &mut case.project.rows[1]
+    else {
+        unreachable!()
+    };
+    group.center = Vec3::new(0.5, 0.3, 0.0);
+    group.degrees.z = 90.;
+    group.scale = 0.75;
+    *mirror = Some(MirrorPlane::X);
+    members[0].mirror = Some(MirrorPlane::Y);
+    // Only the outer drill repeats below the centerline. Both repeat on the left.
+    for sign in [-1., 1.] {
+        case.probes.extend([
+            (sign * 0.5, 0.3, None),
+            (sign * 0.5, -0.3, None),
+            (sign * 0.2, 0.3, None),
+            (sign * 0.2, -0.3, Some(0.2)),
+            (sign * 0.5, 0., Some(0.2)),
+        ]);
+    }
+    case
+}
+
+fn cases() -> [Case; 9] {
     [
         Case {
             name: "starter",
@@ -266,6 +309,7 @@ fn cases() -> [Case; 8] {
         push_case(false),
         push_case(true),
         tapered_cut(),
+        mirrored_drills(),
     ]
 }
 

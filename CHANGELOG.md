@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- See the selected mirror plane and reflected pivot in the viewport.
+  Use **Center** beside the mirror axis to move the pivot onto its plane,
+  or **View → Symmetry guides** to hide the overlay.
+
 ## [0.1.0-alpha.3](docs/releases/v0.1.0-alpha.3.md)
 
 - Taper a spline with **Point radius**, or choose **Make uniform** to

@@ -18,6 +18,7 @@ surface positions to within 0.02 model units.
 | [Legacy Push](../crates/oxyshape-core/tests/modeling/push-v9.oxyshape) | All three holes stay open through the plate. The rotated group has half scale and the same 0.12 clearance as the standalone cutter. |
 | Retained Push | The same three cylinders protrude to Z = 0.5. The clearance band stays open and the surrounding plate stays solid. |
 | Tapered spline | A rotated group cuts the plate with a locally stretched sweep. Its wide middle pierces both faces. Material remains above the two narrow ends. |
+| Mirrored drills | A rotated, scaled group cuts the plate on both sides of X = 0. Only the outer drill mirrors across Y = 0. Look for four holes above the centerline and two below. |
 
 ## Measure redraws and bakes
 
