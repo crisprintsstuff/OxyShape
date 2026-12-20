@@ -1,7 +1,7 @@
 # RFC 0007 · Push compatibility
 
-**Status** · Proposed for alpha.3. The legacy regression case is available
-now. The retained insert depends on a new shared SDF operation.
+**Status** · The inspector uses **Clearance cut** for the original operation.
+The proposed retained insert depends on a new shared SDF operation.
 
 ## Two different results
 
@@ -9,11 +9,17 @@ An eye placed in a head should stay visible, with an adjustable gap
 around it. In alpha.2, Push cuts an enlarged socket and leaves it empty.
 Reinterpreting that operation would fill holes in existing projects.
 
-Keep the existing [clearance cut](0001-companion-editor.md) readable
-and editable. Give the new operation a distinct identity in the engine,
-the project file and OxyBrush recipes. In the inspector, use **Push** for
-the retained insert and **Clearance cut** for the original operation.
-Changing between them should be an explicit, undoable edit.
+The [original operation](0001-companion-editor.md) keeps its `push` file
+encoding. **Clearance cut** and its tooltip identify the empty result.
+The control stays beside **Intersect** at the default inspector width.
+
+| Alpha.2 | Updated inspector |
+| --- | --- |
+| ![Push with 0.10 clearance](../images/clearance-before.png) | ![Clearance cut with the same setting](../images/clearance-after.png) |
+
+Reserve **Push** for the retained insert. Give it a distinct identity in
+the engine, the project file and OxyBrush recipes. Switching between the
+two operations should be an explicit, undoable edit.
 
 ## Shared engine requirements
 

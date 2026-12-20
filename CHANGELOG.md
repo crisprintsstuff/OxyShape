@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Find the former **Push** operation under **Clearance cut** on shapes
+  and groups. Existing projects still produce the same empty openings.
+
 ## [0.1.0-alpha.2](docs/releases/v0.1.0-alpha.2.md)
 
 - Stretch shapes and group members independently along local X, Y and Z
