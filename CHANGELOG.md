@@ -2,34 +2,34 @@
 
 ## Unreleased
 
+## [0.1.0-alpha.1](docs/releases/v0.1.0-alpha.1.md)
+
+First public alpha of the standalone OxyShape editor for Windows, Linux and macOS.
+
+### Modeling and handoff
+
 - Add a Shell step to hollow a solid inward with adjustable wall thickness. Projects with Shell save in version 10.
-
 - Use Push to cut a shape or group with adjustable clearance. Projects with Push save in version 9.
-
 - Undo a typed clearance, radius or other scalar inspector edit in one step. Dragging still updates the live preview.
-
 - Emboss or engrave a surface with a shape or group. Set height or depth in model units, save in version 8 projects, and import OxyBrush SDFM v19 recipes.
-
 - Send a baked mesh directly to a local OxyBrush window from File or Mesh bake. Use GLB export for vertex colors.
-
 - Drag the shaft or tip of a move arrow to translate a shape or group in the viewport.
-
 - Add per-shape and group color, color-only Boolean masks, and baked GLB vertex colors.
 - Add continuous spline sweeps with viewport and numeric control editing, adjustable radius, and matching live and baked geometry.
 - Add chamfered Boolean blends for shapes and groups in Add, Subtract, and Intersect. Save the blend profile and use it in both the live preview and bake.
-
 - Add adjustable fillet radii and chamfer widths to boxes and straight-cylinder rims, with matching live and baked edge profiles.
-
 - Set separate bottom and top cylinder radii. Set one end to zero for a cone, with the same profile in the live preview and mesh bake.
-
 - Mirror a shape or group across a world X, Y, or Z plane. Mirror settings are undoable, saved with the recipe, and shared by the ray-marched preview and mesh bake.
-
 - Edit and group up to 16 primitives with ordered Add, Subtract, and Intersect operations and per-operation blending.
 - Preview the editable stack with OxyBrush Beta’s adaptive ray marcher. Use the move, rotate, and scale gizmo or enter numeric transforms.
 - Save and reopen `.oxyshape` recipes and import saved analytic stacks from Beta `.oxb` projects.
 - Bake a GLB in the background for OxyBrush’s **Import mesh as piece…** command.
 
-- Establish the OxyShape desktop shell, suite contribution rules, and
-  cross-platform package rehearsal.
+### Testing and packaging
+
+- Check project round trips and baked mesh topology. Compare the interactive
+  and settled previews with five baked models using the [modeling checks](docs/MODELING_CHECKS.md).
+- Build Windows Setup and portable ZIP, Linux tarball and Flatpak, and a
+  universal macOS DMG with SHA-256 checksums.
 - Document the SDF modeling and OxyBrush handoff milestones in
   [RFC 0001](docs/rfcs/0001-companion-editor.md).
