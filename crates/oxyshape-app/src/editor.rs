@@ -182,6 +182,7 @@ pub fn inspector(ui: &mut egui::Ui, mut target: Item<'_>, selected_point: &mut u
             if let Some(degrees) = p.shape.degrees_mut() {
                 vector(ui, "Rotation", degrees, -180.0..=180.0, 0.45);
             }
+            crate::scale::controls(ui, &mut p.shape);
             dimensions(ui, &mut p.shape, selected_point);
         }
         Item::Group(g, mirror, style) => {
@@ -196,7 +197,7 @@ pub fn inspector(ui: &mut egui::Ui, mut target: Item<'_>, selected_point: &mut u
             mirror_controls(ui, mirror);
             position(ui, &mut g.center);
             vector(ui, "Rotation", &mut g.degrees, -180.0..=180.0, 0.45);
-            scalar(ui, "Scale", &mut g.scale, Group::SCALE_RANGE);
+            crate::scale::group_control(ui, &mut g.scale);
         }
     }
 }

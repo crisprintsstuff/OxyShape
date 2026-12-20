@@ -5,7 +5,7 @@ use glam::{EulerRot, Quat, Vec3, vec2};
 use oxy_render::Camera;
 use oxyshape_core::{
     Project, Row,
-    sdf::{Group, MAX_POSITION, MAX_SIZE, MIN_SIZE, Shape},
+    sdf::{Group, MAX_POSITION, Shape},
 };
 
 use crate::editor::{Item, Selection, item};
@@ -322,7 +322,9 @@ impl AxisHandle {
                         );
                     }
                 }
-                Mode::Scale => scale_shape(&mut p.shape, self.axis, 1.0 + snap_to(amount, 0.1)),
+                Mode::Scale => {
+                    crate::scale::resize(&mut p.shape, Some(self.axis), 1.0 + snap_to(amount, 0.1))
+                }
             },
             Item::Group(g, ..) => match self.mode {
                 Mode::Move => {
@@ -356,65 +358,6 @@ fn rotate(degrees: &mut Vec3, axis: Vec3, radians: f32, local: bool) {
     let (z, y, x) = after.to_euler(EulerRot::ZYX);
     *degrees = (Vec3::new(x, y, z) * (180.0 / std::f32::consts::PI))
         .clamp(Vec3::splat(-180.0), Vec3::splat(180.0));
-}
-
-fn scale_shape(shape: &mut Shape, axis: usize, factor: f32) {
-    let resize = |value: &mut f32, min| *value = (*value * factor).clamp(min, MAX_SIZE);
-    match shape {
-        Shape::Sphere { radius } => resize(radius, MIN_SIZE),
-        Shape::Spline {
-            controls, radius, ..
-        } => controls.resize(radius, factor),
-        Shape::Box { size, .. } => resize(&mut size[axis], MIN_SIZE),
-        Shape::RoundedBox { size, rounding, .. }
-        | Shape::ChamferedBox {
-            size,
-            width: rounding,
-            ..
-        } => {
-            resize(&mut size[axis], MIN_SIZE);
-            *rounding = rounding.min(size.min_element() * 0.5);
-        }
-        Shape::Cylinder { radius, height, .. } => {
-            if axis == 1 {
-                resize(height, MIN_SIZE);
-            } else {
-                resize(radius, MIN_SIZE);
-            }
-        }
-        Shape::ProfiledCylinder {
-            radius,
-            height,
-            width,
-            ..
-        } => {
-            if axis == 1 {
-                resize(height, MIN_SIZE);
-            } else {
-                resize(radius, MIN_SIZE);
-            }
-            *width = width.min(radius.min(*height * 0.5));
-        }
-        Shape::TaperedCylinder {
-            bottom_radius,
-            top_radius,
-            height,
-            ..
-        } => {
-            if axis == 1 {
-                resize(height, MIN_SIZE);
-            } else {
-                oxyshape_core::sdf::scale_cylinder_radii(bottom_radius, top_radius, factor);
-            }
-        }
-        Shape::Capsule { radius, length, .. } => {
-            if axis == 1 {
-                resize(length, 0.0);
-            } else {
-                resize(radius, MIN_SIZE);
-            }
-        }
-    }
 }
 
 #[cfg(test)]

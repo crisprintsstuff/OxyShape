@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Type or drag a **Scale by** multiplier for shapes and group members.
+  Resize proportionally, along a box axis, or by radius and length for
+  cylinders and capsules.
 - Drag XY, XZ or YZ pads to move shapes, groups and members on two axes.
   Use world or local axes and hold Shift to snap both distances.
 - Restore the starting position when Escape cancels a viewport drag,

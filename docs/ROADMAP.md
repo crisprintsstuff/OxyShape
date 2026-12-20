@@ -21,6 +21,10 @@ dense stacks, thin cuts, complex blends and Shell. Record bake time separately.
 [Move on a plane](../README.md#move-on-a-plane) using XY, XZ and YZ
 handles in world or local axes. [Plane drag behavior](rfcs/0005-plane-moves.md)
 
+[Scale by a number](../README.md#scale-by-a-number) in the inspector.
+Use a uniform multiplier or the local axes supported by each profile.
+[Numeric scaling](rfcs/0006-numeric-scale.md)
+
 ## Cutter visibility
 
 [Show cutter outlines](../README.md#cutter-outlines) for the selection
