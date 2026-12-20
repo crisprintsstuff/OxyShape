@@ -370,17 +370,35 @@ impl OxyShapeApp {
                 }
             }
         });
-        if let Some(Selection(row, None)) = *selected {
-            let can_group = matches!(
-                project.rows.get(row..),
-                Some([Row::Shape { .. }, Row::Shape { .. }, ..])
-            );
-            if ui
-                .add_enabled(can_group, egui::Button::new("Group with next"))
-                .clicked()
-            {
-                project.group_with_next(row);
-            }
+        if let Some(Selection(row, child)) = *selected {
+            ui.horizontal_wrapped(|ui| {
+                if child.is_none() {
+                    let can_group = matches!(
+                        project.rows.get(row..),
+                        Some([Row::Shape { primitive, .. }, Row::Shape { .. }, ..])
+                            if !matches!(primitive.operation, Operation::Shell { .. })
+                    );
+                    if ui
+                        .add_enabled(can_group, egui::Button::new("Group with next"))
+                        .clicked()
+                    {
+                        project.group_with_next(row);
+                    }
+                }
+                if ui
+                    .add_enabled(
+                        project.shape_count() < MAX_SHAPES,
+                        egui::Button::new("Add shell"),
+                    )
+                    .on_hover_text(
+                        "Hollow the result up to the selected row, keeping its outer surface.",
+                    )
+                    .clicked()
+                    && let Some((index, member)) = project.insert_shell_after(row, child, 0.1)
+                {
+                    *selected = Some(Selection(index, member));
+                }
+            });
         }
         if *selected != before.selected {
             self.spline_point = 0;

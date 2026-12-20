@@ -105,6 +105,7 @@ enum OperationDef {
     Emboss { height: f32 },
     Engrave { depth: f32 },
     Push { clearance: f32 },
+    Shell { thickness: f32 },
 }
 
 #[derive(Deserialize, Serialize)]

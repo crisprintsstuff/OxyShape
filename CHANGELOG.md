@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a Shell step to hollow a solid inward with adjustable wall thickness. Projects with Shell save in version 10.
+
 - Use Push to cut a shape or group with adjustable clearance. Projects with Push save in version 9.
 
 - Undo a typed clearance, radius or other scalar inspector edit in one step. Dragging still updates the live preview.

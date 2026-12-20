@@ -240,6 +240,42 @@ impl Project {
         Some((self.rows.len() - 1, None))
     }
 
+    /// Insert a wall after a stack row, or after a member within its group.
+    pub fn insert_shell_after(
+        &mut self,
+        row: usize,
+        child: Option<usize>,
+        thickness: f32,
+    ) -> Option<(usize, Option<usize>)> {
+        // Shell occupies a primitive slot. The engine ignores its carrier geometry.
+        let shell = Primitive::new(
+            Shape::Sphere { radius: 0.5 },
+            Vec3::ZERO,
+            Operation::Shell { thickness },
+        );
+        if self.shape_count() >= MAX_SHAPES || !shell.valid() {
+            return None;
+        }
+        let target = self.rows.get_mut(row)?;
+        if let Some(index) = child {
+            let Row::Group { members, .. } = target else {
+                return None;
+            };
+            members.get(index)?;
+            members.insert(index + 1, shell.into());
+            return Some((row, Some(index + 1)));
+        }
+        self.rows.insert(
+            row + 1,
+            Row::Shape {
+                primitive: shell,
+                mirror: None,
+                style: OperandStyle::default(),
+            },
+        );
+        Some((row + 1, None))
+    }
+
     /// The first shape supplies the operation of the group and seeds its field.
     pub fn group_with_next(&mut self, index: usize) -> bool {
         let [
@@ -258,6 +294,10 @@ impl Project {
         else {
             return false;
         };
+        // A unary shell has no solid of its own to seed the group.
+        if matches!(first.operation, Operation::Shell { .. }) {
+            return false;
+        }
         let mut seed = *first;
         seed.operation = Operation::Add;
         seed.blend = 0.0;
