@@ -22,7 +22,8 @@ cargo run --locked -p oxyshape-app
 Exercise desktop changes on a display. For project changes, verify an
 open, edit, save, and reopen round trip with an original fixture. For
 field and bake changes, compare preview and mesh results on the same
-recipe, including hard boundaries and blends.
+recipe, including hard boundaries and blends. The [modeling checks](docs/MODELING_CHECKS.md)
+explain how to run the offscreen comparisons and time redraws and bakes.
 
 ## Pull requests
 

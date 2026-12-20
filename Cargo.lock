@@ -2651,10 +2651,13 @@ dependencies = [
  "oxy-doc",
  "oxy-io",
  "oxy-mesh",
+ "oxy-render",
  "oxy-vdb",
+ "pollster 1.0.1",
  "serde",
  "serde_json",
  "tempfile",
+ "wgpu",
 ]
 
 [[package]]

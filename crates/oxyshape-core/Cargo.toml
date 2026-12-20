@@ -19,3 +19,8 @@ tempfile.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+oxy-render.workspace = true
+pollster = "1"
+wgpu = "30"
