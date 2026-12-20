@@ -1,4 +1,4 @@
-# Modeling checks for the first prerelease
+# Modeling checks
 
 Run the CPU checks with the normal `cargo test --locked --workspace` suite.
 They save and reopen each original project, bake at resolution 64 and
@@ -33,21 +33,27 @@ drawing conclusions about desktop responsiveness.
 Each column reports the median of five wall-clock samples after one
 warm-up per model and mode.
 
-- **Interactive** advances the camera yaw by 0.01 radians per redraw.
-- **Settled** redraws the final view at full quality.
+- **Interactive** uses Adaptive mode at 384 × 384. The camera yaw
+  advances by 0.01 radians per redraw.
+- **Half** repeats that same camera path at 192 × 192 with the ordinary
+  ray march. Each dimension is half of the selected resolution.
+- **Settled** redraws the final view at full quality at 384 × 384.
 - **Bake GLB** measures the editor's bake and file export at resolution
   128 with adaptive detail off. Project I/O and GLB reimport run outside
   the measurement.
 
-The offscreen viewport is 384 × 384. Timing includes recipe preparation,
-draw submission and the wait for completion. It excludes pixel readback,
-window presentation, UI event handling and the editor's settle delay.
-The checks set no machine-dependent timing limits.
+The offscreen test includes recipe preparation on every draw, draw
+submission and the wait for completion. In the app, camera-only motion
+can reuse the prepared scene. Target resizing, pixel readback, display
+scaling, window presentation, UI event handling and the settle delay are
+outside the timed samples. The checks set no machine-dependent limits.
 
 ## Compare the result
 
 The test renders the reimported mesh from the same oblique and front
-views as both preview modes. A flat magenta background distinguishes
+views as all three preview modes. Each half-size silhouette sample
+covers a 2 × 2 block of the full-size reference. This tests ray coverage
+before display filtering. A flat magenta background distinguishes
 the model from empty pixels. Each pair must overlap by at least 95%
 of the union of its silhouettes. This allows for contour discretization
 and antialiasing. The front view also checks each probe in both images
@@ -82,3 +88,24 @@ wall and opening probes passed. The other four counts were unchanged.
 These timings are sensitive to CPU contention. On this run even the starter
 took longer in motion than at rest. Use a target GPU to assess frame
 latency before changing the interactive quality settings.
+
+## Viewport resolution comparison
+
+One optimized Linux run of the [viewport resolution change](rfcs/0003-viewport-resolution.md)
+based on `8bdf7bc`. Debian 13, Rust 1.99.1, AMD EPYC 9V74 with a four-CPU
+quota, Vulkan llvmpipe (LLVM 19.1.7, 256 bits) and `GALLIVM_PERF=nopt`.
+Compare the two moving modes within this run. The last column gives the
+lower of the two half-resolution overlaps with the full-size mesh.
+
+| Model | Adaptive ms | Half ms | Settled ms | Bake GLB ms | Half overlap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Starter | 457 | 139 | 600 | 484 | 98.21% |
+| Dense | 534 | 205 | 215 | 333 | 97.28% |
+| Thin cut | 267 | 61 | 211 | 316 | 97.91% |
+| Blends | 597 | 168 | 818 | 113 | 98.68% |
+| Shell | 881 | 196 | 669 | 148 | 96.54% |
+
+All 30 silhouette comparisons and the front-view probes passed. Half
+resolution took less time than Adaptive on all five models on this CPU
+adapter. Measure hardware GPU frame times and the cost of transitions on
+the target machine before extrapolating these results.

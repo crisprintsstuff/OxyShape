@@ -4,12 +4,12 @@ use eframe::egui;
 use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
-use crate::{Action, EDIT_ACTIONS, FILE_ACTIONS, OxyShapeApp};
+use crate::{Action, EDIT_ACTIONS, FILE_ACTIONS, OxyShapeApp, PREVIEW_OPTIONS};
 
 pub struct NativeMenu {
     _menu: Menu,
     actions: Vec<(MenuItem, Action)>,
-    axes: CheckMenuItem,
+    checks: Vec<(CheckMenuItem, Action)>,
     events: mpsc::Receiver<MenuEvent>,
 }
 
@@ -46,6 +46,16 @@ impl NativeMenu {
         add(&view, &mut actions, "Frame model", Action::Frame);
         let axes = CheckMenuItem::new("Local gizmo axes", true, false, None);
         let _ = view.append(&axes);
+        let mut checks = vec![(axes, Action::ToggleAxes)];
+        for &(title, options) in PREVIEW_OPTIONS {
+            let section = Submenu::new(title, true);
+            for &(label, action) in options {
+                let item = CheckMenuItem::new(label, true, false, None);
+                let _ = section.append(&item);
+                checks.push((item, action));
+            }
+            let _ = view.append(&section);
+        }
         let _ = menu.append(&view);
 
         let window = Submenu::new("Window", true);
@@ -59,7 +69,7 @@ impl NativeMenu {
         Self {
             _menu: menu,
             actions,
-            axes,
+            checks,
             events,
         }
     }
@@ -68,8 +78,10 @@ impl NativeMenu {
         self.events
             .try_iter()
             .filter_map(|event| {
-                if self.axes.id() == &event.id {
-                    return Some(Action::ToggleAxes);
+                if let Some((_, action)) =
+                    self.checks.iter().find(|(item, _)| item.id() == &event.id)
+                {
+                    return Some(*action);
                 }
                 self.actions
                     .iter()
@@ -85,7 +97,12 @@ impl NativeMenu {
                 item.set_enabled(enabled);
             }
         }
-        self.axes.set_checked(app.local_axes);
+        for (item, action) in &self.checks {
+            let checked = app.checked(*action);
+            if item.is_checked() != checked {
+                item.set_checked(checked);
+            }
+        }
     }
 }
 

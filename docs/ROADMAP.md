@@ -16,6 +16,12 @@ Run the [modeling checks](MODELING_CHECKS.md) before the first package
 release. Compare interactive and settled redraws with baked meshes for
 dense stacks, thin cuts, complex blends and Shell. Record bake time separately.
 
+## Viewport performance
+
+[Viewport quality](../README.md#viewport-quality) controls the display
+resolution and the detail used while navigating and editing.
+[Preview settings](rfcs/0003-viewport-resolution.md) · [Modeling checks](MODELING_CHECKS.md)
+
 ## Stack editing
 
 [Organize the stack](../README.md#organize-the-stack) with selection-relative

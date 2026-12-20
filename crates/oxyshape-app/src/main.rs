@@ -27,7 +27,7 @@ use oxyshape_core::{
 use bake::{BakeOutput, BakeTarget};
 use editor::{Selection, item};
 use gizmo::{Gizmo, Handle};
-use preview::Preview;
+use preview::{Motion, Preview, Resolution};
 use session::{Session, Snapshot, file_name};
 use spline::{PointDrag, SplinePlacement};
 
@@ -48,7 +48,28 @@ enum Action {
     Redo,
     Frame,
     ToggleAxes,
+    SetResolution(Resolution),
+    SetMotion(Motion),
 }
+
+const PREVIEW_OPTIONS: &[(&str, &[(&str, Action)])] = &[
+    (
+        "Viewport resolution",
+        &[
+            ("100%", Action::SetResolution(Resolution::Full)),
+            ("75%", Action::SetResolution(Resolution::ThreeQuarters)),
+            ("50%", Action::SetResolution(Resolution::Half)),
+        ],
+    ),
+    (
+        "During motion",
+        &[
+            ("Half resolution", Action::SetMotion(Motion::Half)),
+            ("Adaptive", Action::SetMotion(Motion::Adaptive)),
+            ("Full detail", Action::SetMotion(Motion::Full)),
+        ],
+    ),
+];
 
 const FILE_ACTIONS: &[(&str, Action)] = &[
     ("New", Action::New),
@@ -117,6 +138,15 @@ impl OxyShapeApp {
                 self.bake.is_none() && !self.doc.current.project.rows.is_empty()
             }
             _ => true,
+        }
+    }
+
+    fn checked(&self, action: Action) -> bool {
+        match action {
+            Action::ToggleAxes => self.local_axes,
+            Action::SetResolution(value) => self.preview.quality.resolution == value,
+            Action::SetMotion(value) => self.preview.quality.motion == value,
+            _ => false,
         }
     }
 
@@ -206,6 +236,14 @@ impl OxyShapeApp {
             }
             Action::Frame => self.preview.frame(&self.doc.current.project),
             Action::ToggleAxes => self.local_axes = !self.local_axes,
+            Action::SetResolution(value) => {
+                self.preview.quality.resolution = value;
+                ctx.request_repaint();
+            }
+            Action::SetMotion(value) => {
+                self.preview.quality.motion = value;
+                ctx.request_repaint();
+            }
         }
     }
 
@@ -437,11 +475,17 @@ impl OxyShapeApp {
     }
 
     fn track_change(&mut self, ctx: &egui::Context, before: Snapshot) {
+        let dragging = ctx.input(|i| i.pointer.primary_down());
         if before.project != self.doc.current.project {
-            self.preview.change();
+            if before.project.rows != self.doc.current.project.rows {
+                self.preview.change();
+                if dragging {
+                    self.preview.motion();
+                }
+            }
             self.gesture.get_or_insert(before);
         }
-        if !ctx.input(|i| i.pointer.primary_down()) {
+        if !dragging {
             self.finish_gesture();
         }
     }
@@ -471,6 +515,15 @@ impl OxyShapeApp {
                 if ui.button("Frame model").clicked() {
                     next = Some(Action::Frame);
                     ui.close();
+                }
+                for &(title, options) in PREVIEW_OPTIONS {
+                    ui.separator();
+                    ui.strong(title);
+                    for &(label, action) in options {
+                        if ui.radio(self.checked(action), label).clicked() {
+                            next = Some(action);
+                        }
+                    }
                 }
             });
             ui.separator();
@@ -690,6 +743,7 @@ impl OxyShapeApp {
                 if project != self.doc.current.project {
                     self.doc.current.project = project;
                     self.preview.change();
+                    self.preview.motion();
                 }
             }
         } else if primary && !self.viewport_drag_cancelled {
@@ -716,7 +770,7 @@ impl OxyShapeApp {
             }
         }
         if navigated {
-            self.preview.change();
+            self.preview.motion();
         }
         self.preview.show(ui, rect, &self.doc.current.project);
         if let Some(gizmo) = self.gizmo_for(rect) {

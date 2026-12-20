@@ -48,11 +48,23 @@ impl Viewport {
             ..Default::default()
         }))
         .unwrap();
+        let (texture, view) = Self::target(&device, SIDE);
+        let renderer = ViewportRenderer::new(&device, &queue, FORMAT);
+        Self {
+            device,
+            queue,
+            renderer,
+            texture,
+            view,
+        }
+    }
+
+    fn target(device: &wgpu::Device, side: u32) -> (wgpu::Texture, wgpu::TextureView) {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Modeling comparison"),
             size: wgpu::Extent3d {
-                width: SIDE,
-                height: SIDE,
+                width: side,
+                height: side,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -63,13 +75,12 @@ impl Viewport {
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
-        let renderer = ViewportRenderer::new(&device, &queue, FORMAT);
-        Self {
-            device,
-            queue,
-            renderer,
-            texture,
-            view,
+        (texture, view)
+    }
+
+    fn resize(&mut self, side: u32) {
+        if self.texture.width() != side {
+            (self.texture, self.view) = Self::target(&self.device, side);
         }
     }
 
@@ -88,10 +99,11 @@ impl Viewport {
             recipe.mirrors,
             &recipe.styles,
         );
+        let side = self.texture.width();
         let target = RenderTarget {
             view: &self.view,
-            size: (SIDE, SIDE),
-            viewport: [0.0, 0.0, SIDE as f32, SIDE as f32],
+            size: (side, side),
+            viewport: [0.0, 0.0, side as f32, side as f32],
             clear: true,
         };
         let settings = ViewSettings {
@@ -117,9 +129,10 @@ impl Viewport {
     }
 
     fn silhouette(&self) -> Vec<bool> {
+        let side = self.texture.width();
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
-            size: u64::from(SIDE * SIDE * 4),
+            size: u64::from(side * side * 4),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
@@ -130,7 +143,7 @@ impl Viewport {
                 buffer: &buffer,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(SIDE * 4),
+                    bytes_per_row: Some(side * 4),
                     rows_per_image: None,
                 },
             },
@@ -203,13 +216,20 @@ fn preview_and_bake() {
             ..Camera::default()
         };
         camera.frame(project.recipe().bounds());
+        let mut moving = camera;
+        viewport.resize(SIDE / 2);
+        let half = median_ms(|| {
+            moving.yaw += 0.01;
+            viewport.draw(&project, &moving, false, &[]);
+        });
+        viewport.resize(SIDE);
         let interactive = median_ms(|| {
             camera.yaw += 0.01;
             viewport.draw(&project, &camera, true, &[]);
         });
         let settled = median_ms(|| viewport.draw(&project, &camera, false, &[]));
         println!(
-            "{} median ms: interactive {interactive:.2}, settled {settled:.2}, bake GLB {bake:.2} ({triangles} triangles baked, {} reimported)",
+            "{} median ms: interactive {interactive:.2}, half {half:.2}, settled {settled:.2}, bake GLB {bake:.2} ({triangles} triangles baked, {} reimported)",
             case.name,
             mesh.triangle_count()
         );
@@ -253,6 +273,16 @@ fn preview_and_bake() {
                     &baked,
                 );
             }
+            viewport.resize(SIDE / 2);
+            viewport.draw(&project, &camera, false, &[]);
+            let half = viewport.silhouette();
+            // Compare each half-size sample with its 2x2 block in the full-size GLB.
+            let side = SIDE as usize;
+            let expanded: Vec<_> = (0..side * side)
+                .map(|i| half[(i / side / 2) * (side / 2) + (i % side) / 2])
+                .collect();
+            compare(&case, &camera, &format!("{view} half"), &expanded, &baked);
+            viewport.resize(SIDE);
         }
     }
 }
