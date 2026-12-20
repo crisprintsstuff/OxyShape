@@ -1,0 +1,57 @@
+{
+  "version": 9,
+  "project": {
+    "rows": [
+      {
+        "type": "shape",
+        "primitive": {
+          "shape": { "kind": "box", "size": [2.4, 1.6, 0.4], "degrees": [0, 0, 0] },
+          "center": [0, 0, 0],
+          "operation": "add",
+          "blend": 0,
+          "enabled": true
+        }
+      },
+      {
+        "type": "shape",
+        "primitive": {
+          "shape": { "kind": "cylinder", "radius": 0.16, "height": 1, "degrees": [90, 0, 0] },
+          "center": [-0.55, 0, 0],
+          "operation": { "push": { "clearance": 0.12 } },
+          "blend": 0,
+          "enabled": true
+        }
+      },
+      {
+        "type": "group",
+        "group": {
+          "pivot": [0, 0, 0],
+          "center": [0.55, 0, 0],
+          "degrees": [0, 0, 90],
+          "scale": 0.5,
+          "operation": { "push": { "clearance": 0.12 } },
+          "blend": 0.03,
+          "enabled": true
+        },
+        "members": [
+          {
+            "shape": { "kind": "cylinder", "radius": 0.32, "height": 2, "degrees": [90, 0, 0] },
+            "center": [-0.64, 0, 0],
+            "operation": "add",
+            "blend": 0,
+            "enabled": true
+          },
+          {
+            "shape": { "kind": "cylinder", "radius": 0.32, "height": 2, "degrees": [90, 0, 0] },
+            "center": [0.64, 0, 0],
+            "operation": "add",
+            "blend": 0,
+            "enabled": true
+          }
+        ]
+      }
+    ],
+    "bake_resolution": 128,
+    "adaptive_detail": false
+  }
+}
