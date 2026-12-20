@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drag XY, XZ or YZ pads to move shapes, groups and members on two axes.
+  Use world or local axes and hold Shift to snap both distances.
+- Restore the starting position when Escape cancels a viewport drag,
+  even if the pointer is released in the same frame.
 - See cutter outlines through the solid. Choose Selected, All or Off in
   **View → Cutter outlines** for Subtract, Push and Engrave.
 - Choose 100%, 75% or 50% viewport resolution. Navigation and drag edits

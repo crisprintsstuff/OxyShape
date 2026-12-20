@@ -16,6 +16,11 @@ Run the [modeling checks](MODELING_CHECKS.md) before the first package
 release. Compare interactive and settled redraws with baked meshes for
 dense stacks, thin cuts, complex blends and Shell. Record bake time separately.
 
+## Transform gizmo
+
+[Move on a plane](../README.md#move-on-a-plane) using XY, XZ and YZ
+handles in world or local axes. [Plane drag behavior](rfcs/0005-plane-moves.md)
+
 ## Cutter visibility
 
 [Show cutter outlines](../README.md#cutter-outlines) for the selection
