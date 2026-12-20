@@ -33,6 +33,7 @@ pub enum Item<'a> {
         &'a mut Primitive,
         &'a mut Option<MirrorPlane>,
         &'a mut OperandStyle,
+        Option<&'a Group>,
     ),
     Group(
         &'a mut Group,
@@ -50,7 +51,7 @@ pub fn item(project: &mut Project, selection: Selection) -> Option<Item<'_>> {
                 style,
             },
             None,
-        ) => Some(Item::Shape(primitive, mirror, style)),
+        ) => Some(Item::Shape(primitive, mirror, style, None)),
         (
             Row::Group {
                 group,
@@ -60,12 +61,13 @@ pub fn item(project: &mut Project, selection: Selection) -> Option<Item<'_>> {
             },
             None,
         ) => Some(Item::Group(group, mirror, style)),
-        (Row::Group { members, .. }, Some(index)) => {
+        (Row::Group { group, members, .. }, Some(index)) => {
             let member = members.get_mut(index)?;
             Some(Item::Shape(
                 &mut member.primitive,
                 &mut member.mirror,
                 &mut member.style,
+                Some(group),
             ))
         }
         _ => None,
@@ -168,7 +170,7 @@ pub fn inspector(ui: &mut egui::Ui, mut target: Item<'_>, selected_point: &mut u
         return;
     }
     match target {
-        Item::Shape(p, mirror, style) => {
+        Item::Shape(p, mirror, style, parent) => {
             ui.heading(shape_name(p.shape));
             operation_controls(
                 ui,
@@ -177,7 +179,7 @@ pub fn inspector(ui: &mut egui::Ui, mut target: Item<'_>, selected_point: &mut u
                 &mut p.blend_profile,
                 style,
             );
-            mirror_controls(ui, mirror);
+            crate::symmetry::controls(ui, mirror, &mut p.center, parent);
             position(ui, &mut p.center);
             if let Some(degrees) = p.shape.degrees_mut() {
                 vector(ui, "Rotation", degrees, -180.0..=180.0, 0.45);
@@ -194,32 +196,12 @@ pub fn inspector(ui: &mut egui::Ui, mut target: Item<'_>, selected_point: &mut u
                 &mut g.blend_profile,
                 style,
             );
-            mirror_controls(ui, mirror);
+            crate::symmetry::controls(ui, mirror, &mut g.center, None);
             position(ui, &mut g.center);
             vector(ui, "Rotation", &mut g.degrees, -180.0..=180.0, 0.45);
             crate::scale::group_control(ui, &mut g.scale);
         }
     }
-}
-
-fn mirror_controls(ui: &mut egui::Ui, mirror: &mut Option<MirrorPlane>) {
-    ui.horizontal(|ui| {
-        ui.label("Mirror")
-            .on_hover_text("Reflect this operand across a world plane through the origin.");
-        for (label, plane) in [
-            ("Off", None),
-            ("X", Some(MirrorPlane::X)),
-            ("Y", Some(MirrorPlane::Y)),
-            ("Z", Some(MirrorPlane::Z)),
-        ] {
-            let label_text = match plane {
-                None => "Disable symmetry".to_owned(),
-                Some(_) => format!("Mirror across world {label} = 0"),
-            };
-            ui.selectable_value(mirror, plane, label)
-                .on_hover_text(label_text);
-        }
-    });
 }
 
 fn operation_controls(

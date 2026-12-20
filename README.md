@@ -219,11 +219,23 @@ or **Chamfer width** in model units. **Sharp** restores the original edge.
 On cylinders, the control applies to both rims. Switch to **Sharp** to
 edit the top and bottom radii independently.
 
+### Mirror across a world plane
+
 Select a shape, group member, or group and choose **Mirror → X**, **Y**,
 or **Z** in its inspector. The plane passes through the world origin
 (`X = 0`, `Y = 0`, or `Z = 0`). Edit the original to move or rotate
 both halves. A group mirrors its entire result, including cuts. Press
 **F** to frame both halves and use **Mirror → Off** to remove symmetry.
+
+The labeled plane shows where the reflection happens. A dot marks the
+reflected pivot when the two pivots are far enough apart on screen. If
+you select a member, you also see its group's mirror plane. Toggle
+**View → Symmetry guides** to hide these guides for the session.
+
+Choose **Center** beside the active mirror axis to move the selected
+pivot onto that plane. The other two world coordinates stay fixed, even
+in a rotated or scaled group. To center a whole group, select its header.
+**Edit → Undo** restores the previous position.
 
 ### Move on a plane
 

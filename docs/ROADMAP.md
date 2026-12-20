@@ -26,6 +26,16 @@ Use independent local X, Y and Z scale for shapes and group members,
 uniform scale for groups and one-time multipliers for base dimensions.
 [Numeric scaling](rfcs/0006-numeric-scale.md)
 
+## Symmetry
+
+[Mirror guides and centering](../README.md#mirror-across-a-world-plane)
+show the world planes for the selection and let you move its pivot onto
+the active plane. [Symmetry workflow](rfcs/0009-symmetry.md)
+
+Next, coordinate radial copies and adjustable mirror seam blending with
+the shared engine. Check transformed groups, preview cost and baked
+geometry before enabling the new controls.
+
 ## Cutter visibility
 
 [Show cutter outlines](../README.md#cutter-outlines) for the selection

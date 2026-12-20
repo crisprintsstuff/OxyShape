@@ -14,6 +14,7 @@ mod scale;
 mod session;
 mod spline;
 mod stack;
+mod symmetry;
 
 use std::{path::PathBuf, sync::mpsc};
 
@@ -51,6 +52,7 @@ enum Action {
     Redo,
     Frame,
     ToggleAxes,
+    ToggleSymmetryGuides,
     ToggleAmbientOcclusion,
     SetResolution(Resolution),
     SetMotion(Motion),
@@ -60,6 +62,7 @@ enum Action {
 const VIEW_TOGGLES: &[(&str, Action)] = &[
     ("Local gizmo axes", Action::ToggleAxes),
     ("Ambient occlusion", Action::ToggleAmbientOcclusion),
+    ("Symmetry guides", Action::ToggleSymmetryGuides),
 ];
 
 const PREVIEW_OPTIONS: &[(&str, &[(&str, Action)])] = &[
@@ -113,6 +116,7 @@ struct OxyShapeApp {
     viewport_drag: Option<ViewportDrag>,
     viewport_drag_cancelled: bool,
     local_axes: bool,
+    symmetry_guides: bool,
     outlines: Outlines,
     pending: Option<Action>,
     recipes: Vec<BrushRecipe>,
@@ -136,6 +140,7 @@ impl OxyShapeApp {
             viewport_drag: None,
             viewport_drag_cancelled: false,
             local_axes: false,
+            symmetry_guides: true,
             outlines: Outlines::Selected,
             pending: None,
             recipes: Vec::new(),
@@ -162,6 +167,7 @@ impl OxyShapeApp {
     fn checked(&self, action: Action) -> bool {
         match action {
             Action::ToggleAxes => self.local_axes,
+            Action::ToggleSymmetryGuides => self.symmetry_guides,
             Action::ToggleAmbientOcclusion => self.preview.ambient_occlusion(),
             Action::SetOutlines(value) => self.outlines == value,
             Action::SetResolution(value) => self.preview.quality.resolution == value,
@@ -255,6 +261,10 @@ impl OxyShapeApp {
             }
             Action::Frame => self.preview.frame(&self.doc.current.project),
             Action::ToggleAxes => self.local_axes = !self.local_axes,
+            Action::ToggleSymmetryGuides => {
+                self.symmetry_guides = !self.symmetry_guides;
+                ctx.request_repaint();
+            }
             Action::ToggleAmbientOcclusion => {
                 self.preview.toggle_ambient_occlusion();
                 ctx.request_repaint();
@@ -819,6 +829,9 @@ impl OxyShapeApp {
             self.preview.motion();
         }
         self.preview.show(ui, rect, &self.doc.current.project);
+        if self.symmetry_guides {
+            symmetry::paint(ui.painter(), rect, &self.preview.camera, &self.doc.current);
+        }
         self.outlines
             .paint(ui.painter(), rect, &self.preview.camera, &self.doc.current);
         let overlay = self
