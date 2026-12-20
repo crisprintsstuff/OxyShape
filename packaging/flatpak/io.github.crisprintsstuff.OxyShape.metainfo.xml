@@ -9,7 +9,8 @@
     <name>Oxytocin Labs</name>
   </developer>
   <description>
-    <p>OxyShape is an SDF modeling companion to OxyBrush. This development build verifies the desktop window and installation packages.</p>
+    <p>Build 3D models by combining shapes and spline sweeps. Move, rotate and scale groups in a live preview. Round edges, cut holes or hollow a solid with an adjustable wall thickness.</p>
+    <p>Save editable projects and export meshes with vertex colors as GLB files for sculpting in OxyBrush.</p>
   </description>
   <launchable type="desktop-id">io.github.crisprintsstuff.OxyShape.desktop</launchable>
   <url type="homepage">https://github.com/crisprintsstuff/OxyShape</url>
