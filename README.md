@@ -102,20 +102,25 @@ height or depth stays fixed.
 
 Emboss and Engrave require project version 8 or later.
 
-### Push
+<a id="push"></a>
 
-Select the starter **Cylinder** and choose **Push**. Set **Clearance** to
-0.10 to widen the hole from radius 0.36 to 0.46 without changing the
-cylinder. Zero clearance gives the same cut as **Subtract**. **Blend**
-controls the shape of the join independently.
+### Clearance cut
 
-Use Push on a group to leave clearance around its combined shape. Scaling
-the group keeps its own clearance fixed in model units. Clearance on a
-member scales with the group.
+**Push** in alpha.1 and alpha.2 is now called **Clearance cut**. It leaves
+an empty opening. Existing projects keep their original cuts and settings.
 
-Push requires project version 9. Projects without Push still save in the
-earliest compatible format. **Import OxyBrush recipe…** reads editable
-Push operations from SDFM v20 files.
+Select the starter **Cylinder** and choose **Clearance cut**. Set
+**Clearance** to 0.10 to widen the hole from radius 0.36 to 0.46 without
+changing the cylinder. Zero clearance gives the same cut as **Subtract**.
+**Blend** controls the shape of the join independently.
+
+On a group, **Clearance cut** applies to the combined shape. Scaling the
+group keeps its own clearance fixed in model units. Clearance on a member
+scales with the group.
+
+Clearance cuts require project version 9 or later. The saved operation
+remains `push`. **Import OxyBrush recipe…** also reads Push operations
+from SDFM v20 and later as editable clearance cuts.
 
 ### Shell
 
@@ -203,9 +208,9 @@ the rounded box. Use **View → Cutter outlines** to choose a visibility mode.
 - **All** also shows unselected cutters in blue.
 - **Off** hides the guides.
 
-Guides show the editable shapes used for Subtract, Push and Engrave.
+Guides show the editable shapes used for Subtract, Clearance cut and Engrave.
 A subtractive group shows its individual members, including mirrored copies.
-Blending, Push clearance and relief depth affect the result separately.
+Blending, clearance and relief depth affect the result separately.
 Disabled shapes, color-only operations and Shell carriers have no outline.
 
 The guides stay sharp at reduced preview resolution. Use the usual gizmo

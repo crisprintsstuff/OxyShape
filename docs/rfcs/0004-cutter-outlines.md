@@ -19,7 +19,7 @@ stacks readable. **All** adds thinner blue outlines for unselected
 cutters. **Off** suppresses the overlay. These modes apply to the current
 session across documents and stay outside undo history and project files.
 
-Show the operand for Subtract, Push and Engrave. A guide represents the
+Show the operand for Subtract, Clearance cut and Engrave. A guide represents the
 shape before blending, clearance or depth limits. Selecting a subtractive
 group shows its constituent shapes so each member remains identifiable.
 Selecting a member isolates it in Selected mode. In an ordinary group,

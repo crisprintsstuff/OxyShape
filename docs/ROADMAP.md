@@ -60,7 +60,7 @@ adjustable gap. Preserve existing clearance cuts in older projects.
 - Set colors per shape or group, paint with color-only operands, and bake GLB vertex colors.
 - Shapes and groups can [emboss or engrave](../README.md#emboss-and-engrave)
   a surface with a height or depth in model units.
-- [Push](../README.md#push) cuts a shape or group with adjustable clearance.
+- [Clearance cut](../README.md#clearance-cut) leaves an empty socket around a shape or group.
 - [Shell](../README.md#shell) hollows the preceding result with a wall thickness in model units.
 - List OxyShape in OxyStudio after a tested prerelease is available.
 

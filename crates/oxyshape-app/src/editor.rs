@@ -230,6 +230,9 @@ fn operation_controls(
     style: &mut OperandStyle,
 ) {
     ui.horizontal_wrapped(|ui| {
+        // Keep the four Boolean controls together at the default panel width.
+        ui.spacing_mut().button_padding.x = 4.0;
+        ui.spacing_mut().item_spacing.x = 4.0;
         for (value, label) in [
             (Operation::Add, "Add"),
             (Operation::Subtract, "Subtract"),
@@ -243,13 +246,15 @@ fn operation_controls(
                 style.paint_only = false;
             }
         }
-        let push = matches!(operation, Operation::Push { .. });
+        let clearance_cut = matches!(operation, Operation::Push { .. });
         if ui
-            .selectable_label(!style.paint_only && push, "Push")
-            .on_hover_text("Subtract this shape or group with extra clearance on all sides.")
+            .selectable_label(!style.paint_only && clearance_cut, "Clearance cut")
+            .on_hover_text(
+                "Cut an empty socket with extra space around this shape or group. Called Push in alpha.1 and alpha.2.",
+            )
             .clicked()
         {
-            if !push {
+            if !clearance_cut {
                 *operation = Operation::Push { clearance: 0.1 };
             }
             style.paint_only = false;
