@@ -4,14 +4,15 @@ OxyShape is a standalone signed distance field (SDF) modeling companion to
 OxyBrush. Build models from editable primitive stacks and groups, refine the
 silhouette in a live viewport, then bake a mesh for sculpting in OxyBrush.
 
-## Testing the first alpha
+## Testing the alpha
 
-The [0.1.0-alpha.1 notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.1.md)
+The [0.1.0-alpha.2 notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.2.md)
 list the Windows, Linux and macOS packages, checksum commands and a
 starter model walkthrough. Look for the prerelease on the
 [Releases page](https://github.com/crisprintsstuff/OxyShape/releases).
-Keep an editable `.oxyshape` copy of each model. Use GLB for vertex colors
-and for handoff between sandboxed apps.
+Keep a copy of each alpha.1 project before editing. Saving a shape with
+local scale other than 1× writes a version 11 project that alpha.1 cannot
+open. Use GLB for vertex colors and for handoff between sandboxed apps.
 
 ## First modeling milestone
 

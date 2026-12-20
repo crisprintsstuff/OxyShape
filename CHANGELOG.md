@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.1.0-alpha.2](docs/releases/v0.1.0-alpha.2.md)
+
 - Stretch shapes and group members independently along local X, Y and Z
   using the gizmo or **Local scale**. Save non-identity scale in project
   version 11 and import scaled OxyBrush SDFM v22 recipes.
