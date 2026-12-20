@@ -15,6 +15,7 @@ const EDGE_PROFILE_VERSION: u32 = 4;
 const CHAMFER_BLEND_VERSION: u32 = 5;
 const SPLINE_VERSION: u32 = 6;
 const COLOR_VERSION: u32 = 7;
+const RELIEF_VERSION: u32 = 8;
 const MAX_PROJECT_BYTES: u64 = 128 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -34,7 +35,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     }
     let header: VersionHeader =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    if !(BASE_VERSION..=COLOR_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=RELIEF_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -53,6 +54,11 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
 
 fn project_version(project: &Project) -> u32 {
     let recipe = project.recipe();
+    if recipe.primitives.iter().any(|p| p.operation.is_relief())
+        || recipe.groups.iter().any(|g| g.operation.is_relief())
+    {
+        return RELIEF_VERSION;
+    }
     if !recipe.styles.is_empty() {
         return COLOR_VERSION;
     }

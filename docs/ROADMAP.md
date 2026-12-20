@@ -24,7 +24,9 @@ and complex blends.
   fillets and chamfers, smooth or chamfered Boolean blends, and editable
   spline sweeps. Shapes and groups can mirror across world X, Y, and Z planes.
 - Set colors per shape or group, paint with color-only operands, and bake GLB vertex colors.
-- Add Emboss, Engrave, Push, and Shell with dimensions in model units.
+- Shapes and groups can [emboss or engrave](../README.md#emboss-and-engrave)
+  a surface with a height or depth in model units.
+- Add Push and Shell with dimensions in model units.
 - List OxyShape in OxyStudio after a tested prerelease is available.
 
 The workflow and compatibility decisions are in the

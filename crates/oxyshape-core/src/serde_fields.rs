@@ -102,6 +102,8 @@ enum OperationDef {
     Add,
     Subtract,
     Intersect,
+    Emboss { height: f32 },
+    Engrave { depth: f32 },
 }
 
 #[derive(Deserialize, Serialize)]
