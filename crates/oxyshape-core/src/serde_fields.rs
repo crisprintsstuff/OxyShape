@@ -104,6 +104,7 @@ enum OperationDef {
     Intersect,
     Emboss { height: f32 },
     Engrave { depth: f32 },
+    Push { clearance: f32 },
 }
 
 #[derive(Deserialize, Serialize)]

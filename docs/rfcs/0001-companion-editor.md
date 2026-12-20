@@ -124,9 +124,19 @@ bakeable in OxyBrush through the transition.
    [OxyBrush analytic operations](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/a4ce31c5431f5e14134796f29380836411f6753d/docs/rfcs/0082-sdf-modeling.md#analytic-emboss-and-engrave-for-oxyshape)
    (MIT or Apache-2.0) provide SDFM v19 import, bounds, preview and bake.
 
-   Push creates adjustable clearance around an operand in the preceding
-   geometry. Shell makes the preceding result hollow with a model-space
-   wall thickness.
+   Push subtracts the operand with an outward offset. The inspector starts
+   at 0.1 model units of clearance. Zero gives the same cut as Subtract.
+   The offset applies once to the combined group, after the group transform.
+   A member's own clearance scales with the group. Blend controls the join
+   independently of clearance.
+
+   Version 9 projects store `{"push":{"clearance":0.1}}` on a primitive,
+   group or member. Even zero clearance preserves the selected operation.
+   Recipes without Push keep their existing version requirements. The
+   [shared Push operation](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/10892fa955ae13d0825e84c402693b47ef1ccc21/docs/rfcs/0082-sdf-modeling.md#analytic-push-for-oxyshape)
+   provides preview, baking and editable SDFM v20 import.
+
+   Shell makes the preceding result hollow with a model-space wall thickness.
 
 ## First milestone verification
 

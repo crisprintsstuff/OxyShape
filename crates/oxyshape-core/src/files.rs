@@ -3,7 +3,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use oxy_io::bridge;
-use oxy_mesh::sdf::{BlendProfile, Shape, Stack};
+use oxy_mesh::sdf::{BlendProfile, Operation, Shape, Stack};
 use serde::{Deserialize, Serialize};
 
 use crate::{Member, Project, Row};
@@ -16,6 +16,7 @@ const CHAMFER_BLEND_VERSION: u32 = 5;
 const SPLINE_VERSION: u32 = 6;
 const COLOR_VERSION: u32 = 7;
 const RELIEF_VERSION: u32 = 8;
+const PUSH_VERSION: u32 = 9;
 const MAX_PROJECT_BYTES: u64 = 128 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -35,7 +36,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     }
     let header: VersionHeader =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    if !(BASE_VERSION..=RELIEF_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=PUSH_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -54,9 +55,18 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
 
 fn project_version(project: &Project) -> u32 {
     let recipe = project.recipe();
-    if recipe.primitives.iter().any(|p| p.operation.is_relief())
-        || recipe.groups.iter().any(|g| g.operation.is_relief())
+    let mut operations = recipe
+        .primitives
+        .iter()
+        .map(|p| p.operation)
+        .chain(recipe.groups.iter().map(|g| g.operation));
+    if operations
+        .clone()
+        .any(|op| matches!(op, Operation::Push { .. }))
     {
+        return PUSH_VERSION;
+    }
+    if operations.any(Operation::is_relief) {
         return RELIEF_VERSION;
     }
     if !recipe.styles.is_empty() {
