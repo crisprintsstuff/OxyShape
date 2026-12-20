@@ -124,11 +124,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":13}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":14}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 13")
+            .contains("version 14")
     );
 }
 
@@ -521,6 +521,76 @@ fn spline_sweep_preserves_controls_and_bakes_a_continuous_solid() {
         let back = mesh.raycast(point - Vec3::Z, Vec3::Z).unwrap();
         assert!(front.point.z > point.z + 0.14 && back.point.z < point.z - 0.14);
     }
+}
+
+#[test]
+fn tapered_spline_preserves_radii_in_projects_brush_recipes_and_bakes() {
+    use oxyshape_core::sdf::SplinePoints;
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("taper.oxyshape");
+    let glb = temp.path().join("taper.glb");
+    let controls = SplinePoints::new(&[-Vec3::X, Vec3::ZERO, Vec3::X])
+        .unwrap()
+        .with_radii(&[0.12, 0.32, 0.18])
+        .unwrap();
+    let shape = Shape::Spline {
+        controls,
+        radius: 0.2,
+        degrees: Vec3::ZERO,
+    };
+    let mut project = Project {
+        rows: vec![Row::Shape {
+            primitive: Primitive::new(shape, Vec3::ZERO, Operation::Add),
+            mirror: None,
+            style: Default::default(),
+        }],
+        bake_resolution: 64,
+        adaptive_detail: false,
+    };
+    save_project(&project, &file).unwrap();
+    let reopened = open_project(&file).unwrap();
+    assert_eq!(reopened, project);
+    let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(json["version"], 13);
+    for invalid in [
+        serde_json::json!([0.2, 0.3]),
+        serde_json::json!([0.12, 0.0, 0.18]),
+        serde_json::json!([0.12, -0.1, 0.18]),
+    ] {
+        let mut broken = json.clone();
+        broken["project"]["rows"][0]["primitive"]["shape"]["controls"]["radii"] = invalid;
+        std::fs::write(&file, serde_json::to_vec(&broken).unwrap()).unwrap();
+        assert!(open_project(&file).is_err());
+    }
+    bake_glb(&reopened, &glb, "Taper").unwrap();
+    let (_, mesh) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+    assert!(!oxy_mesh::topo::inspect_import(&mesh).has_findings());
+    for (x, expected) in [(-1.0, 0.12), (0.0, 0.32), (1.0, 0.18)] {
+        let point = mesh
+            .raycast(Vec3::new(x, 0.0, 1.0), Vec3::NEG_Z)
+            .unwrap()
+            .point;
+        assert!((point.z - expected).abs() < 0.02, "{point:?}");
+    }
+    check_brush_round_trip(&reopened, mesh, &temp.path().join("taper.oxb"));
+
+    // A disabled profile still outranks local scale and retained Push.
+    project.rows.push(Project::default().rows.remove(0));
+    assert!(project.group_with_next(0));
+    let Row::Group { group, members, .. } = &mut project.rows[0] else {
+        unreachable!()
+    };
+    group.operation = Operation::RetainedPush { gap: 0.1 };
+    members[0].primitive.enabled = false;
+    members[0].primitive.local_scale.y = 1.5;
+    save_project(&project, &file).unwrap();
+    assert_eq!(open_project(&file).unwrap(), project);
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved["version"], 13);
+    saved["version"] = 12.into();
+    std::fs::write(&file, serde_json::to_vec(&saved).unwrap()).unwrap();
+    assert!(open_project(&file).unwrap_err().contains("version 13"));
 }
 
 #[test]

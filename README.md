@@ -11,8 +11,9 @@ list the Windows, Linux and macOS packages, checksum commands and a
 starter model walkthrough. Look for the prerelease on the
 [Releases page](https://github.com/crisprintsstuff/OxyShape/releases).
 Keep a copy of older projects before editing. Non-unit local scale
-requires project version 11 or later. [Push](#push) requires version 12,
-which alpha.1 and alpha.2 cannot open. Use GLB for vertex colors and
+requires project version 11 or later. [Push](#push) requires version 12
+or later and [per-point radii](#edit-a-spline) require version 13.
+Alpha.1 and alpha.2 cannot open these newer formats. Use GLB for vertex colors and
 for handoff between sandboxed apps.
 
 ## First modeling milestone
@@ -179,8 +180,17 @@ select the earlier point and choose **Insert point** in the inspector.
 On the last point, **Extend spline** continues the end of the curve.
 **Remove point** leaves at least two points.
 
-**Sweep radius** sets the width of the whole spline. Splines support
-the same Boolean operations, blends and group transforms as other shapes.
+**Sweep radius** sets one radius for the whole spline. To make a taper,
+select point **4** of a new spline and set **Point radius** to `0.04`.
+Select point **1** and set it to `0.32`. The other points keep their
+original radii. New points on the curve inherit the interpolated radius.
+Extending the end keeps the last radius.
+
+Choose **Make uniform** to apply the selected point's radius everywhere.
+Undo restores the individual radii. Per-point radii require project
+version 13. Uniform splines still work in version 6 when no other
+feature requires a later version. **Import OxyBrush recipe…** reads
+editable radius profiles from SDFM v24.
 
 ### Modeling controls
 

@@ -215,7 +215,44 @@ fn editing_a_legacy_push_project_preserves_both_cut_operations() {
     }
 }
 
-fn cases() -> [Case; 7] {
+fn tapered_cut() -> Case {
+    let mut case = plate("tapered spline");
+    let controls =
+        oxyshape_core::sdf::SplinePoints::new(&[-Vec3::X * 0.5, Vec3::ZERO, Vec3::X * 0.5])
+            .unwrap()
+            .with_radii(&[0.10, 0.32, 0.10])
+            .unwrap();
+    let shape = Shape::Spline {
+        controls,
+        radius: 0.10,
+        degrees: Vec3::ZERO,
+    };
+    let mut cutter = Primitive::new(shape, Vec3::ZERO, Operation::Subtract);
+    cutter.local_scale.y = 1.25;
+    case.project.add(cutter, None).unwrap();
+    case.project
+        .add(
+            Primitive::new(Shape::Sphere { radius: 0.1 }, Vec3::ZERO, Operation::Add),
+            None,
+        )
+        .unwrap();
+    assert!(case.project.group_with_next(1));
+    let Row::Group { group, .. } = &mut case.project.rows[1] else {
+        unreachable!()
+    };
+    group.degrees.z = 90.0;
+    // Only the wide middle pierces the plate. The narrow tips leave its faces intact.
+    case.probes = vec![
+        (0.0, 0.0, None),
+        (0.26, 0.0, None),
+        (0.45, 0.0, Some(0.2)),
+        (0.0, -0.5, Some(0.2)),
+        (0.0, 0.5, Some(0.2)),
+    ];
+    case
+}
+
+fn cases() -> [Case; 8] {
     [
         Case {
             name: "starter",
@@ -228,6 +265,7 @@ fn cases() -> [Case; 7] {
         shell(),
         push_case(false),
         push_case(true),
+        tapered_cut(),
     ]
 }
 

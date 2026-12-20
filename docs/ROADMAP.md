@@ -53,7 +53,8 @@ adjustable gap. Older projects retain their empty clearance cuts.
 ## Spline editing
 
 [Select numbered points](../README.md#edit-a-spline) in the viewport,
-insert along the curve and extend its end. [Spline controls](rfcs/0008-spline-controls.md)
+insert along the curve, extend its end and adjust the radius at each
+point. [Spline controls](rfcs/0008-spline-controls.md)
 
 ## After the first handoff
 

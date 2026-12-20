@@ -3,7 +3,7 @@ use glam::{Quat, Vec3, vec2};
 use oxy_render::Camera;
 use oxyshape_core::{
     Project, Row,
-    sdf::{MAX_SIZE, MAX_SPLINE_CONTROLS, Shape, SplinePoints},
+    sdf::{MAX_SIZE, MAX_SPLINE_CONTROLS, Shape, SplineControl, SplinePoints},
 };
 
 use crate::editor::{Item, Selection, item};
@@ -67,7 +67,7 @@ impl SplinePlacement {
 
     pub fn overlay(&self, camera: &Camera, rect: egui::Rect) -> Overlay {
         let project = |p| self.project(camera, rect, p);
-        let samples = self.controls.samples(self.radius);
+        let (samples, _) = self.controls.sweep_samples(self.radius);
         let points: Vec<_> = self
             .controls
             .as_slice()
@@ -76,8 +76,8 @@ impl SplinePlacement {
             .map(project)
             .collect();
         let mut inserts: Vec<(Insertion, egui::Pos2)> = Vec::new();
-        for insert in midpoints(&self.controls, &samples) {
-            let Some(pos) = project(insert.local) else {
+        for insert in midpoints(&self.controls, self.radius) {
+            let Some(pos) = project(insert.control.point) else {
                 continue;
             };
             // Numbered controls always have priority in a crowded view.
@@ -121,41 +121,16 @@ impl SplinePlacement {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Insertion {
     index: usize,
-    local: Vec3,
+    control: SplineControl,
 }
 
-// The shared sampler retains each distinct interval endpoint, even at its
-// sample limit. Walk them in order so repeated controls don't shift indices.
-fn midpoints<'a>(
-    controls: &'a SplinePoints,
-    mut samples: &'a [Vec3],
-) -> impl Iterator<Item = Insertion> + 'a {
-    let points = controls.as_slice();
-    points.windows(2).enumerate().filter_map(move |(i, pair)| {
-        if points.len() == MAX_SPLINE_CONTROLS || pair[0] == pair[1] {
-            return None;
-        }
-        let end = samples.iter().position(|&p| p == pair[1])?;
-        let span = &samples[..=end];
-        samples = &samples[end..];
-        // Adaptive samples are denser near bends. Measure distance, not sample count.
-        let mut remaining = span.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>() * 0.5;
-        for edge in span.windows(2) {
-            let length = edge[0].distance(edge[1]);
-            if length > 0.0 && remaining <= length {
-                let limit = Vec3::splat(MAX_SIZE);
-                let local = edge[0]
-                    .lerp(edge[1], remaining / length)
-                    .clamp(-limit, limit);
-                return Some(Insertion {
-                    index: i + 1,
-                    local,
-                });
-            }
-            remaining -= length;
-        }
-        None
-    })
+pub fn make_uniform(controls: &mut SplinePoints, radius: &mut f32, selected: usize) {
+    *radius = controls.radius_at(selected, *radius).unwrap();
+    *controls = SplinePoints::new(controls.as_slice()).expect("existing spline points are valid");
+}
+
+fn midpoints(controls: &SplinePoints, radius: f32) -> impl Iterator<Item = Insertion> + '_ {
+    (0..controls.as_slice().len() - 1).filter_map(move |i| Insertion::after(controls, radius, i))
 }
 
 impl Insertion {
@@ -164,20 +139,30 @@ impl Insertion {
         if points.len() == MAX_SPLINE_CONTROLS {
             return None;
         }
+        let current = *points.get(selected)?;
         let index = selected + 1;
-        if index < points.len() {
-            return midpoints(controls, &controls.samples(radius))
-                .find(|target| target.index == index);
-        }
-        let last = *points.get(selected)?;
-        let previous = points[..selected].iter().rev().find(|&&p| p != last)?;
         let limit = Vec3::splat(MAX_SIZE);
-        let local = (last + (last - *previous) * 0.5).clamp(-limit, limit);
-        (local != last).then_some(Self { index, local })
+        let mut control = if index < points.len() {
+            controls.interpolate(selected, 0.5, radius)?
+        } else {
+            let previous = points[..selected].iter().rev().find(|&&p| p != current)?;
+            SplineControl {
+                point: current + (current - *previous) * 0.5,
+                radius: controls.radius_at(selected, radius)?,
+            }
+        };
+        control.point = control.point.clamp(-limit, limit);
+        (control.point != current).then_some(Self { index, control })
     }
 
-    pub fn apply(self, controls: &mut SplinePoints, selected: &mut usize) {
-        if controls.insert(self.index, self.local) {
+    pub fn apply(self, controls: &mut SplinePoints, radius: f32, selected: &mut usize) {
+        // Inserting into a uniform sweep must not opt it into a radius profile.
+        let inserted = if controls.radii().is_some() {
+            controls.insert_with_radius(self.index, self.control, radius)
+        } else {
+            controls.insert(self.index, self.control.point)
+        };
+        if inserted {
             *selected = self.index;
         }
     }
@@ -196,9 +181,11 @@ impl Target {
             Self::Insert(insert) => {
                 if let Some(selection) = current.selected
                     && let Some(Item::Shape(p, ..)) = item(&mut current.project, selection)
-                    && let Shape::Spline { controls, .. } = &mut p.shape
+                    && let Shape::Spline {
+                        controls, radius, ..
+                    } = &mut p.shape
                 {
-                    insert.apply(controls, &mut current.spline_point);
+                    insert.apply(controls, *radius, &mut current.spline_point);
                 }
             }
         }

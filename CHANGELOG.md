@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Taper a spline with **Point radius**, or choose **Make uniform** to
+  apply one point's radius along the entire curve. Save individual
+  radii in project v13 and import them from OxyBrush SDFM v24.
 - Select numbered spline points in the viewport or press **1** through
   **8**. Click **+** to insert on the curve, or select the last point
   and choose **Extend spline**. Undo and redo restore point selection.

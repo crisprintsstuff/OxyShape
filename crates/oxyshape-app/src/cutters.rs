@@ -334,11 +334,30 @@ impl Cutter {
             Shape::Spline {
                 controls, radius, ..
             } => {
-                let samples = controls.samples(radius);
-                if samples.len() == 1 {
-                    ball(&mut points, controls.as_slice()[0], radius);
+                let (centers, radii) = controls.sweep_samples(radius);
+                let uniform = controls.radius_at(0, radius).unwrap();
+                let mut samples: Vec<(Vec3, f32)> = Vec::with_capacity(centers.len());
+                for (i, center) in centers.into_iter().enumerate() {
+                    let r = radii.as_ref().map_or(uniform, |rs| rs[i]);
+                    // A steep taper or coincident controls can put one
+                    // sample entirely inside the neighboring ball.
+                    while samples
+                        .last()
+                        .is_some_and(|&(p, prev)| center.distance(p) + prev <= r)
+                    {
+                        samples.pop();
+                    }
+                    if samples
+                        .last()
+                        .is_none_or(|&(p, prev)| center.distance(p) + r > prev)
+                    {
+                        samples.push((center, r));
+                    }
+                }
+                if let &[(center, r)] = samples.as_slice() {
+                    ball(&mut points, center, r);
                 } else {
-                    let outline = sweep(view, camera.orthographic, &samples, radius);
+                    let outline = sweep(view, camera.orthographic, &samples);
                     emit(
                         outline.into_iter().map(|p| self.world(p)).collect(),
                         Path::Sweep,
@@ -352,12 +371,12 @@ impl Cutter {
 }
 
 // Follow the sampled curve rather than spanning bends with a convex hull.
-fn sweep(view: Vec3, orthographic: bool, samples: &[Vec3], radius: f32) -> Vec<Vec3> {
+fn sweep(view: Vec3, orthographic: bool, samples: &[(Vec3, f32)]) -> Vec<Vec3> {
     let mut left = Vec::new();
     let mut right = Vec::new();
-    for (i, &p) in samples.iter().enumerate() {
-        let before = samples[i.saturating_sub(1)];
-        let after = samples[(i + 1).min(samples.len() - 1)];
+    for (i, &(p, radius)) in samples.iter().enumerate() {
+        let before = samples[i.saturating_sub(1)].0;
+        let after = samples[(i + 1).min(samples.len() - 1)].0;
         let (center, axis, r) = horizon(view, orthographic, p, radius);
         let side = axis
             .cross(after - before)

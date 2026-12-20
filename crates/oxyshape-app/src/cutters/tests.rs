@@ -271,3 +271,33 @@ fn mirrored_ellipsoid_contour_is_tangent_in_profile_space() {
         });
     }
 }
+
+#[test]
+fn spline_guide_uses_each_radius_including_a_contained_endpoint() {
+    let camera = Camera {
+        orthographic: true,
+        ..Camera::default()
+    };
+    let pixel = camera.world_per_pixel(Vec3::ZERO, 400.);
+    for (end, radii, left, right) in [
+        (1.0, [0.1, 0.25], -1.1, 1.25),
+        (1.0, [0.2, 0.2], -1.2, 1.2),
+        (-1.0, [0.1, 0.3], -1.3, -0.7),
+    ] {
+        let controls = SplinePoints::new(&[-Vec3::X, Vec3::X * end])
+            .unwrap()
+            .with_radii(&radii)
+            .unwrap();
+        let path = contour(
+            &camera,
+            Shape::Spline {
+                controls,
+                radius: 0.5,
+                degrees: Vec3::ZERO,
+            },
+        );
+        let rect = Rect::from_points(&path);
+        assert!(((rect.left() - 320.) * pixel - left).abs() < 0.001);
+        assert!(((rect.right() - 320.) * pixel - right).abs() < 0.001);
+    }
+}
