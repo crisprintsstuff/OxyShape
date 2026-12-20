@@ -10,6 +10,7 @@ mod gizmo;
 #[cfg(target_os = "macos")]
 mod native_menu;
 mod preview;
+mod scale;
 mod session;
 mod spline;
 mod stack;
@@ -469,8 +470,10 @@ impl OxyShapeApp {
         egui::ScrollArea::vertical()
             .id_salt("properties")
             .show(ui, |ui| {
-                if let Some(target) = selected.and_then(|s| item(project, s)) {
-                    editor::inspector(ui, target, &mut self.spline_point);
+                if let Some(s) = *selected && let Some(target) = item(project, s) {
+                    ui.push_id(("inspector", s.0, s.1), |ui| {
+                        editor::inspector(ui, target, &mut self.spline_point);
+                    });
                     ui.separator();
                 }
                 ui.heading("Mesh bake");
