@@ -230,11 +230,11 @@ fn ring(center: Vec3, x: Vec3, y: Vec3) -> impl Iterator<Item = Vec3> {
 
 // The perspective silhouette is tangent to the sphere, slightly nearer the eye
 // than the great circle through its center.
-fn horizon(camera: &Camera, center: Vec3, radius: f32) -> (Vec3, Vec3, f32) {
-    if camera.orthographic {
-        return (center, -camera.forward(), radius);
+fn horizon(view: Vec3, orthographic: bool, center: Vec3, radius: f32) -> (Vec3, Vec3, f32) {
+    if orthographic {
+        return (center, view.normalize(), radius);
     }
-    let delta = camera.eye() - center;
+    let delta = view - center;
     let axis = delta.normalize_or_zero();
     let inset = radius * (radius / delta.length()).min(1.0);
     (
@@ -246,16 +246,25 @@ fn horizon(camera: &Camera, center: Vec3, radius: f32) -> (Vec3, Vec3, f32) {
 
 impl Cutter {
     fn world(&self, point: Vec3) -> Vec3 {
-        self.reflection * (self.primitive.center + self.rotation * point)
+        self.reflection
+            * (self.primitive.center + self.rotation * (point * self.primitive.local_scale))
     }
 
     fn paths(&self, camera: &Camera, mut emit: impl FnMut(Vec<Vec3>, Path)) {
+        // Inverse-transform the eye (or orthographic view direction) so
+        // tangent circles are computed before scaling into ellipses.
+        let view = if camera.orthographic {
+            self.reflection * -camera.forward()
+        } else {
+            self.reflection * camera.eye() - self.primitive.center
+        };
+        let view = self.rotation.conjugate() * view / self.primitive.local_scale;
         let mut points = Vec::new();
         let ball = |points: &mut Vec<Vec3>, center, radius| {
-            let (center, axis, radius) = horizon(camera, self.world(center), radius);
+            let (center, axis, radius) = horizon(view, camera.orthographic, center, radius);
             if radius > 0.0 {
                 let x = axis.any_orthonormal_vector() * radius;
-                points.extend(ring(center, x, axis.cross(x)));
+                points.extend(ring(center, x, axis.cross(x)).map(|p| self.world(p)));
             }
         };
         let shape = self.primitive.shape;
@@ -325,15 +334,15 @@ impl Cutter {
             Shape::Spline {
                 controls, radius, ..
             } => {
-                let samples: Vec<_> = controls
-                    .samples(radius)
-                    .into_iter()
-                    .map(|p| self.world(p))
-                    .collect();
+                let samples = controls.samples(radius);
                 if samples.len() == 1 {
                     ball(&mut points, controls.as_slice()[0], radius);
                 } else {
-                    emit(sweep(camera, &samples, radius), Path::Sweep);
+                    let outline = sweep(view, camera.orthographic, &samples, radius);
+                    emit(
+                        outline.into_iter().map(|p| self.world(p)).collect(),
+                        Path::Sweep,
+                    );
                     return;
                 }
             }
@@ -343,17 +352,17 @@ impl Cutter {
 }
 
 // Follow the sampled curve rather than spanning bends with a convex hull.
-fn sweep(camera: &Camera, samples: &[Vec3], radius: f32) -> Vec<Vec3> {
+fn sweep(view: Vec3, orthographic: bool, samples: &[Vec3], radius: f32) -> Vec<Vec3> {
     let mut left = Vec::new();
     let mut right = Vec::new();
     for (i, &p) in samples.iter().enumerate() {
         let before = samples[i.saturating_sub(1)];
         let after = samples[(i + 1).min(samples.len() - 1)];
-        let (center, axis, r) = horizon(camera, p, radius);
+        let (center, axis, r) = horizon(view, orthographic, p, radius);
         let side = axis
             .cross(after - before)
             .try_normalize()
-            .unwrap_or_else(|| camera.up())
+            .unwrap_or_else(|| axis.any_orthonormal_vector())
             * r;
         let forward = side.cross(axis);
         if i == 0 {

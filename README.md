@@ -17,29 +17,32 @@ and for handoff between sandboxed apps.
 
 1. Launch OxyShape to try a rounded box with a cylinder cut. Choose **File → New** for an empty stack.
 2. Use **Add shape** for a Sphere, Box, Cylinder, Capsule, Rounded box, or Spline. Select a row to edit its dimensions, transform, Boolean operation, and blend. The stack evaluates from top to bottom. Use the checkbox to disable a shape. See [Organize the stack](#organize-the-stack) for insertion, reordering, and grouping.
-3. Drag an arrow’s shaft or tip to move along one axis, a [plane handle](#move-on-a-plane) to move along two, an arc to rotate, or an outer square to scale. Groups scale uniformly. **View → Local gizmo axes** switches move and rotation to local coordinates. Scale uses the shape’s axes. Hold **Shift** to snap during a drag or press **Escape** to cancel. Use [Scale by](#scale-by-a-number) in the inspector for precise resizing.
+3. Drag an arrow’s shaft or tip to move along one axis, a [plane handle](#move-on-a-plane) to move along two, an arc to rotate, or an outer square to scale. Groups scale uniformly. **View → Local gizmo axes** switches move and rotation to local coordinates. Scale uses the shape’s axes. Hold **Shift** to snap during a drag or press **Escape** to cancel. Use [Local scale](#scale-by-a-number) in the inspector for precise resizing.
 4. Choose **File → Save** to keep the editable recipe in a `.oxyshape` project. To copy an existing analytic stack from OxyBrush Beta, choose **File → Import OxyBrush recipe…** and select a piece. OxyShape reads the saved stack and warns if the piece’s mesh was edited after baking. Converted mesh fields and volume brush strokes require a future sampled preview.
 5. Set the resolution in **Mesh bake** and choose **Bake GLB…**. In OxyBrush, choose **File → Import mesh as piece…** and open the GLB. The `.oxyshape` project remains editable for later bakes. If OxyBrush reports scaling the GLB to match a scene with very different units, undo the scale adjustment once to keep the baked size.
 
 ### Scale by a number
 
-Select a shape or a group member. Under **Scale by**, drag **All** or
-click it, type a multiplier such as `1.25`, and press **Enter**. This
-enlarges the shape by 25%, including any fillets or chamfers. The
-multiplier returns to 1× after each edit. The new dimensions are saved
-in the project. Press **Escape** to cancel or **Edit → Undo** to undo.
+Select the starter cylinder. In **Local scale**, set **X** to `1.5`,
+**Y** to `0.8` and **Z** to `0.6` to make an elliptical cut. The outer
+gizmo squares edit the same values. Each factor ranges from 0.05× to 20×
+and acts along the shape's own axis before rotation. **Reset** restores
+all three to 1× without changing the original dimensions.
 
-- For a box, use **X**, **Y** or **Z** to resize along one local axis.
-- For a cylinder or cone, **XZ** scales both end radii together and
-  **Y** scales the height. The cross section stays circular.
-- For a capsule, **XZ** scales the radius and **Y** scales the straight
-  section. If its length is zero, enter a **Length** first.
-- A sphere scales uniformly. Scaling a spline moves its control points
-  about the local origin and scales its sweep radius.
+**Resize dimensions** contains the one-time **Scale by** multipliers.
+For example, entering `1.25` in **All** enlarges the base dimensions
+and edge widths by 25% while keeping the local scale. These multipliers
+return to 1× after each edit. **XZ** keeps cylinder end radii in proportion.
+Press **Escape** to cancel an edit or use **Edit → Undo** to reverse it.
 
-Select a group header to set its persistent **Scale** directly. A value
-of `2` doubles the group around its pivot and leaves each member's stored
-dimensions intact.
+A group header has a single uniform **Scale** around its pivot. Select a
+member to edit its local X, Y and Z separately. A stretched sphere can
+inherit rotation from its group. Moving it out of a rotated group preserves
+its orientation as a capsule with zero straight length.
+
+Projects with local scale factors other than 1× require version 11.
+OxyShape also reads local scale from OxyBrush SDFM v22 recipes. Older
+files open with all factors at 1×.
 
 ### Organize the stack
 

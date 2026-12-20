@@ -22,7 +22,8 @@ dense stacks, thin cuts, complex blends and Shell. Record bake time separately.
 handles in world or local axes. [Plane drag behavior](rfcs/0005-plane-moves.md)
 
 [Scale by a number](../README.md#scale-by-a-number) in the inspector.
-Use a uniform multiplier or the local axes supported by each profile.
+Use independent local X, Y and Z scale for shapes and group members,
+uniform scale for groups and one-time multipliers for base dimensions.
 [Numeric scaling](rfcs/0006-numeric-scale.md)
 
 ## Cutter visibility

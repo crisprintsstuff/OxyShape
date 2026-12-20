@@ -12,7 +12,7 @@ pub struct SplinePlacement {
     controls: SplinePoints,
     center: Vec3,
     rotation: Quat,
-    scale: f32,
+    scale: Vec3,
 }
 
 impl SplinePlacement {
@@ -36,7 +36,7 @@ impl SplinePlacement {
             controls,
             center: parent.map_or(primitive.center, |group| group.to_world(primitive.center)),
             rotation: parent.map_or(rotation, |group| group.rotation() * rotation),
-            scale: parent.map_or(1.0, |group| group.scale),
+            scale: primitive.local_scale * parent.map_or(1.0, |group| group.scale),
         })
     }
 
@@ -91,7 +91,7 @@ impl SplinePlacement {
             .filter(|&(_, distance)| distance < 9.0 * 9.0)
             .min_by(|a, b| a.1.total_cmp(&b.1))?;
         let local = self.controls.as_slice()[index];
-        let scale = camera.world_per_pixel(self.world(local), rect.height()) / self.scale;
+        let scale = self.scale.recip() * camera.world_per_pixel(self.world(local), rect.height());
         let inverse = self.rotation.conjugate();
         let up = camera.up();
         let right = camera.forward().cross(up);
@@ -124,5 +124,42 @@ impl PointDrag {
             *point = (self.local + self.horizontal * delta.x + self.vertical * delta.y)
                 .clamp(-limit, limit);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scaled_spline_controls_follow_the_pointer_inside_a_rotated_group() {
+        let mut project = Project::default();
+        project.group_with_next(0);
+        let Row::Group { group, members, .. } = &mut project.rows[0] else {
+            unreachable!()
+        };
+        group.degrees = Vec3::Z * 20.0;
+        group.scale = 1.2;
+        let p = &mut members[0].primitive;
+        let control = Vec3::new(0.35, 0.2, 0.1);
+        p.shape = Shape::Spline {
+            controls: SplinePoints::new(&[control, -control]).unwrap(),
+            radius: 0.1,
+            degrees: Vec3::Y * 15.0,
+        };
+        p.local_scale = Vec3::new(1.5, 0.8, 0.6);
+        let expected = group.to_world(p.center + p.shape.rotation() * (p.local_scale * control));
+        let selection = Selection(0, Some(0));
+        let before = SplinePlacement::selected(&project, selection).unwrap();
+        assert!(before.world(control).abs_diff_eq(expected, 1e-5));
+        let camera = Camera::default();
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 480.0));
+        let start = before.projected(&camera, rect)[0].unwrap();
+        let drag = before.hit(&camera, rect, start).unwrap();
+        let delta = egui::vec2(18.0, -23.0);
+        drag.apply(&mut project, selection, delta);
+        let after = SplinePlacement::selected(&project, selection).unwrap();
+        let end = after.projected(&camera, rect)[0].unwrap();
+        assert!(end.distance(start + delta) < 0.001);
     }
 }
