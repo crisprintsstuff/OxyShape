@@ -27,7 +27,7 @@ and complex blends.
 - Shapes and groups can [emboss or engrave](../README.md#emboss-and-engrave)
   a surface with a height or depth in model units.
 - [Push](../README.md#push) cuts a shape or group with adjustable clearance.
-- Add Shell with wall thickness in model units.
+- [Shell](../README.md#shell) hollows the preceding result with a wall thickness in model units.
 - List OxyShape in OxyStudio after a tested prerelease is available.
 
 The workflow and compatibility decisions are in the

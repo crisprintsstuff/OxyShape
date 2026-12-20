@@ -9,6 +9,25 @@ use oxyshape_core::{BAKE_RESOLUTIONS, MirrorPlane, Project, Row};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Selection(pub usize, pub Option<usize>);
 
+impl Selection {
+    /// Shell only modifies the preceding field. Its carrier has no viewport handles.
+    pub fn has_geometry(self, project: &Project) -> bool {
+        let is_shell = |op| matches!(op, Operation::Shell { .. });
+        match project.rows.get(self.0) {
+            Some(Row::Shape { primitive, .. }) => !is_shell(primitive.operation),
+            Some(Row::Group { group, members, .. }) => {
+                !is_shell(group.operation)
+                    && self.1.is_none_or(|index| {
+                        members
+                            .get(index)
+                            .is_some_and(|m| !is_shell(m.primitive.operation))
+                    })
+            }
+            None => false,
+        }
+    }
+}
+
 pub enum Item<'a> {
     Shape(
         &'a mut Primitive,
@@ -50,6 +69,14 @@ pub fn item(project: &mut Project, selection: Selection) -> Option<Item<'_>> {
             ))
         }
         _ => None,
+    }
+}
+
+fn primitive_name(primitive: &Primitive) -> &'static str {
+    if matches!(primitive.operation, Operation::Shell { .. }) {
+        "Shell"
+    } else {
+        shape_name(primitive.shape)
     }
 }
 
@@ -128,19 +155,24 @@ pub fn stack_list(ui: &mut egui::Ui, project: &mut Project, selected: &mut Optio
                     ui,
                     selected,
                     parent,
-                    shape_name(primitive.shape),
+                    primitive_name(primitive),
                     &mut primitive.enabled,
                 );
             }
             Row::Group { group, members, .. } => {
-                row_ui(ui, selected, parent, "Group", &mut group.enabled);
+                let label = if matches!(group.operation, Operation::Shell { .. }) {
+                    "Shell (group)"
+                } else {
+                    "Group"
+                };
+                row_ui(ui, selected, parent, label, &mut group.enabled);
                 ui.indent(("members", index), |ui| {
                     for (child, member) in members.iter_mut().enumerate() {
                         row_ui(
                             ui,
                             selected,
                             Selection(index, Some(child)),
-                            shape_name(member.primitive.shape),
+                            primitive_name(&member.primitive),
                             &mut member.primitive.enabled,
                         );
                     }
@@ -199,7 +231,17 @@ pub fn remove(project: &mut Project, selected: Selection) -> Option<Selection> {
     (!project.rows.is_empty()).then(|| Selection(row.min(project.rows.len() - 1), None))
 }
 
-pub fn inspector(ui: &mut egui::Ui, target: Item<'_>, selected_point: &mut usize) {
+pub fn inspector(ui: &mut egui::Ui, mut target: Item<'_>, selected_point: &mut usize) {
+    let operation = match &mut target {
+        Item::Shape(p, ..) => &mut p.operation,
+        Item::Group(g, ..) => &mut g.operation,
+    };
+    if let Operation::Shell { thickness } = operation {
+        ui.heading("Shell");
+        scalar(ui, "Wall thickness", thickness, 0.0..=MAX_SIZE);
+        ui.label("Hollow the result above this step. Zero keeps it solid. Place a cut below Shell to open the wall.");
+        return;
+    }
     match target {
         Item::Shape(p, mirror, style) => {
             ui.heading(shape_name(p.shape));

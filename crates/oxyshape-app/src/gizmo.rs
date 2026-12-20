@@ -48,6 +48,9 @@ impl Gizmo {
         rect: egui::Rect,
         local: bool,
     ) -> Option<Self> {
+        if !selection.has_geometry(project) {
+            return None;
+        }
         let (parent, shape, center, rotation) = match (&project.rows[selection.0], selection.1) {
             (Row::Shape { primitive, .. }, _) => (
                 None,
@@ -385,6 +388,41 @@ mod tests {
                 assert_eq!(hit.axis, grip.handle.axis);
             }
         }
+    }
+
+    #[test]
+    fn inserting_shell_keeps_the_cutter_and_has_no_transform_handles() {
+        let mut session = Session::new(Project::default(), None, "Shell".into(), false);
+        let before = session.current.clone();
+        let (row, child) = session
+            .current
+            .project
+            .insert_shell_after(0, None, 0.1)
+            .unwrap();
+        let selected = Selection(row, child);
+        session.current.selected = Some(selected);
+        session.record(before.clone());
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        assert!(
+            Gizmo::new(
+                &session.current.project,
+                selected,
+                &Camera::default(),
+                rect,
+                false
+            )
+            .is_none()
+        );
+        assert_eq!(session.current.project.rows[2], before.project.rows[1]);
+        assert!(!session.current.project.group_with_next(row));
+        assert!(session.undo());
+        assert_eq!(session.current.project, before.project);
+        assert!(session.redo());
+        assert_eq!(session.current.selected, Some(selected));
+        assert_eq!(
+            session.current.project.recipe().primitives[row].operation,
+            Operation::Shell { thickness: 0.1 }
+        );
     }
 
     #[test]

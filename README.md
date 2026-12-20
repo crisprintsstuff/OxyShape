@@ -63,6 +63,26 @@ Push requires project version 9. Projects without Push still save in the
 earliest compatible format. **Import OxyBrush recipe…** reads editable
 Push operations from SDFM v20 files.
 
+### Shell
+
+Select **Rounded box** in the starter model and click **Add shell**.
+The new **Shell** row sits between the box and the cylinder. Adjust
+**Wall thickness** to hollow the box inward while keeping its outside
+dimensions. The cylinder cuts through the wall so you can see inside.
+Set thickness to zero to leave the solid intact.
+For thin walls, increase **Resolution** in **Mesh bake** until the mesh
+captures both surfaces.
+
+Select **Shell** and click **Move down** to hollow the result after the
+cylinder cut instead. The wall now follows the bore, too. Toggle the
+checkbox beside **Shell** to compare with the solid.
+
+Select a group to insert Shell after the entire group, or select a member
+to insert it inside the group. Scaling a group scales its members' wall
+thickness. A Shell after the group keeps its own thickness in model units.
+Projects containing Shell require version 10. OxyShape can also import
+editable Shell steps from OxyBrush SDFM v21 recipes.
+
 ### Modeling controls
 
 Select **Add shape → Spline** to sweep a round solid through two to eight

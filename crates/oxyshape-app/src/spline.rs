@@ -16,7 +16,11 @@ pub struct SplinePlacement {
 }
 
 impl SplinePlacement {
-    pub fn selected(project: &Project, Selection(row, child): Selection) -> Option<Self> {
+    pub fn selected(project: &Project, selection: Selection) -> Option<Self> {
+        if !selection.has_geometry(project) {
+            return None;
+        }
+        let Selection(row, child) = selection;
         let (primitive, parent) = match (project.rows.get(row)?, child) {
             (Row::Shape { primitive, .. }, None) => (*primitive, None),
             (Row::Group { group, members, .. }, Some(index)) => {

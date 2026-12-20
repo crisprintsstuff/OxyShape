@@ -136,7 +136,22 @@ bakeable in OxyBrush through the transition.
    [shared Push operation](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/10892fa955ae13d0825e84c402693b47ef1ccc21/docs/rfcs/0082-sdf-modeling.md#analytic-push-for-oxyshape)
    provides preview, baking and editable SDFM v20 import.
 
-   Shell makes the preceding result hollow with a model-space wall thickness.
+   Shell hollows the preceding result inward. **Add shell** inserts a
+   separate step immediately after the selected row, preserving the
+   existing shape and all later cuts. Selecting a member keeps the new
+   step within its group. Selecting a group places the step after it.
+   The inspector starts at a wall thickness of 0.1 model units. Shell
+   has no independent position, rotation, scale or mirror plane.
+
+   A cut before Shell gets a wall along its surface. A cut after Shell
+   opens the cavity. The step supports enable, reorder, delete and undo.
+   Zero thickness leaves the solid intact. The group scale applies to
+   member thickness. A group's own Shell operates on the preceding field
+   in model units. Its carrier shape and blend do not affect the wall.
+   Version 10 stores `{"shell":{"thickness":0.1}}` even when disabled.
+   Older recipes keep their existing minimum version. The
+   [shared Shell operation](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/dc704190706a911725bb954b228d538c63eaac16/docs/rfcs/0082-sdf-modeling.md#analytic-shell-for-oxyshape)
+   provides preview, baking and editable SDFM v21 import.
 
 ## First milestone verification
 

@@ -18,11 +18,11 @@ serde_json = "1"
 tempfile = "3"
 oxyshape-core = { path = "crates/oxyshape-core" }
 
-oxy-doc = { git = "https://github.com/crisprintsstuff/OxyBrush-Beta", rev = "10892fa955ae13d0825e84c402693b47ef1ccc21" }
-oxy-io = { git = "https://github.com/crisprintsstuff/OxyBrush-Beta", rev = "10892fa955ae13d0825e84c402693b47ef1ccc21" }
-oxy-mesh = { git = "https://github.com/crisprintsstuff/OxyBrush-Beta", rev = "10892fa955ae13d0825e84c402693b47ef1ccc21" }
-oxy-render = { git = "https://github.com/crisprintsstuff/OxyBrush-Beta", rev = "10892fa955ae13d0825e84c402693b47ef1ccc21" }
-oxy-vdb = { git = "https://github.com/crisprintsstuff/OxyBrush-Beta", rev = "10892fa955ae13d0825e84c402693b47ef1ccc21" }
+oxy-doc = { git = "https://github.com/crisprintsstuff/OxyBrush-Beta", rev = "dc704190706a911725bb954b228d538c63eaac16" }
+oxy-io = { git = "https://github.com/crisprintsstuff/OxyBrush-Beta", rev = "dc704190706a911725bb954b228d538c63eaac16" }
+oxy-mesh = { git = "https://github.com/crisprintsstuff/OxyBrush-Beta", rev = "dc704190706a911725bb954b228d538c63eaac16" }
+oxy-render = { git = "https://github.com/crisprintsstuff/OxyBrush-Beta", rev = "dc704190706a911725bb954b228d538c63eaac16" }
+oxy-vdb = { git = "https://github.com/crisprintsstuff/OxyBrush-Beta", rev = "dc704190706a911725bb954b228d538c63eaac16" }
 
 [profile.dist]
 inherits = "release"

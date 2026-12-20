@@ -124,11 +124,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":10}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":11}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 10")
+            .contains("version 11")
     );
 }
 
@@ -739,15 +739,22 @@ fn check_brush_round_trip(project: &Project, mesh: oxy_mesh::Mesh, source: &std:
 fn check_operation_version(operation: Operation, version: u32) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("stamp.oxyshape");
-    for (index, grouped) in [(1, false), (0, true), (1, true)] {
-        let mut project = Project::default();
-        let Row::Shape { primitive, .. } = &mut project.rows[index] else {
-            unreachable!()
-        };
-        primitive.operation = operation;
-        if grouped {
-            assert!(project.group_with_next(0));
-        }
+    let mut shape = Project::default();
+    let Row::Shape { primitive, .. } = &mut shape.rows[1] else {
+        unreachable!()
+    };
+    primitive.operation = operation;
+
+    let mut member = shape.clone();
+    assert!(member.group_with_next(0));
+    let mut group_project = Project::default();
+    assert!(group_project.group_with_next(0));
+    let Row::Group { group, .. } = &mut group_project.rows[0] else {
+        unreachable!()
+    };
+    group.operation = operation;
+
+    for project in [shape, member, group_project] {
         save_project(&project, &path).unwrap();
         assert_eq!(open_project(&path).unwrap(), project);
         let mut json: serde_json::Value =
@@ -767,6 +774,7 @@ fn check_operation_version(operation: Operation, version: u32) {
 fn zero_distances_still_require_the_operation_version_on_shapes_groups_and_members() {
     check_operation_version(Operation::Engrave { depth: 0.0 }, 8);
     check_operation_version(Operation::Push { clearance: 0.0 }, 9);
+    check_operation_version(Operation::Shell { thickness: 0.0 }, 10);
 }
 
 #[test]
@@ -856,4 +864,117 @@ fn push_keeps_clearance_in_model_units_after_transform_and_reopen() {
     }
 
     check_brush_round_trip(&reopened, mesh, &temp.path().join("push.oxb"));
+}
+
+#[test]
+fn shell_preserves_the_outside_and_hollows_the_preceding_result() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("shell.oxyshape");
+    let glb = temp.path().join("shell.glb");
+    for (grouped, member, expected_wall) in [
+        (false, None, 0.12),
+        (true, None, 0.12),
+        (true, Some(1), 0.12 * 1.25),
+    ] {
+        let mut project = Project {
+            rows: Vec::new(),
+            bake_resolution: 96,
+            adaptive_detail: false,
+        };
+        let origin = Vec3::new(-0.3, 0.0, 0.15);
+        let mut probes = vec![origin];
+        if grouped {
+            let offset = Vec3::X * 0.64;
+            for center in [Vec3::ZERO, offset] {
+                project
+                    .add(
+                        Primitive::new(Shape::Sphere { radius: 0.64 }, center, Operation::Add),
+                        None,
+                    )
+                    .unwrap();
+            }
+            assert!(project.group_with_next(0));
+            let Row::Group { group, .. } = &mut project.rows[0] else {
+                unreachable!()
+            };
+            group.center = origin;
+            group.scale = 1.25;
+            group.degrees.y = 30.0;
+            probes.push(group.to_world(offset));
+        } else {
+            project
+                .add(
+                    Primitive::new(Shape::Sphere { radius: 0.8 }, origin, Operation::Add),
+                    None,
+                )
+                .unwrap();
+        }
+        // Cut off the upper half after Shell to expose both sides of the wall.
+        project
+            .add(
+                Primitive::new(
+                    Shape::Box {
+                        size: Vec3::new(4.0, 2.0, 4.0),
+                        degrees: Vec3::ZERO,
+                    },
+                    Vec3::Y,
+                    Operation::Subtract,
+                ),
+                None,
+            )
+            .unwrap();
+        project.insert_shell_after(0, member, 0.12).unwrap();
+        save_project(&project, &path).unwrap();
+        let reopened = open_project(&path).unwrap();
+        assert_eq!(project, reopened);
+        bake_glb(&reopened, &glb, "Shell").unwrap();
+        let (_, mesh) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+        for center in probes {
+            let outer = mesh
+                .raycast(center - 2.0 * Vec3::Y, Vec3::Y)
+                .unwrap()
+                .point
+                .y;
+            let inner = mesh
+                .raycast(center + 2.0 * Vec3::Y, Vec3::NEG_Y)
+                .unwrap()
+                .point
+                .y;
+            assert!((outer + 0.8).abs() < 0.02, "outside at {outer}");
+            assert!(
+                (inner - outer - expected_wall).abs() < 0.02,
+                "wall from {outer} to {inner}"
+            );
+        }
+        check_brush_round_trip(&reopened, mesh, &temp.path().join("shell.oxb"));
+    }
+}
+
+#[test]
+fn disabled_shell_member_still_requires_version_ten() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("shell.oxyshape");
+    let mut project = Project::default();
+    assert!(project.group_with_next(0));
+    assert_eq!(
+        project.insert_shell_after(0, Some(0), 0.125),
+        Some((0, Some(1)))
+    );
+    let Row::Group { members, .. } = &mut project.rows[0] else {
+        unreachable!()
+    };
+    members[1].primitive.enabled = false;
+    assert_eq!(members[2].primitive.operation, Operation::Subtract);
+    save_project(&project, &path).unwrap();
+    assert_eq!(open_project(&path).unwrap(), project);
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(json["version"], 10);
+    json["version"] = 9.into();
+    std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+    assert!(
+        open_project(&path)
+            .unwrap_err()
+            .contains("requires OxyShape project version 10")
+    );
 }
