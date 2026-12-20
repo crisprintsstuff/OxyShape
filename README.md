@@ -16,10 +16,31 @@ and for handoff between sandboxed apps.
 ## First modeling milestone
 
 1. Launch OxyShape to try a rounded box with a cylinder cut. Choose **File → New** for an empty stack.
-2. Use **Add shape** for a Sphere, Box, Cylinder, Capsule, Rounded box, or Spline. Select a row to edit its dimensions, transform, Boolean operation, and blend. The stack evaluates from top to bottom. Use the checkbox to disable a shape and **Group with next** to combine two adjacent shapes into an editable group. **Add shape** adds to the group while the group or one of its members is selected.
+2. Use **Add shape** for a Sphere, Box, Cylinder, Capsule, Rounded box, or Spline. Select a row to edit its dimensions, transform, Boolean operation, and blend. The stack evaluates from top to bottom. Use the checkbox to disable a shape. See [Organize the stack](#organize-the-stack) for insertion, reordering, and grouping.
 3. Drag an arrow’s shaft or tip to move, an arc to rotate, or a square to scale. Groups scale uniformly. **View → Local gizmo axes** switches move and rotation to local coordinates. Scale uses the shape’s axes. Hold **Shift** to snap during a drag or press **Escape** to cancel. The inspector also accepts numeric input.
 4. Choose **File → Save** to keep the editable recipe in a `.oxyshape` project. To copy an existing analytic stack from OxyBrush Beta, choose **File → Import OxyBrush recipe…** and select a piece. OxyShape reads the saved stack and warns if the piece’s mesh was edited after baking. Converted mesh fields and volume brush strokes require a future sampled preview.
 5. Set the resolution in **Mesh bake** and choose **Bake GLB…**. In OxyBrush, choose **File → Import mesh as piece…** and open the GLB. The `.oxyshape` project remains editable for later bakes. If OxyBrush reports scaling the GLB to match a scene with very different units, undo the scale adjustment once to keep the baked size.
+
+### Organize the stack
+
+- **Add shape** inserts directly below the selected shape. Selecting a group
+  member keeps the new shape in that group. Select the group header to
+  append to the group.
+- Drag a row by its name or grip. Release at the orange line to move a
+  shape, group, or Shell step. Drag members within their group. You can
+  also use **Move up** and **Move down**.
+- Drop one top-level shape on the center of another when **Group** appears.
+  The pair replaces the target and keeps its original order. For example,
+  dragging the starter cylinder onto the rounded box keeps the cylinder
+  as a cutter. **Group with next** also works for adjacent rows.
+- Select a member and choose **Move out of group** to place it immediately
+  below the group. It keeps its world transform and its own settings.
+  Group-level operations, color overrides, and mirrors stay with the group.
+  Moving the last member replaces the empty group with that member.
+
+Press **Escape** to cancel a drag. **Edit → Undo** reverses a completed
+move or group in one step. Changing the order or grouping can change
+which solid a cut or Shell affects.
 
 ### Send to OxyBrush
 

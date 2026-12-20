@@ -72,7 +72,7 @@ pub fn item(project: &mut Project, selection: Selection) -> Option<Item<'_>> {
     }
 }
 
-fn primitive_name(primitive: &Primitive) -> &'static str {
+pub(super) fn primitive_name(primitive: &Primitive) -> &'static str {
     if matches!(primitive.operation, Operation::Shell { .. }) {
         "Shell"
     } else {
@@ -141,81 +141,6 @@ pub fn shape_menu(ui: &mut egui::Ui) -> Option<Shape> {
     shapes
         .into_iter()
         .find(|&shape| ui.button(shape_name(shape)).clicked())
-}
-
-pub fn stack_list(ui: &mut egui::Ui, project: &mut Project, selected: &mut Option<Selection>) {
-    if project.rows.is_empty() {
-        ui.label("Add a shape to begin.");
-    }
-    for (index, row) in project.rows.iter_mut().enumerate() {
-        let parent = Selection(index, None);
-        match row {
-            Row::Shape { primitive, .. } => {
-                row_ui(
-                    ui,
-                    selected,
-                    parent,
-                    primitive_name(primitive),
-                    &mut primitive.enabled,
-                );
-            }
-            Row::Group { group, members, .. } => {
-                let label = if matches!(group.operation, Operation::Shell { .. }) {
-                    "Shell (group)"
-                } else {
-                    "Group"
-                };
-                row_ui(ui, selected, parent, label, &mut group.enabled);
-                ui.indent(("members", index), |ui| {
-                    for (child, member) in members.iter_mut().enumerate() {
-                        row_ui(
-                            ui,
-                            selected,
-                            Selection(index, Some(child)),
-                            primitive_name(&member.primitive),
-                            &mut member.primitive.enabled,
-                        );
-                    }
-                });
-            }
-        }
-    }
-}
-
-fn row_ui(
-    ui: &mut egui::Ui,
-    selected: &mut Option<Selection>,
-    id: Selection,
-    name: &str,
-    enabled: &mut bool,
-) {
-    ui.horizontal(|ui| {
-        ui.checkbox(enabled, "")
-            .on_hover_text(format!("Enable {name}"));
-        if ui.selectable_label(*selected == Some(id), name).clicked() {
-            *selected = Some(id);
-        }
-    });
-}
-
-pub fn reorder(project: &mut Project, selection: Selection, direction: isize) -> Option<Selection> {
-    let Selection(row, child) = selection;
-    if let Some(index) = child {
-        let Row::Group { members, .. } = project.rows.get_mut(row)? else {
-            return None;
-        };
-        let to = index
-            .checked_add_signed(direction)
-            .filter(|&to| to < members.len())?;
-        members.swap(index, to);
-        Some(Selection(row, Some(to)))
-    } else {
-        let to = row
-            .checked_add_signed(direction)
-            .filter(|&to| to < project.rows.len())?;
-        project.rows.swap(row, to);
-        Some(Selection(to, None))
-    }
 }
 
 pub fn remove(project: &mut Project, selected: Selection) -> Option<Selection> {
