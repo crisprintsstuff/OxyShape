@@ -181,11 +181,14 @@ impl Case {
         reopened
     }
 
-    fn check_glb(&self, path: &Path, triangles: usize) -> Mesh {
+    fn check_glb(&self, path: &Path) -> Mesh {
         let mut pieces = oxy_io::import_pieces(path).unwrap();
         assert_eq!(pieces.len(), 1);
         let (_, mesh) = pieces.pop().unwrap();
-        assert_eq!(mesh.triangle_count(), triangles);
+        // Import welds nearly coincident vertices and can remove collapsed
+        // faces. Check that these solids stay closed after that cleanup.
+        let topology = oxy_mesh::topo::check_manifold(&mesh);
+        assert!(topology.is_manifold, "{} {topology:?}", self.name);
         for &(x, y, expected) in &self.probes {
             let hit = mesh
                 .raycast(Vec3::new(x, y, 3.0), Vec3::NEG_Z)
@@ -212,7 +215,7 @@ fn modeling_features_survive_reopen_and_bake() {
     for mut case in cases() {
         case.project.bake_resolution = 64;
         let project = case.reopen(dir.path());
-        let count = bake_glb(&project, &path, case.name).unwrap();
-        case.check_glb(&path, count);
+        bake_glb(&project, &path, case.name).unwrap();
+        case.check_glb(&path);
     }
 }

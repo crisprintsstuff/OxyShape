@@ -196,7 +196,7 @@ fn preview_and_bake() {
         let bake = median_ms(|| {
             triangles = bake_glb(&project, &glb, case.name).unwrap();
         });
-        let mut mesh = case.check_glb(&glb, triangles);
+        let mut mesh = case.check_glb(&glb);
         let mut camera = Camera {
             pitch: 0.45,
             yaw: 0.58,
@@ -209,8 +209,9 @@ fn preview_and_bake() {
         });
         let settled = median_ms(|| viewport.draw(&project, &camera, false, &[]));
         println!(
-            "{} median ms: interactive {interactive:.2}, settled {settled:.2}, bake GLB {bake:.2} ({triangles} triangles)",
-            case.name
+            "{} median ms: interactive {interactive:.2}, settled {settled:.2}, bake GLB {bake:.2} ({triangles} triangles baked, {} reimported)",
+            case.name,
+            mesh.triangle_count()
         );
 
         let item = DrawItem {
