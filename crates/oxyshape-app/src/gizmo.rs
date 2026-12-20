@@ -5,7 +5,7 @@ use glam::{EulerRot, Quat, Vec3, vec2};
 use oxy_render::Camera;
 use oxyshape_core::{
     Project, Row,
-    sdf::{Group, MAX_POSITION, Shape},
+    sdf::{Group, MAX_POSITION, Primitive, Shape},
 };
 
 use crate::editor::{Item, Selection, item};
@@ -323,7 +323,10 @@ impl AxisHandle {
                     }
                 }
                 Mode::Scale => {
-                    crate::scale::resize(&mut p.shape, Some(self.axis), 1.0 + snap_to(amount, 0.1))
+                    let range = Primitive::LOCAL_SCALE_RANGE;
+                    p.local_scale[self.axis] = (p.local_scale[self.axis]
+                        * (1.0 + snap_to(amount, 0.1)))
+                    .clamp(*range.start(), *range.end());
                 }
             },
             Item::Group(g, ..) => match self.mode {
@@ -364,7 +367,7 @@ fn rotate(degrees: &mut Vec3, axis: Vec3, radians: f32, local: bool) {
 mod tests {
     use super::*;
     use crate::session::Session;
-    use oxyshape_core::sdf::{Operation, Primitive};
+    use oxyshape_core::sdf::Operation;
 
     fn gizmo(project: &Project, selection: Selection, camera: &Camera) -> Gizmo {
         let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(800.0, 600.0));
@@ -435,6 +438,52 @@ mod tests {
     }
 
     #[test]
+    fn scaling_a_rotated_group_member_changes_one_local_factor() {
+        let mut project = Project::default();
+        assert!(project.group_with_next(0));
+        let Row::Group { group, members, .. } = &mut project.rows[0] else {
+            unreachable!()
+        };
+        group.degrees = Vec3::Y * 27.0;
+        group.scale = 1.4;
+        let p = &mut members[1].primitive;
+        *p.shape.degrees_mut().unwrap() = Vec3::Z * 15.0;
+        p.local_scale = Vec3::new(1.5, 0.8, 0.6);
+        let selection = Selection(0, Some(1));
+        let mut expected = project.clone();
+        let Row::Group { members, .. } = &mut expected.rows[0] else {
+            unreachable!()
+        };
+        members[1].primitive.local_scale.z *= 1.5;
+        let gizmo = gizmo(&project, selection, &Camera::default());
+        let handle = gizmo
+            .handles
+            .iter()
+            .map(|grip| grip.handle)
+            .find(|h| h.axis == 2 && h.mode == Mode::Scale)
+            .unwrap();
+        handle.transform(
+            &mut project,
+            selection,
+            handle.direction * 44.0,
+            false,
+            true,
+        );
+        assert_eq!(project, expected);
+        for (distance, limit) in [(-200.0, 0.05), (4000.0, 20.0)] {
+            let mut trial = project.clone();
+            handle.transform(
+                &mut trial,
+                selection,
+                handle.direction * distance,
+                true,
+                false,
+            );
+            assert_eq!(trial.recipe().primitives[1].local_scale.z, limit);
+        }
+    }
+
+    #[test]
     fn snapped_drags_are_reversible_on_a_shape_and_a_subtractive_group() {
         let mut project = Project::default();
         project
@@ -484,7 +533,12 @@ mod tests {
                     let Shape::RoundedBox { size, .. } = primitive.shape else {
                         unreachable!()
                     };
-                    assert!(size.abs_diff_eq(Vec3::new(2.28, 1.35, 1.65), 1e-5));
+                    assert_eq!(size, Vec3::new(1.9, 1.35, 1.65));
+                    assert_eq!(primitive.local_scale, Vec3::new(1.2, 1.0, 1.0));
+                    assert!(
+                        (primitive.local_half_size() * 2.0)
+                            .abs_diff_eq(Vec3::new(2.28, 1.35, 1.65), 1e-5)
+                    );
                     (primitive.center, primitive.shape.rotation())
                 }
                 Row::Group { group, members, .. } => {

@@ -124,11 +124,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":11}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":12}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 11")
+            .contains("version 12")
     );
 }
 
@@ -1074,4 +1074,117 @@ fn move_out_is_atomic_and_removes_the_final_empty_group() {
     assert!(project.recipe().groups.is_empty());
     assert!(!project.recipe().primitives[0].enabled);
     assert!(project.valid());
+}
+
+#[test]
+fn local_scale_is_optional_in_legacy_files_and_validated_even_if_disabled() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("scale.oxyshape");
+    let mut project = Project::default();
+    save_project(&project, &path).unwrap();
+    let legacy = std::fs::read_to_string(&path).unwrap();
+    assert!(legacy.contains("\"version\": 1"));
+    assert!(!legacy.contains("local_scale"));
+    assert_eq!(open_project(&path).unwrap(), project);
+
+    let Row::Shape { primitive, .. } = &mut project.rows[1] else {
+        unreachable!()
+    };
+    primitive.local_scale = Vec3::new(0.05, 1.0, 20.0);
+    primitive.enabled = false;
+    for grouped in [false, true] {
+        if grouped {
+            assert!(project.group_with_next(0));
+        }
+        save_project(&project, &path).unwrap();
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("\"version\": 11"));
+        assert_eq!(open_project(&path).unwrap(), project);
+        std::fs::write(&path, raw.replace("\"version\": 11", "\"version\": 10")).unwrap();
+        assert!(
+            open_project(&path)
+                .unwrap_err()
+                .contains("requires OxyShape project version 11")
+        );
+        for invalid in ["0.0", "-1.0", "20.01"] {
+            std::fs::write(&path, raw.replace("0.05", invalid)).unwrap();
+            assert!(open_project(&path).is_err());
+        }
+    }
+}
+
+#[test]
+fn rotated_elliptical_cutter_survives_project_brush_and_glb_round_trips() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("ellipse.oxyshape");
+    let glb = temp.path().join("ellipse.glb");
+    let mut project = Project {
+        bake_resolution: 64,
+        ..Project::default()
+    };
+    let Row::Shape { primitive, .. } = &mut project.rows[1] else {
+        unreachable!()
+    };
+    primitive.center = Vec3::ZERO;
+    *primitive.shape.degrees_mut().unwrap() = Vec3::Y * 15.0;
+    *primitive = primitive.with_local_scale(Vec3::new(1.5, 0.8, 0.6));
+    let angle = 15.0_f32;
+    for grouped in [false, true] {
+        let rotation = if grouped {
+            project
+                .add(
+                    Primitive::new(Shape::Sphere { radius: 0.05 }, Vec3::ZERO, Operation::Add),
+                    None,
+                )
+                .unwrap();
+            assert!(project.group_with_next(1));
+            let Row::Group { group, .. } = &mut project.rows[1] else {
+                unreachable!()
+            };
+            group.degrees = Vec3::Y * 30.0;
+            group.scale = 1.1;
+            angle + 30.0
+        } else {
+            angle
+        };
+        save_project(&project, &path).unwrap();
+        let reopened = open_project(&path).unwrap();
+        assert_eq!(project, reopened);
+        bake_glb(&reopened, &glb, "Ellipse").unwrap();
+        let (_, mesh) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+        let basis = glam::Quat::from_rotation_y(rotation.to_radians());
+        // At the same distance from the center only the long axis is open.
+        for (axis, open) in [(Vec3::X, true), (Vec3::Z, false)] {
+            let origin = Vec3::Y * 2.0 + basis * axis * 0.42;
+            assert_eq!(mesh.raycast(origin, Vec3::NEG_Y).is_none(), open);
+        }
+        check_brush_round_trip(&reopened, mesh, &temp.path().join("ellipse.oxb"));
+    }
+}
+
+#[test]
+fn moving_an_ellipsoid_out_retains_its_oriented_axes() {
+    let mut project = Project::default();
+    assert!(project.group_with_next(0));
+    let Row::Group { group, members, .. } = &mut project.rows[0] else {
+        unreachable!()
+    };
+    group.degrees = Vec3::Z * 35.0;
+    group.scale = 1.25;
+    let p = Primitive::new(Shape::Sphere { radius: 0.4 }, Vec3::X, Operation::Add)
+        .with_local_scale(Vec3::new(1.5, 0.8, 0.6));
+    members[0].primitive = p;
+    let expected = group.to_world(p.center + Vec3::X * 0.6);
+    assert_eq!(project.move_out(0, 0), Some(1));
+    let Row::Shape { primitive, .. } = project.rows[1] else {
+        unreachable!()
+    };
+    assert_eq!(primitive.local_scale, p.local_scale);
+    assert!(matches!(
+        primitive.shape,
+        Shape::Capsule { length: 0.0, .. }
+    ));
+    let tip =
+        primitive.center + primitive.shape.rotation() * Vec3::X * primitive.local_half_size().x;
+    assert!(tip.abs_diff_eq(expected, 1e-5));
 }

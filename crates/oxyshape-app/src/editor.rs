@@ -182,7 +182,7 @@ pub fn inspector(ui: &mut egui::Ui, mut target: Item<'_>, selected_point: &mut u
             if let Some(degrees) = p.shape.degrees_mut() {
                 vector(ui, "Rotation", degrees, -180.0..=180.0, 0.45);
             }
-            crate::scale::controls(ui, &mut p.shape);
+            crate::scale::controls(ui, p);
             dimensions(ui, &mut p.shape, selected_point);
         }
         Item::Group(g, mirror, style) => {

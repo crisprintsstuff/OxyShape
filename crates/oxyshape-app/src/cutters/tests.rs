@@ -65,7 +65,8 @@ fn grouped_cutter_uses_composed_world_transform_before_both_mirrors() {
     members[1].mirror = Some(MirrorPlane::X);
     let p = &mut members[1].primitive;
     *p.shape.degrees_mut().unwrap() = Vec3::new(7., 19., 31.);
-    let expected = group.to_world(p.center + p.shape.rotation() * Vec3::Y);
+    p.local_scale = Vec3::new(1.5, 0.8, 0.6);
+    let expected = group.to_world(p.center + p.shape.rotation() * Vec3::Y * p.local_scale.y);
     let guides = cutters(&doc, Outlines::Selected);
     assert_eq!(guides.len(), 4);
     for (guide, sign) in guides.iter().zip([
@@ -225,4 +226,44 @@ fn perspective_sphere_is_tangent_and_sweep_keeps_its_bend() {
         )
         .is_none()
     );
+}
+
+#[test]
+fn mirrored_ellipsoid_contour_is_tangent_in_profile_space() {
+    let primitive = Primitive::new(
+        Shape::Sphere { radius: 0.5 },
+        Vec3::new(0.2, 0.1, 0.0),
+        Operation::Subtract,
+    )
+    .with_local_scale(Vec3::new(1.5, 0.8, 0.6));
+    let guide = Cutter {
+        primitive,
+        rotation: Quat::from_rotation_y(0.7),
+        reflection: reflection(MirrorPlane::X),
+        selected: true,
+    };
+    for orthographic in [false, true] {
+        let camera = Camera {
+            orthographic,
+            yaw: 0.4,
+            pitch: 0.3,
+            ..Default::default()
+        };
+        guide.paths(&camera, |points, _| {
+            assert_eq!(points.len(), STEPS);
+            for p in points {
+                let local = guide.rotation.conjugate() * (guide.reflection * p - primitive.center)
+                    / primitive.local_scale;
+                let direction = if orthographic {
+                    camera.forward()
+                } else {
+                    p - camera.eye()
+                };
+                let ray = guide.rotation.conjugate() * (guide.reflection * direction)
+                    / primitive.local_scale;
+                assert!((local.length() - 0.5).abs() < 1e-5);
+                assert!(local.dot(ray.normalize()).abs() < 1e-5);
+            }
+        });
+    }
 }

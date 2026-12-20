@@ -2,9 +2,12 @@
 
 ## Unreleased
 
+- Stretch shapes and group members independently along local X, Y and Z
+  using the gizmo or **Local scale**. Save non-identity scale in project
+  version 11 and import scaled OxyBrush SDFM v22 recipes.
 - Turn off **View → Ambient occlusion** to remove soft shading in recesses
   and skip the ambient occlusion pass in the live preview.
-- Type or drag a **Scale by** multiplier for shapes and group members.
+- Use **Resize dimensions → Scale by** for one-time profile edits.
   Resize proportionally, along a box axis, or by radius and length for
   cylinders and capsules.
 - Drag XY, XZ or YZ pads to move shapes, groups and members on two axes.

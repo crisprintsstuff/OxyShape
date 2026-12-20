@@ -300,12 +300,22 @@ impl Project {
                 operation: primitive.operation,
                 ..member.primitive
             };
-        } else if group.degrees != Vec3::ZERO
-            && let Some(degrees) = primitive.shape.degrees_mut()
-        {
-            let (z, y, x) = rotation.to_euler(EulerRot::ZYX);
-            *degrees = Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees())
-                .clamp(Vec3::splat(-180.0), Vec3::splat(180.0));
+        } else if group.degrees != Vec3::ZERO {
+            // A sphere has no rotation field. A zero-length capsule represents
+            // the same scaled sphere and can retain its parent's orientation.
+            if let Shape::Sphere { radius } = primitive.shape
+                && primitive.local_scale.min_element() != primitive.local_scale.max_element()
+            {
+                primitive.shape = Shape::Capsule {
+                    radius,
+                    length: 0.0,
+                    degrees: group.degrees,
+                };
+            } else if let Some(degrees) = primitive.shape.degrees_mut() {
+                let (z, y, x) = rotation.to_euler(EulerRot::ZYX);
+                *degrees = Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees())
+                    .clamp(Vec3::splat(-180.0), Vec3::splat(180.0));
+            }
         }
         if !primitive.valid() {
             return None;

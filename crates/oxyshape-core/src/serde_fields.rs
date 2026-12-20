@@ -108,12 +108,22 @@ enum OperationDef {
     Shell { thickness: f32 },
 }
 
+fn identity_scale() -> Vec3 {
+    Vec3::ONE
+}
+
+fn is_identity_scale(scale: &Vec3) -> bool {
+    *scale == Vec3::ONE
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(remote = "Primitive")]
 pub(super) struct PrimitiveDef {
     #[serde(with = "ShapeDef")]
     shape: Shape,
     center: Vec3,
+    #[serde(default = "identity_scale", skip_serializing_if = "is_identity_scale")]
+    local_scale: Vec3,
     #[serde(with = "OperationDef")]
     operation: Operation,
     blend: f32,

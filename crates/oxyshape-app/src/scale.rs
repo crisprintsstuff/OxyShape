@@ -1,11 +1,56 @@
 use eframe::egui;
 use glam::Vec3;
-use oxyshape_core::sdf::{Group, MAX_SIZE, MIN_SIZE, Shape, scale_cylinder_radii};
+use oxyshape_core::sdf::{Group, MAX_SIZE, MIN_SIZE, Primitive, Shape, scale_cylinder_radii};
 
 #[cfg(test)]
 mod tests;
 
-pub fn controls(ui: &mut egui::Ui, shape: &mut Shape) {
+pub fn controls(ui: &mut egui::Ui, primitive: &mut Primitive) {
+    let scale = &mut primitive.local_scale;
+    ui.horizontal(|ui| {
+        ui.label("Local scale");
+        if ui
+            .add_enabled(*scale != Vec3::ONE, egui::Button::new("Reset"))
+            .on_hover_text("Restore all local scale factors to 1×. Keep the base dimensions.")
+            .clicked()
+        {
+            *scale = Vec3::ONE;
+        }
+    });
+    ui.horizontal(|ui| {
+        let width = ui.available_width() / 3.0 - ui.spacing().item_spacing.x;
+        for (axis, label) in ["X ", "Y ", "Z "].into_iter().enumerate() {
+            local_axis(ui, &mut scale[axis], label, width);
+        }
+    });
+    ui.collapsing("Resize dimensions", |ui| {
+        dimension_controls(ui, &mut primitive.shape);
+    });
+}
+
+fn local_axis(ui: &mut egui::Ui, scale: &mut f32, label: &str, width: f32) {
+    edit(
+        ui,
+        scale,
+        *scale,
+        |ui, value| {
+            ui.add_sized(
+                [width, 20.0],
+                scale_value(value)
+                    .prefix(label)
+                    .suffix("×")
+                    .range(Primitive::LOCAL_SCALE_RANGE)
+                    .max_decimals(4),
+            )
+            .on_hover_text(
+                "Scale along this local axis before rotation. Base dimensions stay unchanged.",
+            )
+        },
+        |scale, value| *scale = value,
+    );
+}
+
+fn dimension_controls(ui: &mut egui::Ui, shape: &mut Shape) {
     ui.horizontal(|ui| {
         ui.label("Scale by");
         factor(
@@ -146,8 +191,8 @@ fn edit<T: Copy + Send + Sync + 'static>(
     }
 }
 
-/// Local axis of the gizmo square, or None for proportional scaling.
-pub fn resize(shape: &mut Shape, axis: Option<usize>, factor: f32) {
+/// Resize the base profile independently of its local transform.
+fn resize(shape: &mut Shape, axis: Option<usize>, factor: f32) {
     if factor == 1.0 || !factor.is_finite() {
         return;
     }

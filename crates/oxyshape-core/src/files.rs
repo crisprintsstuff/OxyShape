@@ -18,6 +18,7 @@ const COLOR_VERSION: u32 = 7;
 const RELIEF_VERSION: u32 = 8;
 const PUSH_VERSION: u32 = 9;
 const SHELL_VERSION: u32 = 10;
+const LOCAL_SCALE_VERSION: u32 = 11;
 const MAX_PROJECT_BYTES: u64 = 128 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -37,7 +38,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     }
     let header: VersionHeader =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    if !(BASE_VERSION..=SHELL_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=LOCAL_SCALE_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -56,6 +57,13 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
 
 fn project_version(project: &Project) -> u32 {
     let recipe = project.recipe();
+    if recipe
+        .primitives
+        .iter()
+        .any(|p| p.local_scale != glam::Vec3::ONE)
+    {
+        return LOCAL_SCALE_VERSION;
+    }
     let operation_version = recipe
         .primitives
         .iter()
