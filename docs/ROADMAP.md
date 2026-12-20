@@ -16,6 +16,12 @@ Run the [modeling checks](MODELING_CHECKS.md) before the first package
 release. Compare interactive and settled redraws with baked meshes for
 dense stacks, thin cuts, complex blends and Shell. Record bake time separately.
 
+## Stack editing
+
+[Organize the stack](../README.md#organize-the-stack) with selection-relative
+insertion, drag reordering, drag grouping, and moving members back to the
+parent stack. [Stack editing decisions](rfcs/0002-stack-editing.md)
+
 ## After the first handoff
 
 - Import sampled mesh fields and volume brush strokes and preview editable volume tiles.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Insert new shapes below the selected shape or group member. Drag rows to
+  reorder them or drop one shape onto another to group them.
+- Move a member back to the parent stack while keeping its world transform.
+
 ## [0.1.0-alpha.1](docs/releases/v0.1.0-alpha.1.md)
 
 First public alpha of the standalone OxyShape editor for Windows, Linux and macOS.

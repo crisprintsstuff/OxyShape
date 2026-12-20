@@ -11,6 +11,7 @@ mod native_menu;
 mod preview;
 mod session;
 mod spline;
+mod stack;
 
 use std::{path::PathBuf, sync::mpsc};
 
@@ -18,8 +19,7 @@ use eframe::{
     egui,
     egui_wgpu::{self, wgpu},
 };
-use glam::Vec3;
-use oxyshape_core::sdf::{MAX_SHAPES, Operation, Primitive};
+use oxyshape_core::sdf::{MAX_SHAPES, Operation};
 use oxyshape_core::{
     BrushRecipe, PROJECT_EXTENSION, Project, Row, open_brush_recipes, open_project,
 };
@@ -121,6 +121,7 @@ impl OxyShapeApp {
     }
 
     fn request(&mut self, action: Action, ctx: &egui::Context) {
+        egui::DragAndDrop::clear_payload(ctx);
         self.finish_gesture();
         if matches!(
             action,
@@ -325,20 +326,14 @@ impl OxyShapeApp {
                 ui.add_enabled_ui(count < MAX_SHAPES, |ui| {
                     ui.menu_button("Add shape", |ui| {
                         if let Some(shape) = editor::shape_menu(ui) {
-                            let group = selected
-                                .map(|s| s.0)
-                                .filter(|&row| matches!(project.rows[row], Row::Group { .. }));
-                            let center = match group {
-                                Some(row) => match &project.rows[row] {
-                                    Row::Group { group, .. } => group.pivot,
-                                    _ => unreachable!(),
-                                },
-                                None if count == 0 => Vec3::ZERO,
-                                None => self.preview.camera.target + Vec3::new(0.70, 0.20, 0.30),
-                            };
-                            *selected = project
-                                .add(Primitive::new(shape, center, Operation::Add), group)
-                                .map(|(row, child)| Selection(row, child));
+                            if let Some(next) = stack::add_shape(
+                                project,
+                                *selected,
+                                shape,
+                                self.preview.camera.target,
+                            ) {
+                                *selected = Some(next);
+                            }
                             ui.close();
                             if count == 0 {
                                 self.preview.frame(project);
@@ -354,13 +349,13 @@ impl OxyShapeApp {
             .max_height(194.0)
             .show(ui, |ui| {
                 ui.set_min_height(77.0);
-                editor::stack_list(ui, project, selected);
+                stack::list(ui, project, selected);
             });
         ui.horizontal_wrapped(|ui| {
             if let Some(s) = *selected {
                 for (text, direction) in [("Move up", -1), ("Move down", 1)] {
                     if ui.button(text).clicked()
-                        && let Some(next) = editor::reorder(project, s, direction)
+                        && let Some(next) = stack::step(project, s, direction)
                     {
                         *selected = Some(next);
                     }
@@ -372,7 +367,18 @@ impl OxyShapeApp {
         });
         if let Some(Selection(row, child)) = *selected {
             ui.horizontal_wrapped(|ui| {
-                if child.is_none() {
+                if let Some(index) = child {
+                    if ui.button("Move out of group")
+                        .on_hover_text("Place this member after its group, keeping its world transform")
+                        .clicked()
+                    {
+                        if let Some(next) = project.move_out(row, index) {
+                            *selected = Some(Selection(next, None));
+                        } else {
+                            self.status = Err("Cannot move out. The transformed shape exceeds the standalone size or position limits.".into());
+                        }
+                    }
+                } else {
                     let can_group = matches!(
                         project.rows.get(row..),
                         Some([Row::Shape { primitive, .. }, Row::Shape { .. }, ..])

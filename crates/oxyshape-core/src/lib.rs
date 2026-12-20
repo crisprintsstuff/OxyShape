@@ -3,7 +3,7 @@
 mod files;
 mod serde_fields;
 
-use glam::Vec3;
+use glam::{EulerRot, Vec3};
 use oxy_mesh::symmetry::Axis;
 pub use oxy_mesh::{Aabb, sdf};
 use sdf::{
@@ -253,7 +253,17 @@ impl Project {
             Vec3::ZERO,
             Operation::Shell { thickness },
         );
-        if self.shape_count() >= MAX_SHAPES || !shell.valid() {
+        self.insert_after(shell, row, child)
+    }
+
+    /// Insert in the same stack as the selected row, including within a group.
+    pub fn insert_after(
+        &mut self,
+        primitive: Primitive,
+        row: usize,
+        child: Option<usize>,
+    ) -> Option<(usize, Option<usize>)> {
+        if self.shape_count() >= MAX_SHAPES || !primitive.valid() {
             return None;
         }
         let target = self.rows.get_mut(row)?;
@@ -262,18 +272,57 @@ impl Project {
                 return None;
             };
             members.get(index)?;
-            members.insert(index + 1, shell.into());
+            members.insert(index + 1, primitive.into());
             return Some((row, Some(index + 1)));
         }
         self.rows.insert(
             row + 1,
             Row::Shape {
-                primitive: shell,
+                primitive,
                 mirror: None,
                 style: OperandStyle::default(),
             },
         );
         Some((row + 1, None))
+    }
+
+    /// Promote a member immediately after its group. A standalone primitive must
+    /// be able to represent the transformed geometry without clamping it.
+    pub fn move_out(&mut self, row: usize, child: usize) -> Option<usize> {
+        let Row::Group { group, members, .. } = self.rows.get_mut(row)? else {
+            return None;
+        };
+        let member = *members.get(child)?;
+        let (mut primitive, rotation) = group.transform_shape(member.primitive);
+        if matches!(primitive.operation, Operation::Shell { .. }) {
+            // Only thickness is meaningful for a Shell carrier.
+            primitive = Primitive {
+                operation: primitive.operation,
+                ..member.primitive
+            };
+        } else if group.degrees != Vec3::ZERO
+            && let Some(degrees) = primitive.shape.degrees_mut()
+        {
+            let (z, y, x) = rotation.to_euler(EulerRot::ZYX);
+            *degrees = Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees())
+                .clamp(Vec3::splat(-180.0), Vec3::splat(180.0));
+        }
+        if !primitive.valid() {
+            return None;
+        }
+        let promoted = Row::Shape {
+            primitive,
+            mirror: member.mirror,
+            style: member.style,
+        };
+        members.remove(child);
+        if members.is_empty() {
+            self.rows[row] = promoted;
+            Some(row)
+        } else {
+            self.rows.insert(row + 1, promoted);
+            Some(row + 1)
+        }
     }
 
     /// The first shape supplies the operation of the group and seeds its field.

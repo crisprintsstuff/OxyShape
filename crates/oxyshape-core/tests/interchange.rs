@@ -978,3 +978,100 @@ fn disabled_shell_member_still_requires_version_ten() {
             .contains("requires OxyShape project version 10")
     );
 }
+
+#[test]
+fn insert_after_respects_stack_scope_and_shape_limit() {
+    let mut project = Project::default();
+    let sphere = Primitive::new(Shape::Sphere { radius: 0.3 }, Vec3::ZERO, Operation::Add);
+    let cutter = project.rows[1].clone();
+    assert_eq!(project.insert_after(sphere, 0, None), Some((1, None)));
+    assert_eq!(project.rows[2], cutter);
+    assert!(project.group_with_next(0));
+    let mut second = sphere;
+    second.center.x = 0.6;
+    assert_eq!(project.insert_after(second, 0, Some(0)), Some((0, Some(1))));
+    assert_eq!(project.recipe().primitives[1..3], [second, sphere]);
+    assert_eq!(project.rows[1], cutter);
+    let saved = project.clone();
+    assert_eq!(project.insert_after(sphere, 1, Some(0)), None);
+    assert_eq!(project.insert_after(sphere, 0, Some(9)), None);
+    assert_eq!(project, saved);
+    while project.shape_count() < oxyshape_core::sdf::MAX_SHAPES {
+        project.add(sphere, None).unwrap();
+    }
+    let full = project.clone();
+    assert_eq!(project.insert_after(sphere, 0, Some(1)), None);
+    assert_eq!(project, full);
+}
+
+#[test]
+fn promoted_cutter_keeps_world_transform_and_style_after_reopening() {
+    use oxyshape_core::MirrorPlane;
+    use oxyshape_core::sdf::BlendProfile;
+    let mut project = grouped_project();
+    let Row::Group { group, members, .. } = &mut project.rows[0] else {
+        panic!()
+    };
+    let cutter = &mut members[1];
+    *cutter.primitive.shape.degrees_mut().unwrap() = Vec3::new(12.0, 27.0, -4.0);
+    cutter.primitive.operation = Operation::Push { clearance: 0.08 };
+    cutter.primitive.blend_profile = BlendProfile::Chamfer;
+    cutter.style.color = Some([188, 80, 132]);
+    cutter.mirror = Some(MirrorPlane::X);
+    let (world, orientation) = group.transform_shape(cutter.primitive);
+    let original = *cutter;
+    let trailing = project.rows[1].clone();
+    assert_eq!(project.move_out(0, 1), Some(1));
+    assert_eq!(project.rows[2], trailing);
+    let Row::Shape {
+        primitive,
+        mirror,
+        style,
+    } = &project.rows[1]
+    else {
+        panic!()
+    };
+    assert_eq!(*style, original.style);
+    assert_eq!(*mirror, original.mirror);
+    assert_eq!(primitive.center, world.center);
+    assert_eq!(primitive.operation, world.operation);
+    assert_eq!(primitive.blend, world.blend);
+    assert_eq!(primitive.blend_profile, BlendProfile::Chamfer);
+    assert!(primitive.shape.rotation().dot(orientation).abs() > 0.99999);
+    let Shape::Cylinder { radius, height, .. } = primitive.shape else {
+        panic!()
+    };
+    assert!((radius - 0.45).abs() < 1e-6 && height == 2.5);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("promoted.oxyshape");
+    save_project(&project, &path).unwrap();
+    assert_eq!(project, open_project(&path).unwrap());
+}
+
+#[test]
+fn move_out_is_atomic_and_removes_the_final_empty_group() {
+    let mut project = grouped_project();
+    let Row::Group { group, members, .. } = &mut project.rows[0] else {
+        panic!()
+    };
+    group.scale = 2.0;
+    members[1].primitive.shape = Shape::Sphere { radius: 800.0 };
+    let saved = project.clone();
+    assert_eq!(project.move_out(0, 1), None);
+    assert_eq!(project, saved);
+    project.insert_shell_after(0, Some(0), 0.12).unwrap();
+    assert_eq!(project.move_out(0, 1), Some(1));
+    assert_eq!(
+        project.recipe().primitives[2].operation,
+        Operation::Shell { thickness: 0.24 }
+    );
+    let Row::Group { members, .. } = &mut project.rows[0] else {
+        panic!()
+    };
+    members.pop();
+    members[0].primitive.enabled = false;
+    assert_eq!(project.move_out(0, 0), Some(0));
+    assert!(project.recipe().groups.is_empty());
+    assert!(!project.recipe().primitives[0].enabled);
+    assert!(project.valid());
+}
