@@ -44,10 +44,10 @@ resolution, ambient occlusion and the detail used while navigating and editing.
 insertion, drag reordering, drag grouping, and moving members back to the
 parent stack. [Stack editing decisions](rfcs/0002-stack-editing.md)
 
-## Proposed for alpha.3
+## Push
 
-Keep the inserted shape or group visible in a Push socket with an
-adjustable gap. Preserve existing clearance cuts in older projects.
+Use [Push](../README.md#push) to keep an insert in a socket with an
+adjustable gap. Older projects retain their empty clearance cuts.
 [Push compatibility and shared engine requirements](rfcs/0007-push-compatibility.md)
 
 ## After the first handoff

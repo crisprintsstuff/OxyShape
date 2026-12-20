@@ -28,6 +28,7 @@ fn visibility_follows_selection_operation_and_enabled_state() {
         (Operation::Emboss { height: 0.1 }, true, false, 0),
         (Operation::Engrave { depth: 0.1 }, true, false, 1),
         (Operation::Push { clearance: 0.1 }, true, false, 1),
+        (Operation::RetainedPush { gap: 0.1 }, true, false, 0),
     ] {
         let Row::Shape {
             primitive, style, ..

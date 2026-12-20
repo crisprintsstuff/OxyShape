@@ -229,8 +229,14 @@ fn operation_controls(
     profile: &mut BlendProfile,
     style: &mut OperandStyle,
 ) {
+    // Switching between an empty socket and an insert keeps the distance,
+    // including zero. Unrelated operations start with the usual clearance.
+    let gap = match *operation {
+        Operation::Push { clearance } => clearance,
+        Operation::RetainedPush { gap } => gap,
+        _ => 0.1,
+    };
     ui.horizontal_wrapped(|ui| {
-        // Keep the four Boolean controls together at the default panel width.
         ui.spacing_mut().button_padding.x = 4.0;
         ui.spacing_mut().item_spacing.x = 4.0;
         for (value, label) in [
@@ -246,21 +252,21 @@ fn operation_controls(
                 style.paint_only = false;
             }
         }
-        let clearance_cut = matches!(operation, Operation::Push { .. });
+        let clearance_cut = Operation::Push { clearance: gap };
         if ui
-            .selectable_label(!style.paint_only && clearance_cut, "Clearance cut")
+            .selectable_label(!style.paint_only && *operation == clearance_cut, "Clearance cut")
             .on_hover_text(
                 "Cut an empty socket with extra space around this shape or group. Called Push in alpha.1 and alpha.2.",
             )
             .clicked()
         {
-            if !clearance_cut {
-                *operation = Operation::Push { clearance: 0.1 };
-            }
+            *operation = clearance_cut;
             style.paint_only = false;
         }
     });
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().button_padding.x = 4.0;
+        ui.spacing_mut().item_spacing.x = 4.0;
         // Preserve the cap (including zero) when switching between relief modes.
         let amount = if operation.is_relief() {
             operation.relief_amount()
@@ -268,6 +274,11 @@ fn operation_controls(
             0.1
         };
         for (value, label, hint) in [
+            (
+                Operation::RetainedPush { gap },
+                "Push",
+                "Keep this insert and cut a gap around it. Blend shapes the socket rim. Zero gap joins the solids.",
+            ),
             (
                 Operation::Emboss { height: amount },
                 "Emboss",
@@ -303,10 +314,15 @@ fn operation_controls(
         match operation {
             Operation::Emboss { height } => scalar(ui, "Emboss height", height, 0.0..=MAX_SIZE),
             Operation::Engrave { depth } => scalar(ui, "Engrave depth", depth, 0.0..=MAX_SIZE),
+            Operation::RetainedPush { gap } => scalar(ui, "Gap", gap, 0.0..=f32::MAX),
             Operation::Push { clearance } => scalar(ui, "Clearance", clearance, 0.0..=f32::MAX),
             _ => {}
         }
         ui.horizontal_wrapped(|ui| {
+            if matches!(operation, Operation::RetainedPush { gap: 0.0 }) {
+                ui.weak("Zero gap joins the solids without a blend.");
+                return;
+            }
             ui.label("Blend");
             ui.selectable_value(profile, BlendProfile::Smooth, "Smooth");
             ui.selectable_value(profile, BlendProfile::Chamfer, "Chamfer");

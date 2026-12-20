@@ -16,6 +16,7 @@ surface positions to within 0.02 model units.
 | Blends | Three overlapping spheres have distinct smooth and chamfer joins around a central bore. |
 | Shell | A rotated, scaled group has a 0.12-unit wall. Section cuts expose the left cavity and open the right side through the back. |
 | [Legacy Push](../crates/oxyshape-core/tests/modeling/push-v9.oxyshape) | All three holes stay open through the plate. The rotated group has half scale and the same 0.12 clearance as the standalone cutter. |
+| Retained Push | The same three cylinders protrude to Z = 0.5. The clearance band stays open and the surrounding plate stays solid. |
 
 ## Measure redraws and bakes
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use **Push** on a shape or group to keep a colored insert in a socket
+  with an adjustable gap. Blend the rim or set the gap to zero to join
+  the solids. Projects with inserts require version 12. Import editable
+  inserts from OxyBrush SDFM v23.
 - Find the former **Push** operation under **Clearance cut** on shapes
   and groups. Existing projects still produce the same empty openings.
 

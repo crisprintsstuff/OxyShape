@@ -158,7 +158,7 @@ fn shell() -> Case {
     }
 }
 
-fn legacy_push() -> Case {
+fn push_case(retain: bool) -> Case {
     // Read a fixed v9 recipe independently of the current writer. A retained
     // insert would fill the centers even if the preview and bake agreed.
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/modeling/push-v9.oxyshape");
@@ -167,11 +167,25 @@ fn legacy_push() -> Case {
         project: open_project(&path).unwrap(),
         probes: Vec::new(),
     };
+    if retain {
+        case.name = "retained push";
+        let [_, Row::Shape { primitive, .. }, Row::Group { group, .. }] =
+            case.project.rows.as_mut_slice()
+        else {
+            panic!("expected plate, standalone cutter and group")
+        };
+        primitive.operation = Operation::RetainedPush { gap: 0.12 };
+        group.operation = primitive.operation;
+    }
     // All three radii are 0.16 after scaling. The group header's 0.12
     // clearance stays in model units, so the openings extend to 0.28.
+    let center = retain.then_some(0.5);
     for (x, y) in [(-0.55, 0.0), (0.55, -0.32), (0.55, 0.32)] {
-        case.probes
-            .extend([(x, y, None), (x + 0.24, y, None), (x + 0.35, y, Some(0.2))]);
+        case.probes.extend([
+            (x, y, center),
+            (x + 0.24, y, None),
+            (x + 0.35, y, Some(0.2)),
+        ]);
     }
     case
 }
@@ -180,7 +194,7 @@ fn legacy_push() -> Case {
 fn editing_a_legacy_push_project_preserves_both_cut_operations() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edited.oxyshape");
-    let mut case = legacy_push();
+    let mut case = push_case(false);
     for (scale, version) in [(1.0, 9), (1.5, 11), (1.0, 9)] {
         let Row::Shape { primitive, .. } = &mut case.project.rows[1] else {
             panic!("expected the standalone cutter")
@@ -201,7 +215,7 @@ fn editing_a_legacy_push_project_preserves_both_cut_operations() {
     }
 }
 
-fn cases() -> [Case; 6] {
+fn cases() -> [Case; 7] {
     [
         Case {
             name: "starter",
@@ -212,7 +226,8 @@ fn cases() -> [Case; 6] {
         thin_cut(),
         blends(),
         shell(),
-        legacy_push(),
+        push_case(false),
+        push_case(true),
     ]
 }
 

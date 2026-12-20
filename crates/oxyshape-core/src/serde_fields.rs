@@ -105,6 +105,7 @@ enum OperationDef {
     Emboss { height: f32 },
     Engrave { depth: f32 },
     Push { clearance: f32 },
+    RetainedPush { gap: f32 },
     Shell { thickness: f32 },
 }
 
