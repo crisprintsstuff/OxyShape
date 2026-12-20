@@ -17,7 +17,7 @@ and for handoff between sandboxed apps.
 
 1. Launch OxyShape to try a rounded box with a cylinder cut. Choose **File → New** for an empty stack.
 2. Use **Add shape** for a Sphere, Box, Cylinder, Capsule, Rounded box, or Spline. Select a row to edit its dimensions, transform, Boolean operation, and blend. The stack evaluates from top to bottom. Use the checkbox to disable a shape. See [Organize the stack](#organize-the-stack) for insertion, reordering, and grouping.
-3. Drag an arrow’s shaft or tip to move, an arc to rotate, or a square to scale. Groups scale uniformly. **View → Local gizmo axes** switches move and rotation to local coordinates. Scale uses the shape’s axes. Hold **Shift** to snap during a drag or press **Escape** to cancel. The inspector also accepts numeric input.
+3. Drag an arrow’s shaft or tip to move along one axis, a [plane handle](#move-on-a-plane) to move along two, an arc to rotate, or an outer square to scale. Groups scale uniformly. **View → Local gizmo axes** switches move and rotation to local coordinates. Scale uses the shape’s axes. Hold **Shift** to snap during a drag or press **Escape** to cancel. The inspector also accepts numeric input.
 4. Choose **File → Save** to keep the editable recipe in a `.oxyshape` project. To copy an existing analytic stack from OxyBrush Beta, choose **File → Import OxyBrush recipe…** and select a piece. OxyShape reads the saved stack and warns if the piece’s mesh was edited after baking. Converted mesh fields and volume brush strokes require a future sampled preview.
 5. Set the resolution in **Mesh bake** and choose **Bake GLB…**. In OxyBrush, choose **File → Import mesh as piece…** and open the GLB. The `.oxyshape` project remains editable for later bakes. If OxyBrush reports scaling the GLB to match a scene with very different units, undo the scale adjustment once to keep the baked size.
 
@@ -150,6 +150,24 @@ or **Z** in its inspector. The plane passes through the world origin
 (`X = 0`, `Y = 0`, or `Z = 0`). Edit the original to move or rotate
 both halves. A group mirrors its entire result, including cuts. Press
 **F** to frame both halves and use **Mirror → Off** to remove symmetry.
+
+### Move on a plane
+
+Select a shape, group or group member. Drag a shaded pad near the center
+of the gizmo to move along two axes together. Hover over a pad to see its
+plane. Its color matches the axis that stays fixed.
+
+| Pad | Move along | Keep fixed |
+| --- | --- | --- |
+| Blue | X and Y | Z |
+| Green | X and Z | Y |
+| Red | Y and Z | X |
+
+Use **View → Local gizmo axes** to follow the selection's rotation.
+If a plane is nearly edge-on, orbit the camera to reveal its pad.
+Hold **Shift** to snap both distances in 0.1-unit steps. For a group
+member these are units inside the group. Press **Escape** to cancel a
+drag or **Edit → Undo** to reverse a completed move.
 
 ### Cutter outlines
 

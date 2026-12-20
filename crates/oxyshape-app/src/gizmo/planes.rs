@@ -1,0 +1,324 @@
+//! Plane grips and ray intersections use viewport points, independent of preview resolution.
+use eframe::egui::{self, Pos2, Rect};
+use glam::{Quat, Vec3, vec2};
+use oxy_render::Camera;
+use oxyshape_core::{Project, Row, sdf::MAX_POSITION};
+
+use super::{AXES, COLORS, Item, Selection, item};
+
+pub const NAMES: [&str; 3] = ["Move in YZ", "Move in XZ", "Move in XY"];
+
+pub(super) struct Pad {
+    pub normal: usize,
+    corners: [Pos2; 4],
+}
+
+impl Pad {
+    pub fn contains(&self, point: Pos2) -> bool {
+        let mut sides = (0..4).map(|i| {
+            let a = self.corners[i];
+            let b = self.corners[(i + 1) % 4];
+            (b - a).rot90().dot(point - a)
+        });
+        sides.clone().all(|side| side >= 0.0) || sides.all(|side| side <= 0.0)
+    }
+
+    pub fn paint(&self, painter: &egui::Painter, active: bool) {
+        let color = COLORS[self.normal];
+        let fill = color.gamma_multiply(if active { 0.95 } else { 0.62 });
+        let edge = if active { egui::Color32::WHITE } else { color };
+        painter.add(egui::Shape::closed_line(
+            self.corners.to_vec(),
+            egui::Stroke::new(3.0, egui::Color32::from_black_alpha(150)),
+        ));
+        painter.add(egui::Shape::convex_polygon(
+            self.corners.to_vec(),
+            fill,
+            egui::Stroke::new(1.4, edge),
+        ));
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Frame {
+    pub camera: Camera,
+    pub rect: Rect,
+    pub center: Vec3,
+    pub rotation: Quat,
+}
+
+impl Frame {
+    pub fn pads(self, scale: f32) -> Vec<Pad> {
+        let toward_eye = if self.camera.orthographic {
+            -self.camera.forward()
+        } else {
+            (self.camera.eye() - self.center).normalize_or_zero()
+        };
+        let view = self.rotation.conjugate() * toward_eye;
+        // Choose the camera-facing octant so projected pads stay on separate
+        // sides of their shared axes, including when orbiting behind a shape.
+        let offset =
+            |i: usize| self.rotation * AXES[i] * if view[i] < 0.0 { -scale } else { scale };
+        (0..3)
+            .filter_map(|normal| {
+                if view[normal].abs() < 0.20 {
+                    return None;
+                }
+                let a = offset((normal + 1) % 3);
+                let b = offset((normal + 2) % 3);
+                let project = |u, v| {
+                    let p = self.center + a * u + b * v;
+                    let xy = self
+                        .camera
+                        .project(p, vec2(self.rect.width(), self.rect.height()))?;
+                    Some(self.rect.min + egui::vec2(xy.x, xy.y))
+                };
+                let corners = [
+                    project(10., 10.)?,
+                    project(26., 10.)?,
+                    project(26., 26.)?,
+                    project(10., 26.)?,
+                ];
+                Some(Pad { normal, corners })
+            })
+            .collect()
+    }
+
+    pub fn start(self, normal: usize, press: Pos2) -> Option<PlaneDrag> {
+        Some(PlaneDrag {
+            frame: self,
+            normal,
+            press,
+            anchor: self.intersect(normal, press)?,
+        })
+    }
+
+    fn intersect(self, normal: usize, pointer: Pos2) -> Option<Vec3> {
+        let Frame {
+            camera,
+            rect,
+            center,
+            rotation,
+        } = self;
+        let pixel = pointer - rect.min;
+        let (origin, ray) = camera.ray(vec2(pixel.x, pixel.y), vec2(rect.width(), rect.height()));
+        let normal = rotation * AXES[normal];
+        let dot = ray.dot(normal);
+        if dot.abs() < 0.02 {
+            return None;
+        }
+        let depth = (center - origin).dot(normal) / dot;
+        (depth >= 0.0 && depth.is_finite()).then_some(origin + ray * depth)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct PlaneDrag {
+    frame: Frame,
+    pub normal: usize,
+    press: Pos2,
+    anchor: Vec3,
+}
+
+impl PlaneDrag {
+    pub fn transform(
+        self,
+        project: &mut Project,
+        selection: Selection,
+        delta: egui::Vec2,
+        snap: bool,
+    ) -> bool {
+        let Some(hit) = self.frame.intersect(self.normal, self.press + delta) else {
+            return false;
+        };
+        let parent = match (&project.rows[selection.0], selection.1) {
+            (Row::Group { group, .. }, Some(_)) => Some(*group),
+            _ => None,
+        };
+        // Snap in the two active axes, in the same units as a single-axis
+        // drag. The parent scale converts world distances to member units.
+        let basis = self.frame.rotation;
+        let mut movement =
+            basis.conjugate() * (hit - self.anchor) / parent.map_or(1.0, |g| g.scale);
+        movement[self.normal] = 0.0;
+        if snap {
+            movement = (movement * 10.0).round() * 0.1;
+        }
+        let movement = basis * movement;
+        let movement = parent.map_or(movement, |g| g.rotation().conjugate() * movement);
+        let center = match item(project, selection) {
+            Some(Item::Shape(p, ..)) => &mut p.center,
+            Some(Item::Group(g, ..)) => &mut g.center,
+            None => return false,
+        };
+        let next = *center + movement;
+        // Clamping individual components could push a local move off its plane.
+        if !next.is_finite() || next.abs().max_element() > MAX_POSITION {
+            return false;
+        }
+        *center = next;
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gizmo::{Gizmo, Handle};
+    use crate::session::Session;
+    use oxyshape_core::sdf::{Operation, Primitive, Shape};
+
+    fn view() -> Camera {
+        Camera {
+            yaw: 0.58,
+            pitch: 0.45,
+            ..Camera::default()
+        }
+    }
+
+    fn make(project: &Project, selection: Selection, camera: &Camera, local: bool) -> Gizmo {
+        let rect = Rect::from_min_size(egui::pos2(27., 35.), egui::vec2(800., 600.));
+        Gizmo::new(project, selection, camera, rect, local).unwrap()
+    }
+
+    fn pick(gizmo: &Gizmo, normal: usize) -> PlaneDrag {
+        let pad = gizmo.pads.iter().find(|p| p.normal == normal).unwrap();
+        let press = pad.corners[0].lerp(pad.corners[2], 0.5);
+        let Some(Handle::Plane(drag)) = gizmo.hit(press) else {
+            panic!("missed {}", NAMES[normal])
+        };
+        assert_eq!(drag.normal, normal);
+        drag
+    }
+
+    fn pixels(drag: PlaneDrag, offset: Vec3) -> egui::Vec2 {
+        let Frame { camera, rect, .. } = drag.frame;
+        let end = camera
+            .project(drag.anchor + offset, vec2(rect.width(), rect.height()))
+            .unwrap();
+        rect.min + egui::vec2(end.x, end.y) - drag.press
+    }
+
+    #[test]
+    fn all_planes_follow_the_pointer_and_keep_the_third_coordinate() {
+        let p = Project::default();
+        let s = Selection(1, None);
+        for camera in [
+            view(),
+            Camera {
+                yaw: -0.73,
+                pitch: -0.54,
+                ..view()
+            },
+            Camera {
+                orthographic: true,
+                ..view()
+            },
+        ] {
+            let gizmo = make(&p, s, &camera, false);
+            for normal in 0..3 {
+                let drag = pick(&gizmo, normal);
+                let mut offset = Vec3::new(0.15, -0.21, 0.19);
+                offset[normal] = 0.;
+                let mut moved = p.clone();
+                assert!(drag.transform(&mut moved, s, pixels(drag, offset), false));
+                let before = p.recipe().primitives[1];
+                let after = moved.recipe().primitives[1];
+                assert_eq!(before.center[normal], after.center[normal]);
+                assert!(after.center.abs_diff_eq(before.center + offset, 1e-4));
+                assert_eq!(after.shape, before.shape);
+                assert_eq!(after.operation, Operation::Subtract);
+                assert_eq!(moved.rows[0], p.rows[0]);
+            }
+        }
+    }
+
+    #[test]
+    fn local_move_snaps_in_the_rotated_groups_axes_and_undo_restores_the_group() {
+        let mut p = Project::default();
+        p.add(
+            Primitive::new(Shape::Sphere { radius: 0.2 }, Vec3::ZERO, Operation::Add),
+            None,
+        )
+        .unwrap();
+        assert!(p.group_with_next(1));
+        let Row::Group { group, .. } = &mut p.rows[1] else {
+            unreachable!()
+        };
+        group.scale = 1.8;
+        group.degrees = Vec3::new(12., -20., 17.);
+        let before_group = *group;
+        let s = Selection(1, None);
+        let mut doc = Session::new(p, None, "Plane".into(), false);
+        doc.current.selected = Some(s);
+        let before = doc.current.clone();
+        let drag = pick(&make(&before.project, s, &view(), true), 2);
+        let delta = pixels(drag, before_group.rotation() * Vec3::new(0.12, -0.17, 0.0));
+        assert!(drag.transform(&mut doc.current.project, s, delta, true));
+        let moved = doc.current.project.clone();
+        let Row::Group { group, .. } = moved.rows[1] else {
+            unreachable!()
+        };
+        assert!(group.center.abs_diff_eq(
+            before_group.center + before_group.rotation() * Vec3::new(0.1, -0.2, 0.),
+            1e-5
+        ));
+        assert_eq!(group.operation, Operation::Subtract);
+        assert_eq!(group.scale, before_group.scale);
+        doc.record(before.clone());
+        assert!(doc.undo() && !doc.can_undo());
+        assert_eq!(doc.current.project, before.project);
+        assert!(doc.redo());
+        assert_eq!(doc.current.project, moved);
+    }
+
+    #[test]
+    fn member_drag_inverts_parent_rotation_and_scale_in_both_frames() {
+        let mut p = Project::default();
+        assert!(p.group_with_next(0));
+        let Row::Group { group, members, .. } = &mut p.rows[0] else {
+            unreachable!()
+        };
+        group.scale = 1.7;
+        group.degrees = Vec3::new(15., -18., 8.);
+        let member = &mut members[1].primitive;
+        *member.shape.degrees_mut().unwrap() = Vec3::new(5., 10., -11.);
+        let start = group.to_world(member.center);
+        let local_frame = group.rotation() * member.shape.rotation();
+        let s = Selection(0, Some(1));
+        for local in [true, false] {
+            let frame = if local { local_frame } else { Quat::IDENTITY };
+            let drag = pick(&make(&p, s, &view(), local), 2);
+            let offset = frame * Vec3::new(-0.25, 0.19, 0.);
+            let mut moved = p.clone();
+            assert!(drag.transform(&mut moved, s, pixels(drag, offset), false));
+            let Row::Group { group, members, .. } = &moved.rows[0] else {
+                unreachable!()
+            };
+            assert!(
+                group
+                    .to_world(members[1].primitive.center)
+                    .abs_diff_eq(start + offset, 1e-4)
+            );
+            assert_eq!(members[1].primitive.operation, Operation::Subtract);
+        }
+    }
+
+    #[test]
+    fn edge_on_planes_are_omitted_and_invalid_drags_leave_the_project_intact() {
+        let mut p = Project::default();
+        let s = Selection(0, None);
+        let camera = Camera {
+            yaw: 0.,
+            pitch: 0.,
+            ..view()
+        };
+        let g = make(&p, s, &camera, false);
+        assert_eq!(g.pads.len(), 1);
+        let drag = pick(&g, 2);
+        assert!(!drag.transform(&mut p, s, egui::Vec2::splat(f32::NAN), false));
+        let drag = pick(&make(&p, s, &view(), false), 1);
+        assert!(!drag.transform(&mut p, s, egui::vec2(0., -10000.), false));
+        assert_eq!(p, Project::default());
+    }
+}

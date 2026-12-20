@@ -1,3 +1,5 @@
+mod planes;
+
 use eframe::egui;
 use glam::{EulerRot, Quat, Vec3, vec2};
 use oxy_render::Camera;
@@ -23,7 +25,13 @@ enum Mode {
 }
 
 #[derive(Clone, Copy)]
-pub struct Handle {
+pub enum Handle {
+    Axis(AxisHandle),
+    Plane(planes::PlaneDrag),
+}
+
+#[derive(Clone, Copy)]
+pub struct AxisHandle {
     mode: Mode,
     axis: usize,
     direction: egui::Vec2,
@@ -33,10 +41,12 @@ pub struct Handle {
 pub struct Gizmo {
     origin: egui::Pos2,
     handles: Vec<Grip>,
+    frame: planes::Frame,
+    pads: Vec<planes::Pad>,
 }
 
 struct Grip {
-    handle: Handle,
+    handle: AxisHandle,
     path: Vec<egui::Pos2>,
 }
 
@@ -88,7 +98,7 @@ impl Gizmo {
             ) {
                 let screen = tip - origin;
                 if screen.length() > 9.0 {
-                    let handle = Handle {
+                    let handle = AxisHandle {
                         mode: Mode::Move,
                         axis,
                         direction: screen.normalized(),
@@ -100,7 +110,7 @@ impl Gizmo {
                     });
                 }
                 if end.distance(origin) > 13.0 {
-                    let handle = Handle {
+                    let handle = AxisHandle {
                         mode: Mode::Scale,
                         axis,
                         direction: (end - origin).normalized(),
@@ -123,7 +133,7 @@ impl Gizmo {
                     })
                     .collect();
                 if path.len() >= 2 {
-                    let handle = Handle {
+                    let handle = AxisHandle {
                         mode: Mode::Rotate,
                         axis,
                         direction: egui::Vec2::ZERO,
@@ -133,7 +143,18 @@ impl Gizmo {
                 }
             }
         }
-        Some(Self { origin, handles })
+        let frame = planes::Frame {
+            camera: *camera,
+            rect,
+            center,
+            rotation: frame,
+        };
+        Some(Self {
+            origin,
+            handles,
+            frame,
+            pads: frame.pads(scale),
+        })
     }
 
     pub fn hit(&self, point: egui::Pos2) -> Option<Handle> {
@@ -179,10 +200,21 @@ impl Gizmo {
                 }
             }
         }
-        result
+        // Keep the actual strokes and tips usable. A pad takes priority
+        // over the larger invisible hit margins around those controls.
+        if nearest > 2.5
+            && let Some(pad) = self.pads.iter().find(|pad| pad.contains(point))
+            && let Some(drag) = self.frame.start(pad.normal, point)
+        {
+            return Some(Handle::Plane(drag));
+        }
+        result.map(Handle::Axis)
     }
 
-    pub fn paint(&self, painter: &egui::Painter) {
+    pub fn paint(&self, painter: &egui::Painter, active: Option<usize>) {
+        for pad in &self.pads {
+            pad.paint(painter, active == Some(pad.normal));
+        }
         for grip in &self.handles {
             let color = COLORS[grip.handle.axis];
             let stroke = egui::Stroke::new(2.0, color);
@@ -214,7 +246,37 @@ impl Gizmo {
 }
 
 impl Handle {
+    pub fn plane(self) -> Option<usize> {
+        match self {
+            Self::Plane(drag) => Some(drag.normal),
+            Self::Axis(_) => None,
+        }
+    }
+
+    pub fn hint(self) -> Option<&'static str> {
+        self.plane().map(|index| planes::NAMES[index])
+    }
+
     pub fn transform(
+        self,
+        project: &mut Project,
+        selection: Selection,
+        drag: egui::Vec2,
+        local: bool,
+        snap: bool,
+    ) -> bool {
+        match self {
+            Self::Plane(plane) => plane.transform(project, selection, drag, snap),
+            Self::Axis(axis) => {
+                axis.transform(project, selection, drag, local, snap);
+                true
+            }
+        }
+    }
+}
+
+impl AxisHandle {
+    fn transform(
         self,
         project: &mut Project,
         selection: Selection,
@@ -378,12 +440,16 @@ mod tests {
         assert!(gizmo.hit(gizmo.origin - egui::vec2(45.0, 0.0)).is_none());
         for grip in &gizmo.handles {
             let point = grip.path[grip.path.len() / 2];
-            let hit = gizmo.hit(point).unwrap();
+            let Some(Handle::Axis(hit)) = gizmo.hit(point) else {
+                panic!("expected axis grip")
+            };
             assert_eq!(hit.axis, grip.handle.axis);
             assert_eq!(hit.mode, grip.handle.mode);
             if matches!(hit.mode, Mode::Move) {
                 let shaft = gizmo.origin.lerp(point, 0.5);
-                let hit = gizmo.hit(shaft).unwrap();
+                let Some(Handle::Axis(hit)) = gizmo.hit(shaft) else {
+                    panic!("expected arrow shaft")
+                };
                 assert_eq!(hit.mode, Mode::Move);
                 assert_eq!(hit.axis, grip.handle.axis);
             }

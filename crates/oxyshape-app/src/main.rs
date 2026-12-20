@@ -670,6 +670,16 @@ impl eframe::App for OxyShapeApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.request(Action::Close, &ctx);
         }
+        // egui has already cleared the dragged widget on Escape. Restore
+        // the snapshot before the inspector can commit a simultaneous release.
+        if self.viewport_drag.is_some() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if let Some(before) = self.gesture.take() {
+                self.doc.current = before;
+                self.preview.change();
+            }
+            self.viewport_drag = None;
+            self.viewport_drag_cancelled = true;
+        }
         self.poll_bake();
         self.shortcuts(&ctx);
         let menu = egui::Panel::top("menu").show(ui, |ui| self.menus(ui)).inner;
@@ -711,16 +721,13 @@ impl OxyShapeApp {
         let mut navigated = false;
         if response.clicked_by(egui::PointerButton::Primary)
             && let Some(pointer) = response.interact_pointer_pos()
-            && let Some(point) = self
-                .spline_for()
-                .and_then(|spline| spline.hit(&self.preview.camera, rect, pointer))
+            && let Some(point) = self.spline_hit(rect, pointer)
         {
             self.spline_point = point.index;
         }
-        if response.drag_started_by(egui::PointerButton::Primary) {
+        if !self.viewport_drag_cancelled && response.drag_started_by(egui::PointerButton::Primary) {
             self.viewport_drag = ui.input(|i| i.pointer.press_origin()).and_then(|pointer| {
-                self.spline_for()
-                    .and_then(|spline| spline.hit(&self.preview.camera, rect, pointer))
+                self.spline_hit(rect, pointer)
                     .map(ViewportDrag::Point)
                     .or_else(|| {
                         self.gizmo_for(rect)?
@@ -737,18 +744,11 @@ impl OxyShapeApp {
         }
         let primary = response.dragged_by(egui::PointerButton::Primary);
         if primary && let Some(drag) = self.viewport_drag {
-            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-                if let Some(before) = self.gesture.take() {
-                    self.doc.current = before;
-                    self.preview.change();
-                }
-                self.viewport_drag_cancelled = true;
-            }
             if let (Some(before), Some(delta)) = (&self.gesture, response.total_drag_delta())
                 && let Some(selected) = before.selected
             {
                 let mut project = before.project.clone();
-                match drag {
+                let valid = match drag {
                     ViewportDrag::Transform(handle) => handle.transform(
                         &mut project,
                         selected,
@@ -756,9 +756,12 @@ impl OxyShapeApp {
                         self.local_axes,
                         ui.input(|i| i.modifiers.shift),
                     ),
-                    ViewportDrag::Point(point) => point.apply(&mut project, selected, delta),
-                }
-                if project != self.doc.current.project {
+                    ViewportDrag::Point(point) => {
+                        point.apply(&mut project, selected, delta);
+                        true
+                    }
+                };
+                if valid && project != self.doc.current.project {
                     self.doc.current.project = project;
                     self.preview.change();
                     self.preview.motion();
@@ -794,11 +797,33 @@ impl OxyShapeApp {
         self.outlines
             .paint(ui.painter(), rect, &self.preview.camera, &self.doc.current);
         if let Some(gizmo) = self.gizmo_for(rect) {
-            gizmo.paint(ui.painter());
+            let active = match self.viewport_drag {
+                Some(ViewportDrag::Transform(handle)) => handle.plane(),
+                None if response.hovered() && !response.dragged() => {
+                    let hover = response.hover_pos().and_then(|point| {
+                        if self.spline_hit(rect, point).is_some() {
+                            return None;
+                        }
+                        gizmo.hit(point)
+                    });
+                    if let Some(hint) = hover.and_then(Handle::hint) {
+                        response
+                            .on_hover_cursor(egui::CursorIcon::Grab)
+                            .on_hover_text_at_pointer(hint);
+                    }
+                    hover.and_then(Handle::plane)
+                }
+                _ => None,
+            };
+            gizmo.paint(ui.painter(), active);
         }
         if let Some(spline) = self.spline_for() {
             spline.paint(ui, &self.preview.camera, rect, self.spline_point);
         }
+    }
+
+    fn spline_hit(&self, rect: egui::Rect, pointer: egui::Pos2) -> Option<PointDrag> {
+        self.spline_for()?.hit(&self.preview.camera, rect, pointer)
     }
 
     fn spline_for(&self) -> Option<SplinePlacement> {
