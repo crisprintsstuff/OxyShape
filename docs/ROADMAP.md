@@ -16,6 +16,12 @@ Run the [modeling checks](MODELING_CHECKS.md) before the first package
 release. Compare interactive and settled redraws with baked meshes for
 dense stacks, thin cuts, complex blends and Shell. Record bake time separately.
 
+## Cutter visibility
+
+[Show cutter outlines](../README.md#cutter-outlines) for the selection
+or the whole stack, including group members and mirrored copies.
+[Outline behavior](rfcs/0004-cutter-outlines.md)
+
 ## Viewport performance
 
 [Viewport quality](../README.md#viewport-quality) controls the display

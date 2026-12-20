@@ -151,6 +151,25 @@ or **Z** in its inspector. The plane passes through the world origin
 both halves. A group mirrors its entire result, including cuts. Press
 **F** to frame both halves and use **Mirror → Off** to remove symmetry.
 
+### Cutter outlines
+
+Select **Cylinder** in the starter stack to see the whole cutter through
+the rounded box. Use **View → Cutter outlines** to choose a visibility mode.
+
+- **Selected** (default) highlights the selected cutter in gold. Select a
+  group header to see its cutters together or a member to isolate it.
+- **All** also shows unselected cutters in blue.
+- **Off** hides the guides.
+
+Guides show the editable shapes used for Subtract, Push and Engrave.
+A subtractive group shows its individual members, including mirrored copies.
+Blending, Push clearance and relief depth affect the result separately.
+Disabled shapes, color-only operations and Shell carriers have no outline.
+
+The guides stay sharp at reduced preview resolution. Use the usual gizmo
+and spline controls to edit through them. The visibility setting lasts for
+the session and leaves the project and baked mesh unchanged.
+
 ### Viewport quality
 
 Drag empty viewport space to orbit, use middle or right drag to pan, scroll
