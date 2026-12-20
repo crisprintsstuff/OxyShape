@@ -12,9 +12,9 @@ groups, gizmo and numeric transforms, undo and redo, and versioned
 a mesh directly to OxyBrush, or bake a GLB with vertex colors.
 [Modeling and handoff](../README.md#first-modeling-milestone)
 
-Measure viewport redraw and bake time separately before the first package
-release. Extend preview and bake comparisons to dense stacks, thin cuts,
-and complex blends.
+Run the [modeling checks](MODELING_CHECKS.md) before the first package
+release. Compare interactive and settled redraws with baked meshes for
+dense stacks, thin cuts, complex blends and Shell. Record bake time separately.
 
 ## After the first handoff
 

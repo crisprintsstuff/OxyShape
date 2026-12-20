@@ -1,0 +1,218 @@
+//! Original models shared by the CPU regressions and the opt-in viewport run.
+#[path = "modeling/viewport.rs"]
+mod viewport;
+
+use glam::Vec3;
+use oxy_mesh::Mesh;
+use oxyshape_core::sdf::{BlendProfile, Operation, Primitive, Shape};
+use oxyshape_core::{Project, Row, bake_glb, open_project, save_project};
+use std::path::Path;
+
+struct Case {
+    name: &'static str,
+    project: Project,
+    // Orthographic probes along -Z. None means a through hole.
+    probes: Vec<(f32, f32, Option<f32>)>,
+}
+
+fn plate(name: &'static str) -> Case {
+    let mut project = Project::default();
+    project.rows.clear();
+    let shape = Shape::Box {
+        size: Vec3::new(2.0, 1.4, 0.4),
+        degrees: Vec3::ZERO,
+    };
+    project
+        .add(Primitive::new(shape, Vec3::ZERO, Operation::Add), None)
+        .unwrap();
+    Case {
+        name,
+        project,
+        probes: Vec::new(),
+    }
+}
+
+fn dense() -> Case {
+    let mut case = plate("dense");
+    for row in -1..=1 {
+        for col in -2..=2 {
+            let x = col as f32 * 0.38;
+            let y = row as f32 * 0.44;
+            let drill = Shape::Cylinder {
+                radius: 0.12,
+                height: 0.8,
+                degrees: Vec3::X * 90.0,
+            };
+            case.project
+                .add(
+                    Primitive::new(drill, Vec3::new(x, y, 0.0), Operation::Subtract),
+                    None,
+                )
+                .unwrap();
+            case.probes.push((x, y, None));
+            case.probes.push((x + 0.19, y, Some(0.2)));
+        }
+    }
+    assert_eq!(case.project.shape_count(), 16);
+    case
+}
+
+fn thin_cut() -> Case {
+    let mut case = plate("thin cut");
+    let slot = Shape::Box {
+        size: Vec3::new(0.08, 1.0, 0.8),
+        degrees: Vec3::ZERO,
+    };
+    case.project
+        .add(Primitive::new(slot, Vec3::ZERO, Operation::Subtract), None)
+        .unwrap();
+    for y in [-0.4, 0.0, 0.4] {
+        case.probes
+            .extend([(-0.08, y, Some(0.2)), (0.0, y, None), (0.08, y, Some(0.2))]);
+    }
+    case
+}
+
+fn blends() -> Case {
+    let mut project = Project::default();
+    project.rows.clear();
+    for (x, width, profile) in [
+        (-0.68, 0.0, BlendProfile::Smooth),
+        (0.0, 0.24, BlendProfile::Smooth),
+        (0.68, 0.24, BlendProfile::Chamfer),
+    ] {
+        let mut sphere = Primitive::new(Shape::Sphere { radius: 0.6 }, Vec3::X * x, Operation::Add);
+        sphere.blend = width;
+        sphere.blend_profile = profile;
+        project.add(sphere, None).unwrap();
+    }
+    let mut drill = Primitive::new(
+        Shape::Cylinder {
+            radius: 0.14,
+            height: 1.6,
+            degrees: Vec3::X * 90.0,
+        },
+        Vec3::ZERO,
+        Operation::Subtract,
+    );
+    drill.blend = 0.08;
+    project.add(drill, None).unwrap();
+
+    // At equal distance from the centers, the smooth join adds width/4
+    // to the radius and the chamfer adds width/2.
+    let height = |radius: f32, y: f32| Some((radius.powi(2) - 0.34_f32.powi(2) - y.powi(2)).sqrt());
+    Case {
+        name: "blends",
+        project,
+        probes: vec![
+            (-0.34, 0.0, height(0.66, 0.0)),
+            (-0.34, 0.53, height(0.66, 0.53)),
+            (0.0, 0.0, None),
+            (0.34, 0.0, height(0.72, 0.0)),
+            (0.34, 0.59, height(0.72, 0.59)),
+        ],
+    }
+}
+
+fn shell() -> Case {
+    let mut project = Project::default();
+    project.rows.clear();
+    for x in [0.0, 0.64] {
+        project
+            .add(
+                Primitive::new(Shape::Sphere { radius: 0.64 }, Vec3::X * x, Operation::Add),
+                None,
+            )
+            .unwrap();
+    }
+    assert!(project.group_with_next(0));
+    let Row::Group { group, .. } = &mut project.rows[0] else {
+        unreachable!()
+    };
+    group.center = Vec3::new(-0.3, -0.2, 0.0);
+    group.scale = 1.25;
+    group.degrees.z = 30.0;
+    let other = group.to_world(Vec3::X * 0.64);
+    // Remove the front half, then cut away the back on the right only.
+    // Check the left inner wall, the right opening and its remaining rim.
+    let probes = vec![
+        (group.center.x, group.center.y, Some(-0.68)),
+        (other.x, other.y, None),
+        (other.x + 0.59, other.y, None),
+        (other.x + 0.74, other.y, Some(0.0)),
+    ];
+    project.insert_shell_after(0, None, 0.12).unwrap();
+    let cut = Shape::Box {
+        size: Vec3::new(4.0, 4.0, 2.0),
+        degrees: Vec3::ZERO,
+    };
+    for center in [Vec3::Z, Vec3::new(2.0, 0.0, -1.2)] {
+        project
+            .add(Primitive::new(cut, center, Operation::Subtract), None)
+            .unwrap();
+    }
+    Case {
+        name: "shell",
+        project,
+        probes,
+    }
+}
+
+fn cases() -> [Case; 5] {
+    [
+        Case {
+            name: "starter",
+            project: Project::default(),
+            probes: vec![(0.0, 0.0, Some(0.825))],
+        },
+        dense(),
+        thin_cut(),
+        blends(),
+        shell(),
+    ]
+}
+
+impl Case {
+    fn reopen(&self, dir: &Path) -> Project {
+        let file = dir.join("model.oxyshape");
+        save_project(&self.project, &file).unwrap();
+        let reopened = open_project(&file).unwrap();
+        assert_eq!(reopened, self.project);
+        reopened
+    }
+
+    fn check_glb(&self, path: &Path, triangles: usize) -> Mesh {
+        let mut pieces = oxy_io::import_pieces(path).unwrap();
+        assert_eq!(pieces.len(), 1);
+        let (_, mesh) = pieces.pop().unwrap();
+        assert_eq!(mesh.triangle_count(), triangles);
+        for &(x, y, expected) in &self.probes {
+            let hit = mesh
+                .raycast(Vec3::new(x, y, 3.0), Vec3::NEG_Z)
+                .map(|h| h.point.z);
+            let matches = match (hit, expected) {
+                (None, None) => true,
+                (Some(z), Some(target)) => (z - target).abs() < 0.02,
+                _ => false,
+            };
+            assert!(
+                matches,
+                "{} at ({x}, {y}) expected {expected:?}, got {hit:?}",
+                self.name
+            );
+        }
+        mesh
+    }
+}
+
+#[test]
+fn modeling_features_survive_reopen_and_bake() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("model.glb");
+    for mut case in cases() {
+        case.project.bake_resolution = 64;
+        let project = case.reopen(dir.path());
+        let count = bake_glb(&project, &path, case.name).unwrap();
+        case.check_glb(&path, count);
+    }
+}
