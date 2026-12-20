@@ -5,16 +5,16 @@ fn inspector_inserts_on_the_bend_and_extends_only_at_the_end() {
     let mut controls = SplinePoints::new(&[-Vec3::X, Vec3::Y, Vec3::X]).unwrap();
     let insert = Insertion::after(&controls, 0.1, 0).unwrap();
     // The first arc bows above the straight chord from (-1, 0) to (0, 1).
-    assert!(insert.local.y > insert.local.x + 1.1);
+    assert!(insert.control.point.y > insert.control.point.x + 1.1);
     let mut selected = 0;
-    insert.apply(&mut controls, &mut selected);
+    insert.apply(&mut controls, 0.1, &mut selected);
     assert_eq!(selected, 1);
     assert_eq!(
         controls.as_slice(),
-        &[-Vec3::X, insert.local, Vec3::Y, Vec3::X]
+        &[-Vec3::X, insert.control.point, Vec3::Y, Vec3::X]
     );
     let extend = Insertion::after(&controls, 0.1, 3).unwrap();
-    extend.apply(&mut controls, &mut selected);
+    extend.apply(&mut controls, 0.1, &mut selected);
     assert_eq!(selected, 4);
     assert_eq!(controls.as_slice()[4], Vec3::new(1.5, -0.5, 0.0));
 }
@@ -24,13 +24,15 @@ fn coincident_controls_and_the_point_limit_keep_indices_stable() {
     let a = -Vec3::X;
     let b = Vec3::X;
     let controls = SplinePoints::new(&[a, a, b, a]).unwrap();
-    let samples = controls.samples(0.1);
-    let inserts: Vec<_> = midpoints(&controls, &samples).collect();
+    let inserts: Vec<_> = midpoints(&controls, 0.1).collect();
     assert_eq!(inserts.len(), 2);
     assert_eq!((inserts[0].index, inserts[1].index), (2, 3));
-    assert_eq!(inserts[0].local, Vec3::ZERO);
+    // The reversal at b gives a zero end tangent. At t = 0.5 the
+    // cubic with X coordinates [-1, -1/3, 1, 1] evaluates to 0.25.
+    assert!(inserts[0].control.point.abs_diff_eq(Vec3::X * 0.25, 1e-6));
+    assert!(inserts[1].control.point.abs_diff_eq(Vec3::X * 0.25, 1e-6));
     let full = SplinePoints::new(&[a, b, a, b, a, b, a, b]).unwrap();
-    assert_eq!(midpoints(&full, &full.samples(0.1)).count(), 0);
+    assert_eq!(midpoints(&full, 0.1).count(), 0);
     assert!(Insertion::after(&full, 0.1, 7).is_none());
 }
 
@@ -117,4 +119,34 @@ fn scaled_group_member_supports_drag_insertion_and_undo() {
     assert!(!doc.can_undo());
     assert!(doc.redo());
     assert_eq!(doc.current.spline_point, 1);
+}
+
+#[test]
+fn point_radii_survive_insertion_extension_removal_and_return_to_uniform() {
+    let mut controls = SplinePoints::new(&[-Vec3::X, Vec3::Y, Vec3::X]).unwrap();
+    let mut uniform = 0.2;
+    let mut selected = 0;
+    Insertion::after(&controls, uniform, 0)
+        .unwrap()
+        .apply(&mut controls, uniform, &mut selected);
+    assert!(controls.radii().is_none());
+    assert!(controls.remove(selected));
+    assert!(controls.set_radius(1, 0.4, uniform));
+    let middle = controls.interpolate(0, 0.5, uniform).unwrap();
+    Insertion::after(&controls, uniform, 0)
+        .unwrap()
+        .apply(&mut controls, uniform, &mut selected);
+    assert_eq!(controls.as_slice()[selected], middle.point);
+    assert_eq!(controls.radii().unwrap(), &[0.2, middle.radius, 0.4, 0.2]);
+    assert!(controls.remove(1));
+    assert!(controls.set_radius(2, 0.08, uniform));
+    Insertion::after(&controls, uniform, 2)
+        .unwrap()
+        .apply(&mut controls, uniform, &mut selected);
+    assert_eq!(controls.radii().unwrap(), &[0.2, 0.4, 0.08, 0.08]);
+    let positions = controls.as_slice().to_vec();
+    make_uniform(&mut controls, &mut uniform, 1);
+    assert_eq!(uniform, 0.4);
+    assert_eq!(controls.as_slice(), positions);
+    assert!(controls.radii().is_none());
 }

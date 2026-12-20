@@ -65,16 +65,39 @@ mod spline_points {
         value: &SplinePoints,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        value.as_slice().serialize(serializer)
+        if let Some(radii) = value.radii() {
+            use serde::ser::SerializeStruct;
+            let mut profile = serializer.serialize_struct("SplineProfile", 2)?;
+            profile.serialize_field("points", value.as_slice())?;
+            profile.serialize_field("radii", radii)?;
+            profile.end()
+        } else {
+            value.as_slice().serialize(serializer)
+        }
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<SplinePoints, D::Error> {
-        let controls = Vec::<Vec3>::deserialize(deserializer)?;
-        SplinePoints::new(&controls).ok_or_else(|| {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Controls {
+            Uniform(Vec<Vec3>),
+            Profile { points: Vec<Vec3>, radii: Vec<f32> },
+        }
+        let (points, radii) = match Controls::deserialize(deserializer)? {
+            Controls::Uniform(points) => (points, None),
+            Controls::Profile { points, radii } => (points, Some(radii)),
+        };
+        let controls = SplinePoints::new(&points).ok_or_else(|| {
             D::Error::custom("A spline needs two to eight valid local control points.")
-        })
+        })?;
+        match radii {
+            Some(radii) => controls.with_radii(&radii).ok_or_else(|| {
+                D::Error::custom("A spline needs one valid radius per control point.")
+            }),
+            None => Ok(controls),
+        }
     }
 }
 

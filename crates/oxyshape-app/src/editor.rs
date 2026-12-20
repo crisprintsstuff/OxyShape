@@ -357,8 +357,7 @@ fn dimensions(ui: &mut egui::Ui, shape: &mut Shape, selected_point: &mut usize) 
         Shape::Spline {
             controls, radius, ..
         } => {
-            scalar(ui, "Sweep radius", radius, range);
-            spline_controls(ui, controls, *radius, selected_point);
+            spline_controls(ui, controls, radius, selected_point);
         }
         Shape::Box { size, degrees } => {
             *shape = box_dimensions(ui, *size, *degrees, None);
@@ -418,11 +417,25 @@ fn dimensions(ui: &mut egui::Ui, shape: &mut Shape, selected_point: &mut usize) 
 fn spline_controls(
     ui: &mut egui::Ui,
     controls: &mut SplinePoints,
-    radius: f32,
+    radius: &mut f32,
     selected: &mut usize,
 ) {
     let len = controls.as_slice().len();
     *selected = (*selected).min(len - 1);
+    if controls.radii().is_some() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Per-point radii");
+            if ui
+                .button("Make uniform")
+                .on_hover_text("Use the selected point’s radius for the entire spline.")
+                .clicked()
+            {
+                crate::spline::make_uniform(controls, radius, *selected);
+            }
+        });
+    } else {
+        scalar(ui, "Sweep radius", radius, MIN_SIZE..=MAX_SIZE);
+    }
     ui.label(format!("Control point {} of {len}", *selected + 1));
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
@@ -432,6 +445,12 @@ fn spline_controls(
         }
     });
     ui.push_id(("spline control", *selected), |ui| {
+        let current = controls.radius_at(*selected, *radius).unwrap();
+        let mut value = current;
+        scalar(ui, "Point radius", &mut value, MIN_SIZE..=MAX_SIZE);
+        if value != current {
+            controls.set_radius(*selected, value, *radius);
+        }
         vector(
             ui,
             "Local position",
@@ -447,7 +466,7 @@ fn spline_controls(
         } else {
             "Insert point"
         };
-        let insertion = crate::spline::Insertion::after(controls, radius, *selected);
+        let insertion = crate::spline::Insertion::after(controls, *radius, *selected);
         if ui
             .add_enabled(insertion.is_some(), egui::Button::new(label))
             .on_disabled_hover_text(if len == MAX_SPLINE_CONTROLS {
@@ -463,7 +482,7 @@ fn spline_controls(
             .clicked()
             && let Some(insert) = insertion
         {
-            insert.apply(controls, selected);
+            insert.apply(controls, *radius, selected);
         }
         if ui
             .add_enabled(len > 2, egui::Button::new("Remove point"))
