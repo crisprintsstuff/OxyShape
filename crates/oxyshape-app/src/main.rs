@@ -32,7 +32,7 @@ use editor::{Selection, item};
 use gizmo::{Gizmo, Handle};
 use preview::{Motion, Preview, Resolution};
 use session::{Session, Snapshot, file_name};
-use spline::{PointDrag, SplinePlacement};
+use spline::{PointDrag, SplinePlacement, Target};
 
 const APP_NAME: &str = "OxyShape";
 const ACCENT: egui::Color32 = egui::Color32::from_rgb(232, 149, 104);
@@ -111,7 +111,6 @@ struct OxyShapeApp {
     preview: Preview,
     gesture: Option<Snapshot>,
     viewport_drag: Option<ViewportDrag>,
-    spline_point: usize,
     viewport_drag_cancelled: bool,
     local_axes: bool,
     outlines: Outlines,
@@ -135,7 +134,6 @@ impl OxyShapeApp {
             preview,
             gesture: None,
             viewport_drag: None,
-            spline_point: 0,
             viewport_drag_cancelled: false,
             local_axes: false,
             outlines: Outlines::Selected,
@@ -190,7 +188,6 @@ impl OxyShapeApp {
         self.doc = session;
         self.gesture = None;
         self.viewport_drag = None;
-        self.spline_point = 0;
         self.preview.frame(&self.doc.current.project);
     }
 
@@ -384,7 +381,11 @@ fn output_path(mut path: PathBuf, extension: &str) -> Result<PathBuf, String> {
 impl OxyShapeApp {
     fn stack_panel(&mut self, ui: &mut egui::Ui) -> Option<Action> {
         let before = self.doc.current.clone();
-        let Snapshot { project, selected } = &mut self.doc.current;
+        let Snapshot {
+            project,
+            selected,
+            spline_point,
+        } = &mut self.doc.current;
         let mut action = None;
         ui.horizontal(|ui| {
             ui.heading("Shapes");
@@ -475,7 +476,7 @@ impl OxyShapeApp {
             });
         }
         if *selected != before.selected {
-            self.spline_point = 0;
+            *spline_point = 0;
         }
         ui.separator();
         egui::ScrollArea::vertical()
@@ -483,7 +484,7 @@ impl OxyShapeApp {
             .show(ui, |ui| {
                 if let Some(s) = *selected && let Some(target) = item(project, s) {
                     ui.push_id(("inspector", s.0, s.1), |ui| {
-                        editor::inspector(ui, target, &mut self.spline_point);
+                        editor::inspector(ui, target, spline_point);
                     });
                     ui.separator();
                 }
@@ -653,6 +654,12 @@ impl OxyShapeApp {
         if ctx.text_edit_focused() || self.pending.is_some() || !self.recipes.is_empty() {
             return;
         }
+        if self.viewport_drag.is_none()
+            && let Some(spline) = self.spline_for()
+            && let Some(index) = spline.point_shortcut(ctx)
+        {
+            self.doc.current.spline_point = index;
+        }
         let command = egui::Modifiers::COMMAND;
         let shift_command = command | egui::Modifiers::SHIFT;
         let next = ctx.input_mut(|input| {
@@ -735,15 +742,17 @@ impl OxyShapeApp {
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
         let delta = response.drag_delta();
         let mut navigated = false;
-        if response.clicked_by(egui::PointerButton::Primary)
-            && let Some(pointer) = response.interact_pointer_pos()
-            && let Some(point) = self.spline_hit(rect, pointer)
-        {
-            self.spline_point = point.index;
-        }
         if !self.viewport_drag_cancelled && response.drag_started_by(egui::PointerButton::Primary) {
             self.viewport_drag = ui.input(|i| i.pointer.press_origin()).and_then(|pointer| {
-                self.spline_hit(rect, pointer)
+                self.spline_for()
+                    .and_then(|spline| {
+                        spline.drag(
+                            &self.preview.camera,
+                            rect,
+                            pointer,
+                            self.doc.current.spline_point,
+                        )
+                    })
                     .map(ViewportDrag::Point)
                     .or_else(|| {
                         self.gizmo_for(rect)?
@@ -751,11 +760,11 @@ impl OxyShapeApp {
                             .map(ViewportDrag::Transform)
                     })
             });
-            if let Some(ViewportDrag::Point(point)) = self.viewport_drag {
-                self.spline_point = point.index;
-            }
-            if self.viewport_drag.is_some() {
+            if let Some(drag) = self.viewport_drag {
                 self.gesture = Some(self.doc.current.clone());
+                if let ViewportDrag::Point(point) = drag {
+                    self.doc.current.spline_point = point.index;
+                }
             }
         }
         let primary = response.dragged_by(egui::PointerButton::Primary);
@@ -812,18 +821,26 @@ impl OxyShapeApp {
         self.preview.show(ui, rect, &self.doc.current.project);
         self.outlines
             .paint(ui.painter(), rect, &self.preview.camera, &self.doc.current);
+        let overlay = self
+            .spline_for()
+            .map(|s| s.overlay(&self.preview.camera, rect));
+        let clicked = response.clicked_by(egui::PointerButton::Primary);
+        let hover = overlay.as_ref().and_then(|overlay| {
+            let pos = if clicked {
+                response.interact_pointer_pos()?
+            } else {
+                response.hover_pos().filter(|_| !response.dragged())?
+            };
+            overlay.hit(pos, self.doc.current.spline_point)
+        });
         if let Some(gizmo) = self.gizmo_for(rect) {
             let active = match self.viewport_drag {
                 Some(ViewportDrag::Transform(handle)) => handle.plane(),
-                None if response.hovered() && !response.dragged() => {
-                    let hover = response.hover_pos().and_then(|point| {
-                        if self.spline_hit(rect, point).is_some() {
-                            return None;
-                        }
-                        gizmo.hit(point)
-                    });
+                None if hover.is_none() && response.hovered() && !response.dragged() => {
+                    let hover = response.hover_pos().and_then(|point| gizmo.hit(point));
                     if let Some(hint) = hover.and_then(Handle::hint) {
                         response
+                            .clone()
                             .on_hover_cursor(egui::CursorIcon::Grab)
                             .on_hover_text_at_pointer(hint);
                     }
@@ -833,13 +850,31 @@ impl OxyShapeApp {
             };
             gizmo.paint(ui.painter(), active);
         }
-        if let Some(spline) = self.spline_for() {
-            spline.paint(ui, &self.preview.camera, rect, self.spline_point);
+        if let Some(overlay) = overlay {
+            overlay.paint(
+                &ui.painter().with_clip_rect(rect),
+                self.doc.current.spline_point,
+                hover,
+            );
         }
-    }
-
-    fn spline_hit(&self, rect: egui::Rect, pointer: egui::Pos2) -> Option<PointDrag> {
-        self.spline_for()?.hit(&self.preview.camera, rect, pointer)
+        if let Some(target) = hover {
+            if clicked {
+                let before = self.doc.current.clone();
+                target.activate(&mut self.doc.current);
+                self.track_change(ui.ctx(), before);
+                ui.ctx().request_repaint();
+            }
+            match target {
+                Target::Point(_) => {
+                    response.on_hover_cursor(egui::CursorIcon::Grab);
+                }
+                Target::Insert(_) => {
+                    response
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text_at_pointer("Insert a point here");
+                }
+            }
+        }
     }
 
     fn spline_for(&self) -> Option<SplinePlacement> {

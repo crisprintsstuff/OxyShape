@@ -166,14 +166,23 @@ thickness. A Shell after the group keeps its own thickness in model units.
 Projects containing Shell require version 10. OxyShape can also import
 editable Shell steps from OxyBrush SDFM v21 recipes.
 
-### Modeling controls
+### Edit a spline
 
 Select **Add shape → Spline** to sweep a round solid through two to eight
-control points. Drag the points in the viewport, or select a numbered
-point and edit its **Local position** in the inspector. **Insert point**
-adds a point after the selected one. **Sweep radius** changes the width
-along the whole curve. The spline uses the same Boolean operations,
-blends, and group transforms as other shapes.
+control points. The numbers in the viewport match the inspector. Click
+a number or press **1** through **8** to select a point. Drag it in the
+viewport or edit its **Local position**. Press **Escape** to cancel a drag.
+
+Click **+** on the curve to insert a point halfway along that section.
+The new point is selected. If the controls are too close to show **+**,
+select the earlier point and choose **Insert point** in the inspector.
+On the last point, **Extend spline** continues the end of the curve.
+**Remove point** leaves at least two points.
+
+**Sweep radius** sets the width of the whole spline. Splines support
+the same Boolean operations, blends and group transforms as other shapes.
+
+### Modeling controls
 
 Enable **Color** on a shape and open its swatch to set the surface color.
 A group swatch overrides the colors of its members. Set an operand to

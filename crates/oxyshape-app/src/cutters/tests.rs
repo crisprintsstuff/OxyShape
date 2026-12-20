@@ -11,6 +11,7 @@ fn cutters(doc: &Snapshot, mode: Outlines) -> Vec<Cutter> {
 fn visibility_follows_selection_operation_and_enabled_state() {
     let mut doc = Snapshot {
         project: Project::default(),
+        spline_point: 0,
         selected: Some(Selection(0, None)),
     };
     assert!(cutters(&doc, Outlines::Selected).is_empty());
@@ -47,6 +48,7 @@ fn visibility_follows_selection_operation_and_enabled_state() {
 fn grouped_cutter_uses_composed_world_transform_before_both_mirrors() {
     let mut doc = Snapshot {
         project: Project::default(),
+        spline_point: 0,
         selected: Some(Selection(0, Some(1))),
     };
     assert!(doc.project.group_with_next(0));
@@ -89,6 +91,7 @@ fn grouped_cutter_uses_composed_world_transform_before_both_mirrors() {
 fn subtractive_group_exposes_its_members_without_shell_or_paint_carriers() {
     let mut doc = Snapshot {
         project: Project::default(),
+        spline_point: 0,
         selected: Some(Selection(0, None)),
     };
     assert!(doc.project.group_with_next(0));

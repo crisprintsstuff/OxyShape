@@ -50,6 +50,11 @@ Use [Push](../README.md#push) to keep an insert in a socket with an
 adjustable gap. Older projects retain their empty clearance cuts.
 [Push compatibility and shared engine requirements](rfcs/0007-push-compatibility.md)
 
+## Spline editing
+
+[Select numbered points](../README.md#edit-a-spline) in the viewport,
+insert along the curve and extend its end. [Spline controls](rfcs/0008-spline-controls.md)
+
 ## After the first handoff
 
 - Import sampled mesh fields and volume brush strokes and preview editable volume tiles.
