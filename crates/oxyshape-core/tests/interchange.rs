@@ -124,11 +124,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":12}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":13}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 12")
+            .contains("version 13")
     );
 }
 
@@ -775,6 +775,7 @@ fn zero_distances_still_require_the_operation_version_on_shapes_groups_and_membe
     check_operation_version(Operation::Engrave { depth: 0.0 }, 8);
     check_operation_version(Operation::Push { clearance: 0.0 }, 9);
     check_operation_version(Operation::Shell { thickness: 0.0 }, 10);
+    check_operation_version(Operation::RetainedPush { gap: 0.0 }, 12);
 }
 
 #[test]
@@ -864,6 +865,114 @@ fn push_keeps_clearance_in_model_units_after_transform_and_reopen() {
     }
 
     check_brush_round_trip(&reopened, mesh, &temp.path().join("push.oxb"));
+}
+
+#[test]
+fn retained_push_preserves_old_cuts_in_mixed_project_and_brush_recipes() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("mixed.oxyshape");
+    let glb = temp.path().join("mixed.glb");
+    let original =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/modeling/push-v9.oxyshape");
+    let mut project = open_project(&original).unwrap();
+    project.bake_resolution = 64;
+    let Row::Group { group, members, .. } = &mut project.rows[2] else {
+        unreachable!()
+    };
+    group.operation = Operation::RetainedPush { gap: 0.12 };
+    members[0].primitive.local_scale.y = 1.5;
+
+    save_project(&project, &path).unwrap();
+    let reopened = open_project(&path).unwrap();
+    assert_eq!(reopened, project);
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(json["version"], 12);
+    let rows = &mut json["project"]["rows"];
+    assert_eq!(
+        rows[1]["primitive"]["operation"],
+        serde_json::json!({"push":{"clearance":0.12}})
+    );
+    assert_eq!(
+        rows[2]["group"]["operation"],
+        serde_json::json!({"retained_push":{"gap":0.12}})
+    );
+
+    bake_glb(&reopened, &glb, "Mixed").unwrap();
+    let (_, mesh) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+    let hit = |x, y| mesh.raycast(Vec3::new(x, y, 2.0), Vec3::NEG_Z);
+    assert!(hit(-0.55, 0.0).is_none());
+    assert!((hit(0.55, -0.32).unwrap().point.z - 0.75).abs() < 0.02);
+    assert!(hit(0.55, -0.08).is_none());
+    check_brush_round_trip(&reopened, mesh, &temp.path().join("mixed.oxb"));
+
+    rows[2]["group"]["enabled"] = false.into();
+    std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+    let disabled = open_project(&path).unwrap();
+    save_project(&disabled, &path).unwrap();
+    assert_eq!(open_project(&path).unwrap(), disabled);
+    json["project"]["rows"][2]["group"]["operation"]["retained_push"]["gap"] = (-0.01).into();
+    std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+    assert!(open_project(&path).is_err());
+}
+
+#[test]
+fn push_keeps_insert_and_socket_colors_and_zero_gap_joins_the_solids() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("colored.oxyshape");
+    let glb = temp.path().join("colored.glb");
+    let mut project = Project {
+        bake_resolution: 64,
+        ..Project::default()
+    };
+    for gap in [0.10, 0.0] {
+        let [
+            Row::Shape { style: base, .. },
+            Row::Shape {
+                primitive, style, ..
+            },
+        ] = project.rows.as_mut_slice()
+        else {
+            unreachable!()
+        };
+        base.color = Some([255, 0, 0]);
+        style.color = Some([0, 0, 255]);
+        primitive.operation = Operation::RetainedPush { gap };
+        primitive.blend_profile = oxyshape_core::sdf::BlendProfile::Chamfer;
+        primitive.blend = 0.05;
+        let center = primitive.center;
+        save_project(&project, &path).unwrap();
+        let reopened = open_project(&path).unwrap();
+        assert_eq!(project, reopened);
+        bake_glb(&reopened, &glb, "Insert").unwrap();
+        let (_, mesh) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+        // Halfway between the cylinder (0.36) and the socket (0.46).
+        let band = center + Vec3::X * 0.41;
+        let from_above = mesh.raycast(band + Vec3::Y * 2.0, Vec3::NEG_Y);
+        if gap == 0.0 {
+            assert!((from_above.unwrap().point.y - 0.675).abs() < 0.02);
+            // No internal contact surface along the equator.
+            assert!((mesh.raycast(center, Vec3::X).unwrap().point.x - 0.95).abs() < 0.02);
+            continue;
+        }
+        assert!(from_above.is_none());
+        for (direction, radius, expected) in
+            [(Vec3::NEG_X, 0.36, Vec3::Z), (Vec3::X, 0.46, Vec3::X)]
+        {
+            let point = mesh.raycast(band, direction).unwrap().point;
+            assert!((point.distance(center) - radius).abs() < 0.02);
+            let (i, _) = mesh
+                .positions
+                .iter()
+                .enumerate()
+                .min_by(|(_, a), (_, b)| {
+                    a.distance_squared(point)
+                        .total_cmp(&b.distance_squared(point))
+                })
+                .unwrap();
+            assert!(mesh.color[i].distance(expected) < 0.012);
+        }
+    }
 }
 
 #[test]

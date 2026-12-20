@@ -10,9 +10,10 @@ The [0.1.0-alpha.2 notes](https://github.com/crisprintsstuff/OxyShape/blob/main/
 list the Windows, Linux and macOS packages, checksum commands and a
 starter model walkthrough. Look for the prerelease on the
 [Releases page](https://github.com/crisprintsstuff/OxyShape/releases).
-Keep a copy of each alpha.1 project before editing. Saving a shape with
-local scale other than 1× writes a version 11 project that alpha.1 cannot
-open. Use GLB for vertex colors and for handoff between sandboxed apps.
+Keep a copy of older projects before editing. Non-unit local scale
+requires project version 11 or later. [Push](#push) requires version 12,
+which alpha.1 and alpha.2 cannot open. Use GLB for vertex colors and
+for handoff between sandboxed apps.
 
 ## First modeling milestone
 
@@ -41,7 +42,7 @@ member to edit its local X, Y and Z separately. A stretched sphere can
 inherit rotation from its group. Moving it out of a rotated group preserves
 its orientation as a capsule with zero straight length.
 
-Projects with local scale factors other than 1× require version 11.
+Projects with local scale factors other than 1× require version 11 or later.
 OxyShape also reads local scale from OxyBrush SDFM v22 recipes. Older
 files open with all factors at 1×.
 
@@ -102,11 +103,34 @@ height or depth stays fixed.
 
 Emboss and Engrave require project version 8 or later.
 
-<a id="push"></a>
+### Push
+
+Use **Push** to fit an insert into an existing solid. For example, add a
+sphere that overlaps a head, choose **Push** and set **Gap** to leave
+space around the eye. Use **Color** to give the eye its own color. The
+socket keeps the head's color.
+
+Try the starter **Cylinder**. Choose **Push** and set **Gap** to 0.10.
+The cylinder stays in the opening. **Blend** rounds or chamfers the
+socket rim. At zero gap the solids join without an internal surface.
+Increase the gap again to restore the previous blend settings.
+
+| Clearance cut | Push with the same gap |
+| --- | --- |
+| ![An empty opening](docs/images/push-cut.png) | ![The cylinder stays inside the opening](docs/images/push-insert.png) |
+
+Select a group header to insert its combined shape, including its holes.
+The group's own gap stays in model units as you scale it. A member's gap
+scales with its parent. Switching between **Push** and **Clearance cut**
+keeps the distance. Choose **Edit → Undo** to reverse the switch.
+
+Push requires project version 12, including when disabled. Use **File →
+Save as…** to keep an older copy for alpha.2. **Import OxyBrush recipe…**
+reads retained inserts from SDFM v23.
 
 ### Clearance cut
 
-**Push** in alpha.1 and alpha.2 is now called **Clearance cut**. It leaves
+The original **Push** from alpha.1 and alpha.2 is now **Clearance cut**. It leaves
 an empty opening. Existing projects keep their original cuts and settings.
 
 Select the starter **Cylinder** and choose **Clearance cut**. Set
@@ -119,8 +143,8 @@ group keeps its own clearance fixed in model units. Clearance on a member
 scales with the group.
 
 Clearance cuts require project version 9 or later. The saved operation
-remains `push`. **Import OxyBrush recipe…** also reads Push operations
-from SDFM v20 and later as editable clearance cuts.
+remains `push`. OxyBrush recipes using the original SDFM v20 operation
+also open as editable clearance cuts.
 
 ### Shell
 
@@ -211,7 +235,9 @@ the rounded box. Use **View → Cutter outlines** to choose a visibility mode.
 Guides show the editable shapes used for Subtract, Clearance cut and Engrave.
 A subtractive group shows its individual members, including mirrored copies.
 Blending, clearance and relief depth affect the result separately.
-Disabled shapes, color-only operations and Shell carriers have no outline.
+Retained inserts are visible as solids. Only their actual cutters get
+guides. Disabled shapes, color-only operations and Shell carriers have no
+outline.
 
 The guides stay sharp at reduced preview resolution. Use the usual gizmo
 and spline controls to edit through them. The visibility setting lasts for

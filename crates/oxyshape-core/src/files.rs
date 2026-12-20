@@ -19,6 +19,7 @@ const RELIEF_VERSION: u32 = 8;
 const PUSH_VERSION: u32 = 9;
 const SHELL_VERSION: u32 = 10;
 const LOCAL_SCALE_VERSION: u32 = 11;
+const RETAINED_PUSH_VERSION: u32 = 12;
 const MAX_PROJECT_BYTES: u64 = 128 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -38,7 +39,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     }
     let header: VersionHeader =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    if !(BASE_VERSION..=LOCAL_SCALE_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=RETAINED_PUSH_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -57,26 +58,25 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
 
 fn project_version(project: &Project) -> u32 {
     let recipe = project.recipe();
-    if recipe
+    let scale_version = recipe
         .primitives
         .iter()
         .any(|p| p.local_scale != glam::Vec3::ONE)
-    {
-        return LOCAL_SCALE_VERSION;
-    }
+        .then_some(LOCAL_SCALE_VERSION);
     let operation_version = recipe
         .primitives
         .iter()
         .map(|p| p.operation)
         .chain(recipe.groups.iter().map(|g| g.operation))
         .filter_map(|operation| match operation {
+            Operation::RetainedPush { .. } => Some(RETAINED_PUSH_VERSION),
             Operation::Shell { .. } => Some(SHELL_VERSION),
             Operation::Push { .. } => Some(PUSH_VERSION),
             Operation::Emboss { .. } | Operation::Engrave { .. } => Some(RELIEF_VERSION),
             Operation::Add | Operation::Subtract | Operation::Intersect => None,
         })
         .max();
-    if let Some(version) = operation_version {
+    if let Some(version) = operation_version.max(scale_version) {
         return version;
     }
     if !recipe.styles.is_empty() {
