@@ -275,6 +275,17 @@ fn operation_controls(
                 style.paint_only = false;
             }
         }
+        let push = matches!(operation, Operation::Push { .. });
+        if ui
+            .selectable_label(!style.paint_only && push, "Push")
+            .on_hover_text("Subtract this shape or group with extra clearance on all sides.")
+            .clicked()
+        {
+            if !push {
+                *operation = Operation::Push { clearance: 0.1 };
+            }
+            style.paint_only = false;
+        }
     });
     ui.horizontal_wrapped(|ui| {
         // Preserve the cap (including zero) when switching between relief modes.
@@ -319,6 +330,7 @@ fn operation_controls(
         match operation {
             Operation::Emboss { height } => scalar(ui, "Emboss height", height, 0.0..=MAX_SIZE),
             Operation::Engrave { depth } => scalar(ui, "Engrave depth", depth, 0.0..=MAX_SIZE),
+            Operation::Push { clearance } => scalar(ui, "Clearance", clearance, 0.0..=f32::MAX),
             _ => {}
         }
         ui.horizontal_wrapped(|ui| {

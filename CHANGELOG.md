@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use Push to cut a shape or group with adjustable clearance. Projects with Push save in version 9.
+
 - Emboss or engrave a surface with a shape or group. Set height or depth in model units, save in version 8 projects, and import OxyBrush SDFM v19 recipes.
 
 - Send a baked mesh directly to a local OxyBrush window from File or Mesh bake. Use GLB export for vertex colors.

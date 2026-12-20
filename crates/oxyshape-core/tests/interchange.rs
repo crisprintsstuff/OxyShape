@@ -124,11 +124,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":9}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":10}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 9")
+            .contains("version 10")
     );
 }
 
@@ -723,18 +723,20 @@ fn relief_round_trips_and_caps_the_exported_surface() {
         assert!((hit.point.y - expected).abs() < 0.02, "x={x}: {hit:?}");
     }
 
-    let recipe = reopened.recipe();
-    let mut model = SdfModel::new(recipe.primitives, reopened.bake_resolution, &mesh);
-    model.groups = recipe.groups;
-    let mut piece = Piece::new("Relief", mesh);
-    piece.sdf_model = Some(Box::new(model));
-    let source = temp.path().join("relief.oxb");
-    oxy_doc::format::save(&Scene::new(piece).to_data(), &source).unwrap();
-    assert_eq!(open_brush_recipes(&source).unwrap()[0].project, project);
+    check_brush_round_trip(&reopened, mesh, &temp.path().join("relief.oxb"));
 }
 
-#[test]
-fn relief_requires_version_eight_even_for_a_zero_cap_or_group_member() {
+fn check_brush_round_trip(project: &Project, mesh: oxy_mesh::Mesh, source: &std::path::Path) {
+    let recipe = project.recipe();
+    let mut model = SdfModel::new(recipe.primitives, project.bake_resolution, &mesh);
+    model.groups = recipe.groups;
+    let mut piece = Piece::new("Analytic stack", mesh);
+    piece.sdf_model = Some(Box::new(model));
+    oxy_doc::format::save(&Scene::new(piece).to_data(), source).unwrap();
+    assert_eq!(&open_brush_recipes(source).unwrap()[0].project, project);
+}
+
+fn check_operation_version(operation: Operation, version: u32) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("stamp.oxyshape");
     for (index, grouped) in [(1, false), (0, true), (1, true)] {
@@ -742,7 +744,7 @@ fn relief_requires_version_eight_even_for_a_zero_cap_or_group_member() {
         let Row::Shape { primitive, .. } = &mut project.rows[index] else {
             unreachable!()
         };
-        primitive.operation = Operation::Engrave { depth: 0.0 };
+        primitive.operation = operation;
         if grouped {
             assert!(project.group_with_next(0));
         }
@@ -750,13 +752,108 @@ fn relief_requires_version_eight_even_for_a_zero_cap_or_group_member() {
         assert_eq!(open_project(&path).unwrap(), project);
         let mut json: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(json["version"], 8);
-        json["version"] = 7.into();
+        assert_eq!(json["version"], version);
+        json["version"] = (version - 1).into();
         std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
         assert!(
             open_project(&path)
                 .unwrap_err()
-                .contains("requires OxyShape project version 8")
+                .contains(&format!("requires OxyShape project version {version}"))
         );
     }
+}
+
+#[test]
+fn zero_distances_still_require_the_operation_version_on_shapes_groups_and_members() {
+    check_operation_version(Operation::Engrave { depth: 0.0 }, 8);
+    check_operation_version(Operation::Push { clearance: 0.0 }, 9);
+}
+
+#[test]
+fn push_with_zero_clearance_matches_subtract_and_rejects_negative_edits() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("zero.oxyshape");
+    let glb = temp.path().join("zero.glb");
+    let mut project = Project {
+        bake_resolution: 48,
+        ..Project::default()
+    };
+    let cut_radius = |project: &Project| {
+        bake_glb(project, &glb, "Cut").unwrap();
+        let (_, mesh) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+        let center = project.recipe().primitives[1].center;
+        mesh.raycast(center, Vec3::X)
+            .unwrap()
+            .point
+            .distance(center)
+    };
+    let subtract = cut_radius(&project);
+    let Row::Shape { primitive, .. } = &mut project.rows[1] else {
+        unreachable!()
+    };
+    primitive.operation = Operation::Push { clearance: 0.0 };
+    save_project(&project, &path).unwrap();
+    assert!((cut_radius(&open_project(&path).unwrap()) - subtract).abs() < 0.001);
+
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    json["project"]["rows"][1]["primitive"]["operation"]["push"]["clearance"] = (-0.1).into();
+    std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+    assert!(open_project(&path).is_err());
+}
+
+#[test]
+fn push_keeps_clearance_in_model_units_after_transform_and_reopen() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("push.oxyshape");
+    let glb = temp.path().join("push.glb");
+    let mut project = Project {
+        bake_resolution: 96,
+        ..Project::default()
+    };
+    let Row::Shape { primitive, .. } = &mut project.rows[1] else {
+        unreachable!()
+    };
+    primitive.operation = Operation::Push { clearance: 0.1 };
+    let center = primitive.center;
+    let cutter = Shape::Cylinder {
+        radius: 0.28,
+        height: 3.6,
+        degrees: Vec3::ZERO,
+    };
+    for (z, operation) in [
+        (0.0, Operation::Push { clearance: 0.1 }),
+        (0.4, Operation::Add),
+    ] {
+        project
+            .add(Primitive::new(cutter, Vec3::Z * z, operation), None)
+            .unwrap();
+    }
+    assert!(project.group_with_next(2));
+    let Row::Group { group, .. } = &mut project.rows[2] else {
+        unreachable!()
+    };
+    group.center = Vec3::new(-0.52, 0.0, -0.15);
+    group.degrees.y = 30.0;
+    group.scale = 0.5;
+    group.blend = 0.04;
+    let axis = group.rotation() * Vec3::Z;
+    let origin = group.center;
+
+    save_project(&project, &path).unwrap();
+    let reopened = open_project(&path).unwrap();
+    assert_eq!(reopened, project);
+    bake_glb(&reopened, &glb, "Push").unwrap();
+    let (_, mesh) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+    // Measure the walls from inside each hole. Only the group footprint scales.
+    for (point, direction, radius) in [
+        (center, Vec3::X, 0.36 + 0.1),
+        (origin, -axis, 0.28 * 0.5 + 0.1),
+        (origin, axis, (0.4 + 0.28) * 0.5 + 0.1),
+    ] {
+        let hit = mesh.raycast(point, direction).unwrap();
+        assert!((hit.point.distance(point) - radius).abs() < 0.02, "{hit:?}");
+    }
+
+    check_brush_round_trip(&reopened, mesh, &temp.path().join("push.oxb"));
 }

@@ -46,8 +46,22 @@ the top. Use **Blend** to soften or chamfer the join. Scaling a group
 changes its footprint and scales any relief inside it. The group's own
 height or depth stays fixed.
 
-Projects with either operation require a version 8 reader. Projects without
-them still save in the earliest compatible format.
+Emboss and Engrave require project version 8 or later.
+
+### Push
+
+Select the starter **Cylinder** and choose **Push**. Set **Clearance** to
+0.10 to widen the hole from radius 0.36 to 0.46 without changing the
+cylinder. Zero clearance gives the same cut as **Subtract**. **Blend**
+controls the shape of the join independently.
+
+Use Push on a group to leave clearance around its combined shape. Scaling
+the group keeps its own clearance fixed in model units. Clearance on a
+member scales with the group.
+
+Push requires project version 9. Projects without Push still save in the
+earliest compatible format. **Import OxyBrush recipe…** reads editable
+Push operations from SDFM v20 files.
 
 ### Modeling controls
 
