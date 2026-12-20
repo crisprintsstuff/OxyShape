@@ -574,6 +574,8 @@ fn scalar(ui: &mut egui::Ui, label: &str, value: &mut f32, range: std::ops::Rang
         ui.label(label);
         ui.add(
             egui::DragValue::new(value)
+                // Commit typed values once so Undo skips partial numbers.
+                .update_while_editing(false)
                 .range(range)
                 .speed(0.015)
                 .max_decimals(3),
