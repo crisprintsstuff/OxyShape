@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Choose 100%, 75% or 50% viewport resolution. Navigation and drag edits
+  use half resolution by default. Choose Adaptive or Full detail in View
+  to retain more detail during motion.
 - Insert new shapes below the selected shape or group member. Drag rows to
   reorder them or drop one shape onto another to group them.
 - Move a member back to the parent stack while keeping its world transform.

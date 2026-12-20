@@ -151,10 +151,28 @@ or **Z** in its inspector. The plane passes through the world origin
 both halves. A group mirrors its entire result, including cuts. Press
 **F** to frame both halves and use **Mirror → Off** to remove symmetry.
 
+### Viewport quality
+
 Drag empty viewport space to orbit, use middle or right drag to pan, scroll
 to zoom, and press **F** to frame the model. Use **Edit → Undo / Redo**
-after a modeling edit. The ray-marched viewport settles to full quality
-after edits or camera motion.
+after a modeling edit.
+
+In **View → Viewport resolution**, choose **100%** (default), **75%** or
+**50%** of the display width and height available to the preview. Try
+75% if a large window or a dense model feels slow.
+
+**View → During motion** controls the preview while navigating or dragging
+a modeling control.
+
+- **Half resolution** (default) halves the selected width and height for
+  one quarter of the pixels. Fine details can look soft while moving.
+- **Adaptive** uses the original renderer's coarse samples and edge
+  refinement at the selected resolution.
+- **Full detail** keeps the selected resolution and detail throughout.
+
+The preview returns to the selected detail after 140 ms without movement.
+Gizmos and spline handles stay sharp. These settings apply for the current
+session and leave saved projects, undo history and mesh bakes unchanged.
 
 [OxyShape roadmap](docs/ROADMAP.md) · [Companion editor RFC](docs/rfcs/0001-companion-editor.md)
 

@@ -10,6 +10,61 @@ use oxyshape_core::Project;
 const SETTLE_TIME: Duration = Duration::from_millis(140);
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Resolution {
+    #[default]
+    Full,
+    ThreeQuarters,
+    Half,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Motion {
+    #[default]
+    Half,
+    Adaptive,
+    Full,
+}
+
+#[derive(Default)]
+pub struct Quality {
+    pub resolution: Resolution,
+    pub motion: Motion,
+    until: Option<Instant>,
+}
+
+impl Quality {
+    fn moving(&mut self, now: Instant) {
+        self.until = Some(now + SETTLE_TIME);
+    }
+
+    fn remaining(&mut self, now: Instant) -> Option<Duration> {
+        if self.motion == Motion::Full || self.until.is_some_and(|end| now >= end) {
+            self.until = None;
+        }
+        self.until.map(|end| end - now)
+    }
+
+    fn target(&self, points: egui::Vec2, pixels_per_point: f32, limit: u32) -> ((u32, u32), bool) {
+        let scale = match self.resolution {
+            Resolution::Full => 1.0,
+            Resolution::ThreeQuarters => 0.75,
+            Resolution::Half => 0.5,
+        };
+        let mut density = pixels_per_point.min(limit as f32 / points.max_elem()) * scale;
+        let moving = self.until.is_some();
+        // Adaptive already starts with a coarse trace. Never halve it again.
+        if moving && self.motion == Motion::Half {
+            density *= 0.5;
+        }
+        let pixels = (points * density).round().max(egui::Vec2::splat(1.0));
+        (
+            (pixels.x as u32, pixels.y as u32),
+            moving && self.motion == Motion::Adaptive,
+        )
+    }
+}
+
 struct Image {
     id: egui::TextureId,
     view: wgpu::TextureView,
@@ -22,7 +77,9 @@ pub struct Preview {
     image: Option<Image>,
     pub camera: Camera,
     dirty: bool,
-    interactive_until: Option<Instant>,
+    pub quality: Quality,
+    // None means the scene changed. Camera-only redraws can reuse the uploaded stack.
+    scene_interactive: Option<bool>,
 }
 
 impl Preview {
@@ -38,18 +95,24 @@ impl Preview {
                 ..Camera::default()
             },
             dirty: true,
-            interactive_until: None,
+            quality: Quality::default(),
+            scene_interactive: None,
         }
     }
 
     pub fn frame(&mut self, project: &Project) {
         let bounds = project.recipe().bounds();
         self.camera.frame(bounds);
-        self.dirty = true;
+        self.change();
     }
 
     pub fn change(&mut self) {
-        self.interactive_until = Some(Instant::now() + SETTLE_TIME);
+        self.quality.until = None;
+        self.scene_interactive = None;
+    }
+
+    pub fn motion(&mut self) {
+        self.quality.moving(Instant::now());
         self.dirty = true;
     }
 
@@ -57,28 +120,20 @@ impl Preview {
         if rect.width() < 1.0 || rect.height() < 1.0 {
             return;
         }
-        let ppp = ui.ctx().pixels_per_point();
-        let dimension_limit = self.state.device.limits().max_texture_dimension_2d as f32;
-        let scale = ppp.min(dimension_limit / rect.width().max(rect.height()));
-        let size = (
-            (rect.width() * scale).round().max(1.0) as u32,
-            (rect.height() * scale).round().max(1.0) as u32,
+        if let Some(delay) = self.quality.remaining(Instant::now()) {
+            ui.ctx().request_repaint_after(delay);
+        }
+        let (size, interactive) = self.quality.target(
+            rect.size(),
+            ui.ctx().pixels_per_point(),
+            self.state.device.limits().max_texture_dimension_2d,
         );
         if self.image.as_ref().is_none_or(|image| image.size != size) {
             self.resize(size);
         }
-        let now = Instant::now();
-        if let Some(until) = self.interactive_until {
-            if now >= until {
-                self.interactive_until = None;
-                self.dirty = true;
-            } else {
-                ui.ctx().request_repaint_after(until - now);
-            }
-        }
         let image = self.image.as_ref().expect("preview target");
-        if self.dirty {
-            let RenderState { device, queue, .. } = &self.state;
+        let RenderState { device, queue, .. } = &self.state;
+        if self.scene_interactive != Some(interactive) {
             let recipe = project.recipe();
             self.renderer.set_sdf_preview_with_styles(
                 device,
@@ -87,11 +142,15 @@ impl Preview {
                     material: 0,
                     matcap_color: [1.0; 4],
                     tinted: false,
-                    interactive: self.interactive_until.is_some(),
+                    interactive,
                 }),
                 recipe.mirrors,
                 &recipe.styles,
             );
+            self.scene_interactive = Some(interactive);
+            self.dirty = true;
+        }
+        if self.dirty {
             let mut encoder =
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
             let settings = ViewSettings {
@@ -156,5 +215,65 @@ impl Preview {
         });
         self.image = Some(Image { id, view, size });
         self.dirty = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::vec2;
+
+    #[test]
+    fn moving_halves_each_dimension_then_restores_the_selected_scale() {
+        let mut quality = Quality::default();
+        let points = vec2(800.0, 600.0);
+        assert_eq!(quality.target(points, 2.0, 4096), ((1600, 1200), false));
+        quality.resolution = Resolution::ThreeQuarters;
+        let start = Instant::now();
+        quality.moving(start);
+        assert_eq!(quality.target(points, 2.0, 4096), ((600, 450), false));
+        let next = start + SETTLE_TIME / 2;
+        quality.moving(next);
+        assert_eq!(
+            quality.remaining(start + SETTLE_TIME),
+            Some(SETTLE_TIME / 2)
+        );
+        assert_eq!(quality.remaining(next + SETTLE_TIME), None);
+        assert_eq!(quality.target(points, 2.0, 4096), ((1200, 900), false));
+    }
+
+    #[test]
+    fn adaptive_uses_the_selected_size_and_full_detail_needs_no_settle_redraw() {
+        let mut quality = Quality {
+            resolution: Resolution::Half,
+            motion: Motion::Adaptive,
+            ..Default::default()
+        };
+        let points = vec2(801.0, 601.0);
+        let start = Instant::now();
+        quality.moving(start);
+        assert_eq!(quality.target(points, 1.0, 4096), ((401, 301), true));
+        assert_eq!(quality.remaining(start + SETTLE_TIME), None);
+        assert_eq!(quality.target(points, 1.0, 4096), ((401, 301), false));
+        quality.motion = Motion::Full;
+        quality.moving(start);
+        assert_eq!(quality.remaining(start), None);
+        assert_eq!(quality.target(points, 1.0, 4096), ((401, 301), false));
+    }
+
+    #[test]
+    fn target_respects_device_limits_and_never_has_a_zero_side() {
+        let mut quality = Quality::default();
+        assert_eq!(
+            quality.target(vec2(3000.0, 6000.0), 2.0, 4096).0,
+            (2048, 4096)
+        );
+        quality.resolution = Resolution::Half;
+        quality.moving(Instant::now());
+        assert_eq!(quality.target(vec2(1.0, 1.0), 1.0, 4096).0, (1, 1));
+        assert_eq!(
+            quality.target(vec2(3000.0, 6000.0), 2.0, 4096).0,
+            (512, 1024)
+        );
     }
 }
