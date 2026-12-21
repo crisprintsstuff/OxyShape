@@ -27,8 +27,8 @@ The [mesh bridge](0001-companion-editor.md#projects-and-handoff) still
 sends geometry for sculpting. There is no live synchronization. The user
 chooses the file and piece on return. If the surface has diverged, the
 importer offers the last saved recipe with a warning. [Converted sources](0011-converted-mesh-source.md)
-travel with the stack. Later sculpt edits stay in OxyBrush. The importer
-skips recipes containing volume brush strokes.
+and [volume strokes](0012-volume-strokes.md) travel with the stack.
+Later sculpt edits stay in OxyBrush.
 
 ## Shared representation
 

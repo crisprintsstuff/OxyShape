@@ -178,7 +178,7 @@ impl Preview {
         let image = self.image.as_ref().expect("preview target");
         let RenderState { device, queue, .. } = &self.state;
         let sampled = self.sampler.update(ui.ctx(), project);
-        if project.source.is_some() {
+        if project.requires_sampling() {
             if let Some(result) = sampled {
                 self.renderer.retain(|_| false);
                 self.mesh = None;
@@ -256,7 +256,7 @@ impl Preview {
             egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
             egui::Color32::WHITE,
         );
-        if project.source.is_some() {
+        if project.requires_sampling() {
             let message = if self.sampler.busy() {
                 Some("Updating sampled preview…")
             } else {

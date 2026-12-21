@@ -3,8 +3,10 @@
 mod files;
 mod serde_fields;
 mod source;
+mod strokes;
 
 pub use source::MeshBase;
+pub use strokes::VolumeStrokes;
 
 use glam::{EulerRot, Vec3};
 pub use oxy_mesh::symmetry::Axis;
@@ -106,6 +108,8 @@ pub enum Row {
 pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<MeshBase>,
+    #[serde(default, skip_serializing_if = "VolumeStrokes::is_empty")]
+    pub brush_strokes: VolumeStrokes,
     pub rows: Vec<Row>,
     pub bake_resolution: u32,
     #[serde(default)]
@@ -126,6 +130,7 @@ impl Default for Project {
         };
         Self {
             source: None,
+            brush_strokes: VolumeStrokes::default(),
             rows: vec![
                 Row::Shape {
                     primitive: Primitive::new(base, Vec3::ZERO, Operation::Add),
@@ -150,6 +155,7 @@ impl Default for Project {
 
 #[derive(Clone, Default)]
 pub struct Recipe {
+    pub brush_strokes: VolumeStrokes,
     pub source: Option<MeshBase>,
     pub primitives: Vec<Primitive>,
     pub groups: Vec<Group>,
@@ -173,12 +179,21 @@ impl Recipe {
             .source
             .as_ref()
             .map_or(Aabb::EMPTY, |mesh| mesh.0.bounds());
-        if self.mirrors.is_empty() && self.styles.is_empty() {
-            return self.stack().bounds(base);
-        }
-        self.stack()
-            .prepare_with_styles(Vec3::ZERO, self.mirrors, &self.styles)
-            .bounds(base)
+        let bounds = if self.mirrors.is_empty() && self.styles.is_empty() {
+            self.stack().bounds(base)
+        } else {
+            self.stack()
+                .prepare_with_styles(Vec3::ZERO, self.mirrors, &self.styles)
+                .bounds(base)
+        };
+        // Cuts and masks cannot extend the object. A grab can pull it outward.
+        self.brush_strokes
+            .as_slice()
+            .iter()
+            .filter(|stroke| {
+                stroke.operation.is_additive() || stroke.operation == sdf::BrushOperation::Grab
+            })
+            .fold(bounds, |bounds, stroke| bounds.union(&stroke.bounds()))
     }
 
     pub fn stack(&self) -> Stack<'_> {
@@ -190,8 +205,16 @@ impl Recipe {
 }
 
 impl Project {
+    pub fn sample_resolution(&self) -> u32 {
+        self.bake_resolution.min(sdf::MAX_RESOLUTION)
+    }
+
+    pub fn requires_sampling(&self) -> bool {
+        self.source.is_some() || !self.brush_strokes.is_empty()
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.source.is_none() && self.rows.is_empty()
+        !self.requires_sampling() && self.rows.is_empty()
     }
 
     pub fn shape_count(&self) -> usize {
@@ -207,6 +230,7 @@ impl Project {
     pub fn recipe(&self) -> Recipe {
         let mut recipe = Recipe {
             source: self.source.clone(),
+            brush_strokes: self.brush_strokes.clone(),
             ..Recipe::default()
         };
         for row in &self.rows {

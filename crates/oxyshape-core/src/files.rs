@@ -7,7 +7,7 @@ use oxy_io::bridge;
 use oxy_mesh::sdf::{BlendProfile, OperandSymmetry, Operation, Shape, Stack};
 use serde::{Deserialize, Serialize};
 
-use crate::{Member, MeshBase, Project, Recipe, Row, with_legacy_mirror};
+use crate::{Member, MeshBase, Project, Recipe, Row, VolumeStrokes, with_legacy_mirror};
 
 const BASE_VERSION: u32 = 1;
 const MIRROR_VERSION: u32 = 2;
@@ -24,6 +24,7 @@ const RETAINED_PUSH_VERSION: u32 = 12;
 const SPLINE_RADII_VERSION: u32 = 13;
 const SYMMETRY_VERSION: u32 = 14;
 const MESH_SOURCE_VERSION: u32 = 15;
+const VOLUME_STROKE_VERSION: u32 = 16;
 // Compact JSON for up to 250k positions and 250k indexed triangles.
 const MAX_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_PROJECT_BYTES: u64 = 128 * 1024;
@@ -45,10 +46,10 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     }
     let header: VersionHeader =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    if bytes.len() as u64 > MAX_PROJECT_BYTES && header.version != MESH_SOURCE_VERSION {
+    if bytes.len() as u64 > MAX_PROJECT_BYTES && header.version < MESH_SOURCE_VERSION {
         return Err("The OxyShape file exceeds the project size limit.".into());
     }
-    if !(BASE_VERSION..=MESH_SOURCE_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=VOLUME_STROKE_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -57,6 +58,9 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     let file: ProjectFile = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     if file.version == MESH_SOURCE_VERSION && file.project.source.is_none() {
         return Err("Missing converted mesh source in version 15 project.".into());
+    }
+    if file.version == VOLUME_STROKE_VERSION && file.project.brush_strokes.is_empty() {
+        return Err("Missing volume strokes in version 16 project.".into());
     }
     validate(&file.project)?;
     let required = project_version(&file.project);
@@ -69,6 +73,9 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
 }
 
 fn project_version(project: &Project) -> u32 {
+    if !project.brush_strokes.is_empty() {
+        return VOLUME_STROKE_VERSION;
+    }
     if project.source.is_some() {
         return MESH_SOURCE_VERSION;
     }
@@ -169,7 +176,7 @@ pub fn save_project(project: &Project, path: &Path) -> Result<(), String> {
     };
     {
         let mut out = BufWriter::new(&mut temp);
-        if project.source.is_some() {
+        if project.requires_sampling() {
             serde_json::to_writer(&mut out, &file)
         } else {
             serde_json::to_writer_pretty(&mut out, &file)
@@ -202,9 +209,10 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
             primitives: &model.primitives,
             groups: &model.groups,
         };
-        if !model.brush_strokes.is_empty()
-            || !stack.valid()
-            || (model.source.is_none() && stack.primitives.is_empty())
+        if !stack.valid()
+            || (model.source.is_none()
+                && stack.primitives.is_empty()
+                && model.brush_strokes.is_empty())
         {
             continue;
         }
@@ -242,6 +250,7 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
         rows.extend((after..stack.primitives.len()).map(shape));
         let project = Project {
             source: model.source.clone().map(MeshBase),
+            brush_strokes: VolumeStrokes::new(model.brush_strokes.clone())?,
             rows,
             bake_resolution: model.resolution,
             adaptive_detail: model.adaptive_detail,
@@ -258,7 +267,9 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
         });
     }
     if recipes.is_empty() {
-        return Err("No supported SDF recipes found. Recipes with volume brush strokes cannot be imported yet.".into());
+        return Err(
+            "No supported SDF recipes found. Save an editable SDF model in OxyBrush first.".into(),
+        );
     }
     Ok(recipes)
 }
@@ -298,6 +309,7 @@ pub fn export_brush_project(project: &Project, path: &Path, name: &str) -> Resul
     let mut model = SdfModel::new(recipe.primitives, project.bake_resolution, &mesh)
         .with_styles(recipe.styles, &mesh);
     model.source = recipe.source.map(|base| base.0);
+    model.brush_strokes = recipe.brush_strokes.as_slice().to_vec();
     model.groups = recipe.groups;
     model.adaptive_detail = project.adaptive_detail;
     let mut piece = Piece::new(name, mesh);
@@ -361,26 +373,26 @@ fn sample(
         recipe.source.as_ref().map(|base| &base.0),
         recipe.stack(),
         &recipe.styles,
-        &[],
+        recipe.brush_strokes.as_slice(),
         resolution,
         adaptive_detail,
     )
 }
 
-/// Sample converted sources with the same field and styles as the final contour.
+/// Sample converted sources and volume strokes with the same field and styles as the final contour.
 /// The viewport uses OxyBrush's editable resolution ceiling.
 pub fn sampled_preview(project: &Project) -> Result<Option<oxy_mesh::Mesh>, String> {
     validate(project)?;
     sample(
         &brush_recipe(project),
-        project.bake_resolution.min(oxy_mesh::sdf::MAX_RESOLUTION),
+        project.sample_resolution(),
         project.adaptive_detail,
     )
     .map_err(String::from)
 }
 
 fn bake_mesh(project: &Project) -> Result<oxy_mesh::Mesh, String> {
-    if project.source.is_some() {
+    if project.requires_sampling() {
         return sample(
             &brush_recipe(project),
             project.bake_resolution,

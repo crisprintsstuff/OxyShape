@@ -5,7 +5,10 @@
 - Import a converted mesh from a saved OxyBrush SDF recipe, add editable
   shapes above the fixed base and preview the result while you work.
   Save the source in project v15 or export it back to an editable
-  OxyBrush project. Volume brush strokes remain unsupported.
+  OxyBrush project.
+- Keep OxyBrush volume strokes when importing a recipe, editing shapes
+  and exporting an editable project. Expand **Volume strokes** to inspect
+  the replay order. Projects with strokes use v16. Edit strokes in OxyBrush.
 
 ## [0.1.0-alpha.4](docs/releases/v0.1.0-alpha.4.md)
 

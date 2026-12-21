@@ -361,7 +361,7 @@ fn upload(viewport: &mut Viewport, id: u64, mesh: &mut oxy_mesh::Mesh) -> DrawIt
 #[test]
 #[ignore = "requires a wgpu adapter"]
 fn converted_mesh_preview_matches_glb() {
-    use oxyshape_core::{MeshBase, Row, sampled_preview, sdf::MeshSource};
+    use oxyshape_core::{MeshBase, Row, sdf::MeshSource};
     let cube = oxy_mesh::primitives::cube(2, 2.);
     let base = MeshSource::new(cube.positions.clone(), cube.triangles.clone()).unwrap();
     let mut project = Project {
@@ -384,11 +384,51 @@ fn converted_mesh_preview_matches_glb() {
         project,
         probes: vec![(0., 0., None), (0.68, 0., Some(1.))],
     };
+    compare_sampled(case);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn volume_stroke_preview_matches_glb() {
+    use oxyshape_core::{
+        VolumeStrokes,
+        sdf::{BrushOperation, BrushStroke},
+    };
+    let mut project = Project {
+        bake_resolution: 64,
+        ..Project::default()
+    };
+    project.rows.truncate(1);
+    let points = (-3..=3)
+        .map(|i| Vec3::new(-0.25, 0., i as f32 * 0.36))
+        .collect();
+    project.brush_strokes = VolumeStrokes::new(vec![
+        BrushStroke::new(BrushOperation::Subtract, 0.23, 0.05, points),
+        BrushStroke::new(
+            BrushOperation::Add,
+            0.27,
+            0.,
+            vec![Vec3::new(0.4, 0.75, 0.)],
+        ),
+    ])
+    .unwrap();
+    compare_sampled(Case {
+        name: "carved volume",
+        project,
+        probes: vec![
+            (-0.25, 0., None),
+            (0.45, 0., Some(0.825)),
+            (0.4, 0.75, Some(0.27)),
+        ],
+    });
+}
+
+fn compare_sampled(case: Case) {
     let dir = tempfile::tempdir().unwrap();
     let project = case.reopen(dir.path());
     let glb = dir.path().join("source.glb");
     bake_glb(&project, &glb, case.name).unwrap();
-    let mut preview = sampled_preview(&project).unwrap().unwrap();
+    let mut preview = oxyshape_core::sampled_preview(&project).unwrap().unwrap();
     let mut baked = case.check_glb(&glb);
     let mut viewport = Viewport::new();
     let a = upload(&mut viewport, 1, &mut preview);
