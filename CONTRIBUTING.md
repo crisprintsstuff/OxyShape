@@ -54,7 +54,15 @@ Contributions use MIT or Apache-2.0 at your option. Follow the
 4. Publishing starts **Release packages**. It builds and checks Windows
    Setup and ZIP, Linux tarball and Flatpak, and a universal macOS DMG.
    The workflow attaches the five packages and the checksum file to the
-   release. Verify the public downloads before announcing the release.
+   release. Check that the published notes match the tag and verify all
+   five public downloads against the published `SHA256SUMS.txt`.
+5. Once verification passes, include a copy-ready Discord announcement
+   in the release report. Put the entire post in one fenced Markdown
+   block so the maintainer can copy it directly into the channel.
+   Use the published notes to highlight the version, key changes and
+   any project or OxyBrush compatibility requirements. Include the
+   supported platforms, a link to the tagged GitHub Release and a
+   request for feedback. Leave posting to the maintainer.
 
 OxyStudio can list OxyShape under **Apps** once there is an installable
 prerelease with matching packages and verified checksums.
