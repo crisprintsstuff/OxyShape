@@ -34,6 +34,12 @@ axis. Adjust the mirror seam separately from the Boolean blend.
 Show symmetry guides and center pivots on the mirror plane.
 [Symmetry workflow](rfcs/0009-symmetry.md)
 
+## Linear arrays
+
+[Repeat along a line](../README.md#linear-arrays) in world or local axes.
+Keep the modifier in OxyShape or explicitly export independent copies.
+[Shared format proposal](rfcs/0014-linear-arrays.md#shared-format-proposal)
+
 ## Cutter visibility
 
 [Show cutter outlines](../README.md#cutter-outlines) for the selection

@@ -50,6 +50,7 @@ pub fn item(project: &mut Project, selection: Selection) -> Option<Item<'_>> {
                 primitive,
                 mirror,
                 style,
+                ..
             },
             None,
         ) => Some(Item::Shape(primitive, mirror, style, None)),
@@ -602,7 +603,7 @@ fn scalar(ui: &mut egui::Ui, label: &str, value: &mut f32, range: std::ops::Rang
     });
 }
 
-fn vector(
+pub(super) fn vector(
     ui: &mut egui::Ui,
     label: &str,
     value: &mut Vec3,

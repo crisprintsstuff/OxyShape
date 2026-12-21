@@ -115,7 +115,7 @@ need a mesh with vertex colors.
    Both files keep the original mesh and the stack above it. The fixed
    base uses none of the 16 shape slots. You can also bake it on its own.
 
-Converted meshes without volume strokes use **project v15**. Alpha.4 and
+Converted meshes without strokes or arrays use **project v15**. Alpha.4 and
 earlier cannot open them. The source can have up to 250,000 vertices and
 250,000 triangles. The viewport samples the result in the background
 at the selected bake resolution up to 128. A finer GLB bake can reveal
@@ -134,7 +134,7 @@ replays them after the whole stack, so a carve can cut a newly added
 shape. Mask strokes affect the strokes that follow. The viewport samples
 the result at the bake resolution up to 128.
 
-Save as **project v16** to keep the stroke history in OxyShape. Alpha.4
+Strokes use **project v16** or **v17** with [arrays](#linear-arrays). Alpha.4
 and earlier cannot open these files. To edit strokes, choose **File →
 Export editable OxyBrush project…** and open the new file in OxyBrush.
 A GLB or **Send to OxyBrush** carries only the resulting mesh.
@@ -287,6 +287,34 @@ edge or **Edges → Chamfer** for a flat bevel. Adjust **Fillet radius**
 or **Chamfer width** in model units. **Sharp** restores the original edge.
 On cylinders, the control applies to both rims. Switch to **Sharp** to
 edit the top and bottom radii independently.
+
+### Linear arrays
+
+Choose a shape, group member or group and click **Add linear array**.
+Set **Count** to the total including the original. Enter the X, Y and Z
+spacing between adjacent copies in model units. Negative values reverse
+direction. **World** keeps the step fixed as the source rotates. **Local**
+rotates it with the source. Scaling the shape or group leaves the distance
+unchanged. Press **F** to frame the result.
+
+The stack shows one row with a multiplier. Each instance acts like a copy
+immediately after the preceding one, including its Boolean, blend, color
+and [symmetry](#symmetry). Overlaps can change the result. For a circular
+pattern, use **Symmetry → Radial**. Each linear instance uses shape slots,
+up to 16 in total. A three-member group repeated four times uses 12.
+The separate limit of 192 symmetry evaluations still applies.
+
+- Uncheck **Linear array** to keep the settings and show only the source.
+- **Remove** discards the settings and keeps the source.
+- **Make independent** replaces the selected array with separate editable
+  rows. One undo restores the modifier. Arrays on members stay editable
+  when converting the parent group.
+
+Save a native **project v17** to preserve array settings, even when
+disabled. Older builds cannot open v17. **Export editable OxyBrush
+project…** asks before writing independent copies to a new file. This
+keeps the original OxyShape document unchanged. Reimport brings back the
+separate rows. The current OxyBrush format cannot store the modifier.
 
 ### Symmetry
 

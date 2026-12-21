@@ -3,7 +3,7 @@ use eframe::egui::{self, Color32, Painter, Rect, Stroke};
 use glam::{Mat3, Quat, Vec3, vec2};
 use oxy_render::Camera;
 use oxyshape_core::{
-    Axis, MirrorPlane, Project, Row, operand_symmetry,
+    Axis, MirrorPlane, Project, Row, instance_count, operand_symmetry,
     sdf::{
         BlendProfile, Group, MAX_POSITION, MAX_RADIAL_REPETITIONS, MAX_SIZE,
         MAX_SYMMETRY_EVALUATIONS, OperandSymmetry,
@@ -38,13 +38,15 @@ pub fn copy_limit(project: &Project, selection: Selection) -> u8 {
     let mut fixed = 0;
     let mut per_copy = 0;
     for (row, operand) in project.rows.iter().enumerate() {
-        let mut count = |child, copies, parent_copies| {
+        let outer_instances = instance_count(operand.array());
+        let mut count = |child, copies, parent_copies, instances| {
+            let factor = outer_instances * instances;
             if selection == Selection(row, child) {
-                per_copy += parent_copies;
+                per_copy += parent_copies * factor;
             } else if selection == Selection(row, None) {
-                per_copy += copies;
+                per_copy += copies * factor;
             } else {
-                fixed += copies * parent_copies;
+                fixed += copies * parent_copies * factor;
             }
         };
         match operand {
@@ -54,6 +56,7 @@ pub fn copy_limit(project: &Project, selection: Selection) -> u8 {
                 count(
                     None,
                     usize::from(operand_symmetry(primitive.symmetry, *mirror).copies()),
+                    1,
                     1,
                 );
             }
@@ -73,6 +76,7 @@ pub fn copy_limit(project: &Project, selection: Selection) -> u8 {
                         Some(index),
                         usize::from(operand_symmetry(m.primitive.symmetry, m.mirror).copies()),
                         outer,
+                        instance_count(m.array),
                     );
                 }
             }

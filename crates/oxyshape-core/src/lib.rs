@@ -1,10 +1,12 @@
 //! The editable OxyShape document and its interchange with OxyBrush.
 
+mod array;
 mod files;
 mod serde_fields;
 mod source;
 mod strokes;
 
+pub use array::{ArraySpace, LinearArray, instance_count};
 pub use source::MeshBase;
 pub use strokes::VolumeStrokes;
 
@@ -31,6 +33,8 @@ pub struct Member {
     #[serde(flatten, with = "PrimitiveDef")]
     pub primitive: Primitive,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub array: Option<LinearArray>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mirror: Option<MirrorPlane>,
     #[serde(default, skip_serializing_if = "style_is_default", with = "StyleDef")]
     pub style: OperandStyle,
@@ -40,6 +44,7 @@ impl From<Primitive> for Member {
     fn from(primitive: Primitive) -> Self {
         Self {
             primitive,
+            array: None,
             mirror: None,
             style: OperandStyle::default(),
         }
@@ -89,6 +94,8 @@ pub enum Row {
         #[serde(with = "PrimitiveDef")]
         primitive: Primitive,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        array: Option<LinearArray>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         mirror: Option<MirrorPlane>,
         #[serde(default, skip_serializing_if = "style_is_default", with = "StyleDef")]
         style: OperandStyle,
@@ -97,6 +104,8 @@ pub enum Row {
         #[serde(with = "GroupDef")]
         group: Group,
         members: Vec<Member>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        array: Option<LinearArray>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mirror: Option<MirrorPlane>,
         #[serde(default, skip_serializing_if = "style_is_default", with = "StyleDef")]
@@ -134,6 +143,7 @@ impl Default for Project {
             rows: vec![
                 Row::Shape {
                     primitive: Primitive::new(base, Vec3::ZERO, Operation::Add),
+                    array: None,
                     mirror: None,
                     style: OperandStyle::default(),
                 },
@@ -143,6 +153,7 @@ impl Default for Project {
                         Vec3::new(0.24, 0.0, 0.06),
                         Operation::Subtract,
                     ),
+                    array: None,
                     mirror: None,
                     style: OperandStyle::default(),
                 },
@@ -218,13 +229,7 @@ impl Project {
     }
 
     pub fn shape_count(&self) -> usize {
-        self.rows
-            .iter()
-            .map(|row| match row {
-                Row::Shape { .. } => 1,
-                Row::Group { members, .. } => members.len(),
-            })
-            .sum()
+        self.rows.iter().map(Row::slots).sum()
     }
 
     pub fn recipe(&self) -> Recipe {
@@ -233,12 +238,13 @@ impl Project {
             brush_strokes: self.brush_strokes.clone(),
             ..Recipe::default()
         };
-        for row in &self.rows {
-            match row {
+        for row in self.rows.iter().flat_map(Row::instances) {
+            match row.as_ref() {
                 Row::Shape {
                     primitive,
                     mirror,
                     style,
+                    ..
                 } => {
                     recipe.push(*primitive, *mirror, *style);
                 }
@@ -247,6 +253,7 @@ impl Project {
                     members,
                     mirror,
                     style,
+                    ..
                 } => {
                     if let Some(slot) = recipe.mirrors.groups.get_mut(recipe.groups.len()) {
                         *slot = mirror.map(MirrorPlane::axis);
@@ -256,10 +263,10 @@ impl Project {
                     }
                     recipe.groups.push(Group {
                         start: recipe.primitives.len(),
-                        count: members.len(),
+                        count: members.iter().map(|m| instance_count(m.array)).sum(),
                         ..*group
                     });
-                    for member in members {
+                    for member in members.iter().flat_map(|m| m.instances(group)) {
                         recipe.push(member.primitive, member.mirror, member.style);
                     }
                 }
@@ -269,11 +276,14 @@ impl Project {
     }
 
     pub fn valid(&self) -> bool {
+        if self.rows.len() > MAX_SHAPES
+            || !self.rows.iter().all(Row::arrays_valid)
+            || self.shape_count() > MAX_SHAPES
+        {
+            return false;
+        }
         let recipe = self.recipe();
-        self.rows.len() <= MAX_SHAPES
-            && self.shape_count() <= MAX_SHAPES
-            && (BAKE_RESOLUTIONS[0]..=oxy_vdb::model::MAX_BAKE_RESOLUTION)
-                .contains(&self.bake_resolution)
+        (BAKE_RESOLUTIONS[0]..=oxy_vdb::model::MAX_BAKE_RESOLUTION).contains(&self.bake_resolution)
             && recipe.stack().valid_with_mirrors(&recipe.mirrors)
             && recipe
                 .primitives
@@ -287,12 +297,20 @@ impl Project {
                 .all(|(g, m)| m.is_none() || g.symmetry == OperandSymmetry::None)
     }
 
+    fn fits_new_shape(&self, parent: Option<usize>) -> bool {
+        let cost = match parent.and_then(|i| self.rows.get(i)) {
+            Some(Row::Group { array, .. }) => instance_count(*array),
+            _ => 1,
+        };
+        self.shape_count() + cost <= MAX_SHAPES
+    }
+
     pub fn add(
         &mut self,
         primitive: Primitive,
         group_row: Option<usize>,
     ) -> Option<(usize, Option<usize>)> {
-        if self.shape_count() >= MAX_SHAPES || !primitive.valid() {
+        if !self.fits_new_shape(group_row) || !primitive.valid() {
             return None;
         }
         if let Some(index) = group_row
@@ -304,6 +322,7 @@ impl Project {
 
         self.rows.push(Row::Shape {
             primitive,
+            array: None,
             mirror: None,
             style: OperandStyle::default(),
         });
@@ -364,7 +383,7 @@ impl Project {
         row: usize,
         child: Option<usize>,
     ) -> Option<(usize, Option<usize>)> {
-        if self.shape_count() >= MAX_SHAPES || !primitive.valid() {
+        if !self.fits_new_shape(child.map(|_| row)) || !primitive.valid() {
             return None;
         }
         let target = self.rows.get_mut(row)?;
@@ -380,6 +399,7 @@ impl Project {
             row + 1,
             Row::Shape {
                 primitive,
+                array: None,
                 mirror: None,
                 style: OperandStyle::default(),
             },
@@ -405,7 +425,8 @@ impl Project {
             // A sphere has no rotation field. A zero-length capsule represents
             // the same scaled sphere and can retain its parent's orientation.
             if let Shape::Sphere { radius } = primitive.shape
-                && primitive.local_scale.min_element() != primitive.local_scale.max_element()
+                && (primitive.local_scale.min_element() != primitive.local_scale.max_element()
+                    || member.array.is_some_and(|a| a.space == ArraySpace::Local))
             {
                 primitive.shape = Shape::Capsule {
                     radius,
@@ -423,6 +444,7 @@ impl Project {
         }
         let promoted = Row::Shape {
             primitive,
+            array: member.array,
             mirror: member.mirror,
             style: member.style,
         };
@@ -441,11 +463,13 @@ impl Project {
         let [
             Row::Shape {
                 primitive: first,
+                array: first_array,
                 mirror: first_mirror,
                 style: first_style,
             },
             Row::Shape {
                 primitive: second,
+                array: second_array,
                 mirror: second_mirror,
                 style: second_style,
             },
@@ -471,6 +495,7 @@ impl Project {
         let members = vec![
             Member {
                 primitive: seed,
+                array: *first_array,
                 mirror: *first_mirror,
                 style: OperandStyle {
                     paint_only: false,
@@ -479,6 +504,7 @@ impl Project {
             },
             Member {
                 primitive: *second,
+                array: *second_array,
                 mirror: *second_mirror,
                 style: *second_style,
             },
@@ -488,6 +514,7 @@ impl Project {
             [Row::Group {
                 group,
                 members,
+                array: None,
                 mirror: None,
                 style: OperandStyle {
                     paint_only: first_style.paint_only,

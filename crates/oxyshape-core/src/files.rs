@@ -25,6 +25,7 @@ const SPLINE_RADII_VERSION: u32 = 13;
 const SYMMETRY_VERSION: u32 = 14;
 const MESH_SOURCE_VERSION: u32 = 15;
 const VOLUME_STROKE_VERSION: u32 = 16;
+const ARRAY_VERSION: u32 = 17;
 // Compact JSON for up to 250k positions and 250k indexed triangles.
 const MAX_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_PROJECT_BYTES: u64 = 128 * 1024;
@@ -49,7 +50,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     if bytes.len() as u64 > MAX_PROJECT_BYTES && header.version < MESH_SOURCE_VERSION {
         return Err("The OxyShape file exceeds the project size limit.".into());
     }
-    if !(BASE_VERSION..=VOLUME_STROKE_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=ARRAY_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -62,6 +63,12 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     if file.version == VOLUME_STROKE_VERSION && file.project.brush_strokes.is_empty() {
         return Err("Missing volume strokes in version 16 project.".into());
     }
+    if file.version == ARRAY_VERSION && !file.project.has_arrays() {
+        return Err("Missing linear array in version 17 project.".into());
+    }
+    if !file.project.requires_sampling() && bytes.len() as u64 > MAX_PROJECT_BYTES {
+        return Err("The OxyShape file exceeds the project size limit.".into());
+    }
     validate(&file.project)?;
     let required = project_version(&file.project);
     if file.version < required {
@@ -73,6 +80,9 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
 }
 
 fn project_version(project: &Project) -> u32 {
+    if project.has_arrays() {
+        return ARRAY_VERSION;
+    }
     if !project.brush_strokes.is_empty() {
         return VOLUME_STROKE_VERSION;
     }
@@ -220,6 +230,7 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
         // operands. Only group headers have their own index space.
         let shape = |i: usize| Row::Shape {
             primitive: stack.primitives[i],
+            array: None,
             mirror: None,
             style: model.styles.shapes[i],
         };
@@ -231,6 +242,7 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
                 .range()
                 .map(|i| Member {
                     primitive: stack.primitives[i],
+                    array: None,
                     mirror: None,
                     style: model.styles.shapes[i],
                 })
@@ -242,6 +254,7 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
                     ..*group
                 },
                 members,
+                array: None,
                 mirror: None,
                 style: model.styles.groups[index],
             });
@@ -278,6 +291,9 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
 /// resolution, which has a lower ceiling than a standalone mesh bake.
 pub fn check_brush_export(project: &Project) -> Result<(), String> {
     validate(project)?;
+    if project.has_arrays() {
+        return Err("OxyBrush cannot store linear arrays. Export independent copies or remove the arrays first.".into());
+    }
     if project.bake_resolution > oxy_mesh::sdf::MAX_RESOLUTION {
         return Err(format!(
             "Set Mesh bake resolution to {} or lower for an editable OxyBrush project.",
