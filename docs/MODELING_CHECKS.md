@@ -19,6 +19,10 @@ surface positions to within 0.02 model units.
 | Retained Push | The same three cylinders protrude to Z = 0.5. The clearance band stays open and the surrounding plate stays solid. |
 | Tapered spline | A rotated group cuts the plate with a locally stretched sweep. Its wide middle pierces both faces. Material remains above the two narrow ends. |
 | Mirrored drills | A rotated, scaled group cuts the plate on both sides of X = 0. Only the outer drill mirrors across Y = 0. Look for four holes above the centerline and two below. |
+| Radial group | A quarter turn repeats a transformed subtractive group. Eight outer holes and four inner holes pierce the plate. Material stays at the center and between each pair of outer holes. |
+| Hard mirror | Two spheres remain separate with an open center. |
+| Smooth seam | A width of 0.4 joins the two spheres. The surface on the centerline reaches Z ≈ 0.196. |
+| Chamfer seam | The same width produces a beveled join reaching Z ≈ 0.385 on the centerline. |
 
 ## Measure redraws and bakes
 

@@ -124,11 +124,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":14}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":15}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 14")
+            .contains("version 15")
     );
 }
 
@@ -1366,4 +1366,119 @@ fn moving_an_ellipsoid_out_retains_its_oriented_axes() {
     let tip =
         primitive.center + primitive.shape.rotation() * Vec3::X * primitive.local_half_size().x;
     assert!(tip.abs_diff_eq(expected, 1e-5));
+}
+
+#[test]
+fn operand_symmetry_reopens_and_imports_from_brush() {
+    use oxyshape_core::{
+        Axis,
+        sdf::{BlendProfile, OperandSymmetry},
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("copies.oxyshape");
+    let mut project = Project::default();
+    assert!(project.group_with_next(0));
+    let Row::Group { group, members, .. } = &mut project.rows[0] else {
+        unreachable!()
+    };
+    group.symmetry = OperandSymmetry::Radial {
+        axis: Axis::Y,
+        repetitions: 3,
+    };
+    group.center.x = 1.7;
+    group.degrees.y = 18.;
+    group.scale = 0.8;
+    let cutter = &mut members[1].primitive;
+    cutter.local_scale.x = 0.85;
+    cutter.blend = 0.02;
+    cutter.symmetry = OperandSymmetry::Mirror {
+        axis: Axis::Z,
+        width: 0.09,
+        profile: BlendProfile::Chamfer,
+    };
+    let p = Primitive::new(
+        Shape::Sphere { radius: 0.26 },
+        Vec3::new(0.0, 1.0, 0.0),
+        Operation::Add,
+    )
+    .with_symmetry(OperandSymmetry::Radial {
+        axis: Axis::X,
+        repetitions: 4,
+    });
+    project.add(p, None).unwrap();
+    save_project(&project, &path).unwrap();
+    let reopened = open_project(&path).unwrap();
+    assert_eq!(reopened, project);
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(json["version"], 14);
+    json["version"] = 13.into();
+    std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+    assert!(open_project(&path).unwrap_err().contains("version 14"));
+    let recipe = reopened.recipe();
+    let mesh = oxy_vdb::model::bake_stack(None, recipe.stack(), &[], 64, false)
+        .unwrap()
+        .unwrap();
+    check_brush_round_trip(&reopened, mesh, &temp.path().join("symmetry.oxb"));
+    assert_eq!(project.move_out(0, 1), Some(1));
+    let Row::Shape { primitive, .. } = &project.rows[1] else {
+        unreachable!()
+    };
+    assert_eq!(primitive.symmetry, recipe.primitives[1].symmetry);
+}
+
+#[test]
+fn invalid_symmetry_never_overwrites_the_last_valid_project() {
+    use oxyshape_core::{
+        Axis, MirrorPlane,
+        sdf::{BlendProfile, OperandSymmetry},
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("keep.oxyshape");
+    let original = Project::default();
+    save_project(&original, &path).unwrap();
+    for (legacy, symmetry) in [
+        (
+            None,
+            OperandSymmetry::Radial {
+                axis: Axis::X,
+                repetitions: 0,
+            },
+        ),
+        (
+            None,
+            OperandSymmetry::Radial {
+                axis: Axis::Z,
+                repetitions: 13,
+            },
+        ),
+        (
+            Some(MirrorPlane::Z),
+            OperandSymmetry::Radial {
+                axis: Axis::Z,
+                repetitions: 3,
+            },
+        ),
+        (
+            None,
+            OperandSymmetry::Mirror {
+                axis: Axis::Y,
+                width: -0.2,
+                profile: BlendProfile::Smooth,
+            },
+        ),
+    ] {
+        let mut edit = original.clone();
+        let Row::Shape {
+            primitive, mirror, ..
+        } = &mut edit.rows[1]
+        else {
+            unreachable!()
+        };
+        primitive.enabled = false;
+        primitive.symmetry = symmetry;
+        *mirror = legacy;
+        assert!(save_project(&edit, &path).is_err());
+        assert_eq!(open_project(&path).unwrap(), original);
+    }
 }

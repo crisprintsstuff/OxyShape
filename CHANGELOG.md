@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Repeat a shape, member or group around a world axis with **Radial**.
+  Use up to 12 copies per operand. Viewport rings mark repeated pivots
+  and cutter outlines follow the copies.
+- Adjust **Seam** to join mirrored copies with a smooth or chamfered
+  blend independently of the Boolean blend. Save the new settings in
+  project v14 and import them from OxyBrush SDFM v25.
 - See the selected mirror plane and reflected pivot in the viewport.
   Use **Center** beside the mirror axis to move the pivot onto its plane,
   or **View → Symmetry guides** to hide the overlay.

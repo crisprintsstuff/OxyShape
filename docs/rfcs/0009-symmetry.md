@@ -1,7 +1,18 @@
 # RFC 0009 · Symmetry
 
-**Status** · Mirror guides and centering implemented. Radial copies and
-mirror seam blending proposed.
+**Status** · Implemented
+
+## Choose a symmetry mode
+
+Choose **Off**, **Mirror** or **Radial** for a shape, member or group.
+Switching modes keeps the active axis. Starting from Off, Mirror uses
+X and Radial uses Y with six copies if the stack has room. Position
+the operand away from the axis for a visible ring of copies. The axis
+passes through the world origin even when the gizmo uses local axes.
+
+| Four radial copies | Smooth mirror seam |
+| --- | --- |
+| ![One cylinder cuts four holes around Y](../images/radial-cutter.png) | ![Two cutters joined across X = 0 with a seam width of 0.32 and zero Boolean blend](../images/mirror-seam.png) |
 
 ## Find the mirror plane
 
@@ -39,26 +50,57 @@ Centering changes the usual position in one undo step. It leaves the
 mirror enabled and uses the existing project format. A shape and its
 reflection can still differ when their pivots coincide.
 
-## Shared engine follow-up
+## Repeat a Boolean operand
 
-The current engine records one optional mirror axis per shape or group.
-Radial symmetry needs an axis through the world origin and a bounded
-copy count including the original. Mirror blending needs an independent
-seam width in model units, with zero preserving existing hard mirrors.
-Combine copies before applying the operand's operation to the stack.
-Keep legacy projects and SDFM imports unchanged.
+Radial symmetry rotates the transformed operand through a full turn.
+The count includes the original. A ring shows the path of the selected
+pivot and dots mark the other positions. Omit the ring when the pivot
+projects too close to the axis. Like the mirror guide, it is a reference
+for one operation. Cutter outlines show the combined placements.
 
-Coordinate these features across CPU evaluation, bounds, ray marching,
-colored bakes and SDFM interchange before exposing controls. Agree on
-limits and the order of member and group operations. Compare the
-[modeling cases](../MODELING_CHECKS.md) and time redraws and bakes with
-repeated operands.
+Use the shared engine's inverse sample transforms to construct each
+copy's world transform for the outlines. For an orthogonal transform
+the transpose is its inverse, including for a reflected frame. Transform
+the eye or view direction back into that frame to compute the silhouette.
+
+The engine combines each member's copies before applying its operation.
+It repeats the result of the entire group before applying the group's
+outer Boolean. A parent rotation never rotates the axes of symmetry.
+The editable stack keeps one row per original.
+
+Limit each radial operand to 1–12 copies and the enabled stack to 192
+primitive evaluations per sample. A group multiplies the sum of its
+enabled members' costs by its own copy count. Include legacy mirrors
+in both counts. The inspector shows the lower limit when other operands
+reduce the available budget. Reject stack edits that would exceed it,
+including re-enabling an expensive group.
+
+## Blend a reflection
+
+**Seam** joins a shape or group to its reflection using Smooth or
+Chamfer. Width is measured in model units, independent of parent scale
+and Boolean blend. At zero width the result is the original hard mirror.
+Cutter outlines show the individual tools before the join.
+
+## Compatibility and testing
+
+[OxyBrush-Beta #381](https://github.com/crisprintsstuff/OxyBrush-Beta/pull/381)
+adds operand symmetry and SDFM v25. Project v14 stores the engine setting
+on the primitive or group, even if disabled. Preserve existing hard
+mirrors in the earlier row-level `mirror` field. Reject files that supply
+both fields for one operand. Ordinary smooth-profile mirrors edited to
+zero width use the earlier format. Keep an explicit chamfer profile
+even at zero width so the next edit can restore the same join.
+
+The [modeling checks](../MODELING_CHECKS.md) compare a repeated group
+and three mirror profiles against reimported GLBs. Check the holes
+and seam depth in addition to comparing preview silhouettes.
 
 ## References
 
 The controls follow the [suite guide](../DESIGN.md) and
 [cutter outlines](0004-cutter-outlines.md). The original test model
-uses the shared [SDF transforms](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/7c4f2290df529e6b935000e5d23384a928774e02/crates/oxy-mesh/src/sdf.rs)
-and [camera](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/7c4f2290df529e6b935000e5d23384a928774e02/crates/oxy-render/src/camera.rs).
+uses the shared [SDF transforms](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/21b072595f0660dab462f50a11f08512b4628fcc/crates/oxy-mesh/src/sdf.rs)
+and [camera](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/21b072595f0660dab462f50a11f08512b4628fcc/crates/oxy-render/src/camera.rs).
 Those crates and [egui](https://docs.rs/egui/0.37.0/egui/struct.Painter.html)
 are available under MIT or Apache-2.0.

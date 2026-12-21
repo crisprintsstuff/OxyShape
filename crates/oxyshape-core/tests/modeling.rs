@@ -4,8 +4,8 @@ mod viewport;
 
 use glam::Vec3;
 use oxy_mesh::Mesh;
-use oxyshape_core::sdf::{BlendProfile, Operation, Primitive, Shape};
-use oxyshape_core::{MirrorPlane, Project, Row, bake_glb, open_project, save_project};
+use oxyshape_core::sdf::{BlendProfile, OperandSymmetry, Operation, Primitive, Shape};
+use oxyshape_core::{Axis, MirrorPlane, Project, Row, bake_glb, open_project, save_project};
 use std::path::Path;
 
 struct Case {
@@ -295,7 +295,77 @@ fn mirrored_drills() -> Case {
     case
 }
 
-fn cases() -> [Case; 9] {
+fn radial_group() -> Case {
+    let mut case = plate("radial group");
+    let drill = Shape::Cylinder {
+        radius: 0.115,
+        height: 0.9,
+        degrees: Vec3::X * 90.0,
+    };
+    let outer = Primitive::new(drill, Vec3::ZERO, Operation::Subtract)
+        .with_local_scale(Vec3::new(1.15, 1., 0.9))
+        .with_symmetry(OperandSymmetry::Mirror {
+            axis: Axis::Y,
+            width: 0.06,
+            profile: BlendProfile::Smooth,
+        });
+    let inner = Primitive::new(drill, Vec3::new(-0.2, 0.35, 0.), Operation::Add);
+    case.project.add(outer, None).unwrap();
+    case.project.add(inner, None).unwrap();
+    assert!(case.project.group_with_next(1));
+    let Row::Group { group, .. } = &mut case.project.rows[1] else {
+        unreachable!()
+    };
+    group.center = Vec3::new(0.5, 0.16, 0.);
+    group.degrees.z = 90.;
+    group.scale = 0.8;
+    group.symmetry = OperandSymmetry::Radial {
+        axis: Axis::Z,
+        repetitions: 4,
+    };
+    // Two outer holes and a single inner hole in each quadrant.
+    for (x, y) in [(0.5, 0.16), (0.5, -0.16), (0.22, 0.)] {
+        for (a, b) in [(x, y), (-y, x), (-x, -y), (y, -x)] {
+            case.probes.push((a, b, None));
+        }
+    }
+    case.probes.extend([
+        (0., 0., Some(0.2)),
+        (0.5, 0., Some(0.2)),
+        (0., 0.5, Some(0.2)),
+    ]);
+    case
+}
+
+fn mirror_seam(name: &'static str, width: f32, profile: BlendProfile, reach: f32) -> Case {
+    let mut project = Project::default();
+    project.rows.clear();
+    let sphere = Primitive::new(
+        Shape::Sphere { radius: 0.4 },
+        Vec3::X * 0.46,
+        Operation::Add,
+    )
+    .with_symmetry(OperandSymmetry::Mirror {
+        axis: Axis::X,
+        width,
+        profile,
+    });
+    project.add(sphere, None).unwrap();
+    // The two distances coincide on the seam. Smooth reduces distance by
+    // width/4 and Chamfer by width/2. Hard copies leave the center open.
+    let seam = (reach > 0.46).then(|| (reach * reach - 0.46 * 0.46).sqrt());
+    Case {
+        name,
+        project,
+        probes: vec![
+            (0., 0., seam),
+            (-0.46, 0., Some(0.4)),
+            (0.46, 0., Some(0.4)),
+        ],
+    }
+}
+
+fn cases() -> [Case; 13] {
     [
         Case {
             name: "starter",
@@ -310,6 +380,10 @@ fn cases() -> [Case; 9] {
         push_case(true),
         tapered_cut(),
         mirrored_drills(),
+        radial_group(),
+        mirror_seam("hard mirror", 0., BlendProfile::Smooth, 0.4),
+        mirror_seam("smooth seam", 0.4, BlendProfile::Smooth, 0.5),
+        mirror_seam("chamfer seam", 0.4, BlendProfile::Chamfer, 0.6),
     ]
 }
 

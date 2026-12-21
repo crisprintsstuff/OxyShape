@@ -1,5 +1,5 @@
 use super::*;
-use oxyshape_core::{Project, sdf::SplinePoints};
+use oxyshape_core::{MirrorPlane, Project, sdf::SplinePoints};
 
 fn cutters(doc: &Snapshot, mode: Outlines) -> Vec<Cutter> {
     let mut found = Vec::new();
@@ -82,7 +82,11 @@ fn grouped_cutter_uses_composed_world_transform_before_both_mirrors() {
         assert!(guide.world(Vec3::Y * half.y).distance(expected * sign) < 1e-5);
     }
     assert_eq!(
-        copies(Some(MirrorPlane::X), Some(MirrorPlane::X)).count(),
+        copies(
+            operand_symmetry(OperandSymmetry::None, Some(MirrorPlane::X)),
+            operand_symmetry(OperandSymmetry::None, Some(MirrorPlane::X))
+        )
+        .count(),
         2
     );
 }
@@ -120,7 +124,7 @@ fn contour(camera: &Camera, shape: Shape) -> Vec<Pos2> {
     let cutter = Cutter {
         primitive: Primitive::new(shape, Vec3::ZERO, Operation::Subtract),
         rotation: shape.rotation(),
-        reflection: Vec3::ONE,
+        placement: Mat3::IDENTITY,
         selected: true,
     };
     let rect = Rect::from_min_max(pos2(20., 30.), pos2(620., 430.));
@@ -243,7 +247,7 @@ fn mirrored_ellipsoid_contour_is_tangent_in_profile_space() {
     let guide = Cutter {
         primitive,
         rotation: Quat::from_rotation_y(0.7),
-        reflection: reflection(MirrorPlane::X),
+        placement: Mat3::from_diagonal(Vec3::new(-1., 1., 1.)),
         selected: true,
     };
     for orthographic in [false, true] {
@@ -256,14 +260,15 @@ fn mirrored_ellipsoid_contour_is_tangent_in_profile_space() {
         guide.paths(&camera, |points, _| {
             assert_eq!(points.len(), STEPS);
             for p in points {
-                let local = guide.rotation.conjugate() * (guide.reflection * p - primitive.center)
+                let local = guide.rotation.conjugate()
+                    * (guide.placement.transpose() * p - primitive.center)
                     / primitive.local_scale;
                 let direction = if orthographic {
                     camera.forward()
                 } else {
                     p - camera.eye()
                 };
-                let ray = guide.rotation.conjugate() * (guide.reflection * direction)
+                let ray = guide.rotation.conjugate() * (guide.placement.transpose() * direction)
                     / primitive.local_scale;
                 assert!((local.length() - 0.5).abs() < 1e-5);
                 assert!(local.dot(ray.normalize()).abs() < 1e-5);

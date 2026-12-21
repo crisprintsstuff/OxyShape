@@ -219,23 +219,45 @@ or **Chamfer width** in model units. **Sharp** restores the original edge.
 On cylinders, the control applies to both rims. Switch to **Sharp** to
 edit the top and bottom radii independently.
 
-### Mirror across a world plane
+### Symmetry
 
-Select a shape, group member, or group and choose **Mirror → X**, **Y**,
-or **Z** in its inspector. The plane passes through the world origin
-(`X = 0`, `Y = 0`, or `Z = 0`). Edit the original to move or rotate
-both halves. A group mirrors its entire result, including cuts. Press
-**F** to frame both halves and use **Mirror → Off** to remove symmetry.
+Select a shape, group member or group. Choose **Mirror** or **Radial**
+in the inspector, then choose a world axis. **Off** removes symmetry
+from that operand. Each copy follows the original. Press **F** to
+frame the result.
 
-The labeled plane shows where the reflection happens. A dot marks the
-reflected pivot when the two pivots are far enough apart on screen. If
-you select a member, you also see its group's mirror plane. Toggle
-**View → Symmetry guides** to hide these guides for the session.
+**Radial** rotates the selection around X, Y or Z through the world
+origin. Set **Copies** to the total around a full turn, including the
+original. Move the pivot away from the axis to separate the copies.
+For example, select the starter cylinder, set **Position X** to 0.55
+and set both radii to 0.14. Choose **Radial → Y** and set **Copies**
+to 4. Move one cutter and watch all four holes follow.
 
-Choose **Center** beside the active mirror axis to move the selected
-pivot onto that plane. The other two world coordinates stay fixed, even
-in a rotated or scaled group. To center a whole group, select its header.
-**Edit → Undo** restores the previous position.
+Each radial operand supports 1–12 copies without using extra stack
+slots. The stack has a separate limit of 192 active primitive
+evaluations. A four-copy group containing a six-copy member uses 24
+evaluations for that member. The inspector limits **Copies** to the
+remaining capacity. Reduce repetitions before enabling a group that
+would exceed the limit.
+
+**Mirror** reflects across a world plane through the origin. **Center**
+moves the selected pivot onto that plane, keeping its other two world
+coordinates fixed. Select a group header to center the entire group.
+Use **Edit → Undo** to restore the previous position.
+
+Set **Seam** to blend the original with its reflection. Choose **Smooth**
+for a rounded join or **Chamfer** for a bevel. Zero keeps the hard mirror.
+Seam width is in model units, even inside a scaled group. The separate
+**Blend** control joins the result to the preceding field.
+
+**View → Symmetry guides** toggles mirror planes, radial rings and
+pivot markers for the session. Cutter outlines show individual copies
+before blending. Both overlays stay out of the bake.
+
+Radial copies and blended mirrors require project v14. Before saving a
+v14 project, use **File → Save as…** to preserve the original for
+older builds. Existing hard mirrors keep their original encoding. **Import
+OxyBrush recipe…** reads symmetry from SDFM v25.
 
 ### Move on a plane
 

@@ -3,7 +3,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use oxy_io::bridge;
-use oxy_mesh::sdf::{BlendProfile, Operation, Shape, Stack};
+use oxy_mesh::sdf::{BlendProfile, OperandSymmetry, Operation, Shape, Stack};
 use serde::{Deserialize, Serialize};
 
 use crate::{Member, Project, Row};
@@ -21,6 +21,7 @@ const SHELL_VERSION: u32 = 10;
 const LOCAL_SCALE_VERSION: u32 = 11;
 const RETAINED_PUSH_VERSION: u32 = 12;
 const SPLINE_RADII_VERSION: u32 = 13;
+const SYMMETRY_VERSION: u32 = 14;
 const MAX_PROJECT_BYTES: u64 = 128 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -40,7 +41,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     }
     let header: VersionHeader =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    if !(BASE_VERSION..=SPLINE_RADII_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=SYMMETRY_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -59,6 +60,17 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
 
 fn project_version(project: &Project) -> u32 {
     let recipe = project.recipe();
+    if recipe
+        .primitives
+        .iter()
+        .any(|p| p.symmetry != OperandSymmetry::None)
+        || recipe
+            .groups
+            .iter()
+            .any(|g| g.symmetry != OperandSymmetry::None)
+    {
+        return SYMMETRY_VERSION;
+    }
     if recipe
         .primitives
         .iter()
