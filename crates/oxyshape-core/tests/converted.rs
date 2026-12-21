@@ -157,3 +157,48 @@ fn converted_mesh_replays_saved_carve_and_preserves_both_inputs() {
     export_brush_project(&reopened, &copy, "Volume").unwrap();
     assert_eq!(open_brush_recipes(&copy).unwrap()[0].project, project);
 }
+
+#[test]
+fn array_on_a_converted_mesh_keeps_the_stroke_history_once() {
+    use oxyshape_core::{ArraySpace, LinearArray, SampledPreviewCache};
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("carve.oxb");
+    brush_file(&source, true);
+    let mut project = open_brush_recipes(&source).unwrap().remove(0).project;
+    let cutter = Primitive::new(
+        Shape::Sphere { radius: 0.33 },
+        Vec3::new(2.5, 0.8, 0.8),
+        Operation::Subtract,
+    )
+    .with_array(LinearArray {
+        enabled: true,
+        count: 3,
+        spacing: Vec3::X * 0.5,
+        space: ArraySpace::World,
+    });
+    project.add(cutter, None).unwrap();
+    let mut cache = SampledPreviewCache::default();
+    cache.render(&project).unwrap().unwrap();
+    project
+        .array_mut(0, None)
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .spacing
+        .x = 0.42;
+    let preview = cache.render(&project).unwrap().unwrap();
+    let output = dir.path().join("edited.oxb");
+    export_brush_project(&project, &output, "Carve").unwrap();
+    let imported = open_brush_recipes(&output).unwrap().remove(0);
+    assert!(!imported.diverged);
+    assert_eq!(imported.project, project);
+    assert_eq!(imported.project.rows.len(), 1);
+    assert_eq!(imported.project.brush_strokes.as_slice().len(), 2);
+    let scene = oxy_doc::format::load(&output).unwrap();
+    let saved = scene.pieces[0].sdf_model.as_ref().unwrap();
+    assert!(saved.matches(&preview));
+    let copies = sampled_preview(&project.independent_copy().unwrap())
+        .unwrap()
+        .unwrap();
+    assert!(saved.matches(&copies));
+}

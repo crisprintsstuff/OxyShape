@@ -6,7 +6,8 @@ mod serde_fields;
 mod source;
 mod strokes;
 
-pub use array::{ArraySpace, LinearArray, instance_count};
+pub use array::instance_count;
+pub use oxy_mesh::sdf::{ArraySpace, LinearArray};
 pub use source::MeshBase;
 pub use strokes::VolumeStrokes;
 
@@ -32,7 +33,11 @@ pub const BAKE_RESOLUTIONS: [u32; 6] = [32, 64, 128, 256, 384, 512];
 pub struct Member {
     #[serde(flatten, with = "PrimitiveDef")]
     pub primitive: Primitive,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "serde_fields::optional_array"
+    )]
     pub array: Option<LinearArray>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mirror: Option<MirrorPlane>,
@@ -41,10 +46,10 @@ pub struct Member {
 }
 
 impl From<Primitive> for Member {
-    fn from(primitive: Primitive) -> Self {
+    fn from(mut primitive: Primitive) -> Self {
         Self {
+            array: primitive.array.take(),
             primitive,
-            array: None,
             mirror: None,
             style: OperandStyle::default(),
         }
@@ -93,7 +98,11 @@ pub enum Row {
     Shape {
         #[serde(with = "PrimitiveDef")]
         primitive: Primitive,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "serde_fields::optional_array"
+        )]
         array: Option<LinearArray>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mirror: Option<MirrorPlane>,
@@ -104,13 +113,28 @@ pub enum Row {
         #[serde(with = "GroupDef")]
         group: Group,
         members: Vec<Member>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "serde_fields::optional_array"
+        )]
         array: Option<LinearArray>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mirror: Option<MirrorPlane>,
         #[serde(default, skip_serializing_if = "style_is_default", with = "StyleDef")]
         style: OperandStyle,
     },
+}
+
+impl Row {
+    fn shape(mut primitive: Primitive, style: OperandStyle) -> Self {
+        Self::Shape {
+            array: primitive.array.take(),
+            primitive,
+            mirror: None,
+            style,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -175,7 +199,14 @@ pub struct Recipe {
 }
 
 impl Recipe {
-    fn push(&mut self, primitive: Primitive, mirror: Option<MirrorPlane>, style: OperandStyle) {
+    fn push(
+        &mut self,
+        mut primitive: Primitive,
+        array: Option<LinearArray>,
+        mirror: Option<MirrorPlane>,
+        style: OperandStyle,
+    ) {
+        primitive.array = array;
         if let Some(slot) = self.mirrors.shapes.get_mut(self.primitives.len()) {
             *slot = mirror.map(MirrorPlane::axis);
         }
@@ -238,22 +269,22 @@ impl Project {
             brush_strokes: self.brush_strokes.clone(),
             ..Recipe::default()
         };
-        for row in self.rows.iter().flat_map(Row::instances) {
-            match row.as_ref() {
+        for row in &self.rows {
+            match row {
                 Row::Shape {
                     primitive,
                     mirror,
                     style,
-                    ..
+                    array,
                 } => {
-                    recipe.push(*primitive, *mirror, *style);
+                    recipe.push(*primitive, *array, *mirror, *style);
                 }
                 Row::Group {
                     group,
                     members,
                     mirror,
                     style,
-                    ..
+                    array,
                 } => {
                     if let Some(slot) = recipe.mirrors.groups.get_mut(recipe.groups.len()) {
                         *slot = mirror.map(MirrorPlane::axis);
@@ -263,11 +294,12 @@ impl Project {
                     }
                     recipe.groups.push(Group {
                         start: recipe.primitives.len(),
-                        count: members.iter().map(|m| instance_count(m.array)).sum(),
+                        count: members.len(),
+                        array: *array,
                         ..*group
                     });
-                    for member in members.iter().flat_map(|m| m.instances(group)) {
-                        recipe.push(member.primitive, member.mirror, member.style);
+                    for member in members {
+                        recipe.push(member.primitive, member.array, member.mirror, member.style);
                     }
                 }
             }
@@ -277,7 +309,7 @@ impl Project {
 
     pub fn valid(&self) -> bool {
         if self.rows.len() > MAX_SHAPES
-            || !self.rows.iter().all(Row::arrays_valid)
+            || !self.rows.iter().all(Row::arrays_on_rows_only)
             || self.shape_count() > MAX_SHAPES
         {
             return false;
@@ -297,12 +329,29 @@ impl Project {
                 .all(|(g, m)| m.is_none() || g.symmetry == OperandSymmetry::None)
     }
 
-    fn fits_new_shape(&self, parent: Option<usize>) -> bool {
-        let cost = match parent.and_then(|i| self.rows.get(i)) {
-            Some(Row::Group { array, .. }) => instance_count(*array),
-            _ => 1,
-        };
-        self.shape_count() + cost <= MAX_SHAPES
+    // A builder can supply an array. Validate generated positions, parent
+    // repetition and symmetry together before committing the insertion.
+    fn insert_shape(
+        &mut self,
+        primitive: Primitive,
+        row: usize,
+        child: Option<usize>,
+    ) -> Option<(usize, Option<usize>)> {
+        let mut next = self.clone();
+        if let Some(index) = child {
+            let Row::Group { members, .. } = next.rows.get_mut(row)? else {
+                return None;
+            };
+            members.insert(index, primitive.into());
+        } else {
+            next.rows
+                .insert(row, Row::shape(primitive, OperandStyle::default()));
+        }
+        if !next.valid() {
+            return None;
+        }
+        *self = next;
+        Some((row, child))
     }
 
     pub fn add(
@@ -310,23 +359,12 @@ impl Project {
         primitive: Primitive,
         group_row: Option<usize>,
     ) -> Option<(usize, Option<usize>)> {
-        if !self.fits_new_shape(group_row) || !primitive.valid() {
-            return None;
-        }
         if let Some(index) = group_row
-            && let Some(Row::Group { members, .. }) = self.rows.get_mut(index)
+            && let Some(Row::Group { members, .. }) = self.rows.get(index)
         {
-            members.push(primitive.into());
-            return Some((index, Some(members.len() - 1)));
+            return self.insert_shape(primitive, index, Some(members.len()));
         }
-
-        self.rows.push(Row::Shape {
-            primitive,
-            array: None,
-            mirror: None,
-            style: OperandStyle::default(),
-        });
-        Some((self.rows.len() - 1, None))
+        self.insert_shape(primitive, self.rows.len(), None)
     }
 
     /// Copy one complete operand. The returned stack address is the new
@@ -383,28 +421,15 @@ impl Project {
         row: usize,
         child: Option<usize>,
     ) -> Option<(usize, Option<usize>)> {
-        if !self.fits_new_shape(child.map(|_| row)) || !primitive.valid() {
-            return None;
-        }
-        let target = self.rows.get_mut(row)?;
+        let target = self.rows.get(row)?;
         if let Some(index) = child {
             let Row::Group { members, .. } = target else {
                 return None;
             };
             members.get(index)?;
-            members.insert(index + 1, primitive.into());
-            return Some((row, Some(index + 1)));
+            return self.insert_shape(primitive, row, Some(index + 1));
         }
-        self.rows.insert(
-            row + 1,
-            Row::Shape {
-                primitive,
-                array: None,
-                mirror: None,
-                style: OperandStyle::default(),
-            },
-        );
-        Some((row + 1, None))
+        self.insert_shape(primitive, row + 1, None)
     }
 
     /// Promote a member immediately after its group. A standalone primitive must

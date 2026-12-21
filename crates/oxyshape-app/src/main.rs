@@ -267,9 +267,6 @@ impl OxyShapeApp {
             Action::Save | Action::SaveAs => {
                 self.save(matches!(action, Action::SaveAs));
             }
-            Action::ExportBrush if self.doc.current.project.has_arrays() => {
-                self.pending = Some(Action::ExportBrush);
-            }
             Action::Bake | Action::Send | Action::ExportBrush => self.bake(ctx, action),
             Action::Undo => {
                 if self.doc.undo() {
@@ -338,17 +335,7 @@ impl OxyShapeApp {
         if !self.enabled(action) {
             return;
         }
-        // ExportBrush reaches this point for arrays only after explicit confirmation.
-        let project =
-            if matches!(action, Action::ExportBrush) && self.doc.current.project.has_arrays() {
-                let Some(copy) = self.doc.current.project.independent_copy() else {
-                    self.status = Err("The arrays exceed the stack limits.".into());
-                    return;
-                };
-                copy
-            } else {
-                self.doc.current.project.clone()
-            };
+        let project = self.doc.current.project.clone();
         let target = if matches!(action, Action::Send) {
             let Some(path) = self.brush_path.take().or_else(bake::pick_oxybrush) else {
                 return;
@@ -699,25 +686,7 @@ impl OxyShapeApp {
 
 impl OxyShapeApp {
     fn dialogs(&mut self, ctx: &egui::Context) {
-        if let Some(Action::ExportBrush) = self.pending {
-            let response = egui::Modal::new(egui::Id::unique("export arrays")).show(ctx, |ui| {
-                ui.set_max_width(350.);
-                ui.heading("Export independent copies?");
-                ui.label("OxyBrush cannot store linear array settings. The new .oxb will contain editable copies of enabled arrays and one source for each disabled array. Your OxyShape project stays unchanged.");
-                ui.horizontal(|ui| {
-                    if ui.button("Export copies…").clicked() {
-                        return Some(true);
-                    }
-                    ui.button("Cancel").clicked().then_some(false)
-                }).inner
-            });
-            if response.inner.is_some() || response.should_close() {
-                self.pending = None;
-            }
-            if response.inner == Some(true) {
-                self.bake(ctx, Action::ExportBrush);
-            }
-        } else if let Some(next) = self.pending {
+        if let Some(next) = self.pending {
             let response = egui::Modal::new(egui::Id::unique("unsaved")).show(ctx, |ui| {
                 ui.heading("Save changes?");
                 ui.label(format!(

@@ -188,6 +188,9 @@ pub(super) struct PrimitiveDef {
     #[serde(default, skip_serializing_if = "no_symmetry", with = "SymmetryDef")]
     symmetry: OperandSymmetry,
     enabled: bool,
+    // The v17 modifier is a sibling of this operand.
+    #[serde(skip)]
+    array: Option<oxy_mesh::sdf::LinearArray>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -210,6 +213,9 @@ pub(super) struct GroupDef {
     #[serde(default, skip_serializing_if = "no_symmetry", with = "SymmetryDef")]
     symmetry: OperandSymmetry,
     enabled: bool,
+    // The v17 modifier is a sibling of this operand.
+    #[serde(skip)]
+    array: Option<oxy_mesh::sdf::LinearArray>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -223,4 +229,43 @@ pub(super) struct StyleDef {
 
 pub(super) fn style_is_default(value: &OperandStyle) -> bool {
     *value == OperandStyle::default()
+}
+
+// Keep the original v17 JSON representation of the shared array types.
+pub(super) mod optional_array {
+    use crate::{ArraySpace, LinearArray};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(remote = "ArraySpace", rename_all = "snake_case")]
+    enum Space {
+        World,
+        Local,
+    }
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(remote = "LinearArray", deny_unknown_fields)]
+    struct Array {
+        enabled: bool,
+        count: u8,
+        spacing: glam::Vec3,
+        #[serde(with = "Space")]
+        space: ArraySpace,
+    }
+
+    #[derive(Serialize, Deserialize)]
+    struct Modifier(#[serde(with = "Array")] LinearArray);
+
+    pub fn serialize<S: Serializer>(
+        value: &Option<LinearArray>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.map(Modifier).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<LinearArray>, D::Error> {
+        Ok(Option::<Modifier>::deserialize(deserializer)?.map(|m| m.0))
+    }
 }

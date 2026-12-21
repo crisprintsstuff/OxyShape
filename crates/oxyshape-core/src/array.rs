@@ -1,41 +1,16 @@
-//! Linear instances share an editable source. Only the evaluation stack and
-//! explicit conversion commands receive separate operands.
+//! The editor keeps one v17 modifier beside each source operand. The shared
+//! stack evaluates those modifiers. These iterators are for selectable
+//! outlines and explicit conversion to independent operands.
 use std::borrow::Cow;
 
 use glam::{Quat, Vec3};
-use serde::{Deserialize, Serialize};
 
-use crate::{Group, MAX_SHAPES, Member, Operation, Project, Row, sdf::MAX_POSITION};
+use crate::{ArraySpace, Group, LinearArray, MAX_SHAPES, Member, Project, Row};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ArraySpace {
-    World,
-    Local,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LinearArray {
-    pub enabled: bool,
-    pub count: u8,
-    pub spacing: Vec3,
-    pub space: ArraySpace,
-}
-
-impl LinearArray {
-    fn valid(self, operation: Operation) -> bool {
-        !matches!(operation, Operation::Shell { .. })
-            && (1..=MAX_SHAPES).contains(&usize::from(self.count))
-            && self.spacing.is_finite()
-            && self.spacing.abs().max_element() <= MAX_POSITION
-    }
-
-    fn step(self, rotation: Quat) -> Vec3 {
-        match self.space {
-            ArraySpace::World => self.spacing,
-            ArraySpace::Local => rotation * self.spacing,
-        }
+fn step(array: LinearArray, rotation: Quat) -> Vec3 {
+    match array.space {
+        ArraySpace::World => array.spacing,
+        ArraySpace::Local => rotation * array.spacing,
     }
 }
 
@@ -49,15 +24,16 @@ impl Member {
     pub fn instances(&self, parent: &Group) -> impl Iterator<Item = Self> {
         // Centers are stored before the group transform. A unit of spacing
         // must remain one model unit even in a scaled group.
-        let step = self.array.map_or(Vec3::ZERO, |a| {
+        let offset = self.array.map_or(Vec3::ZERO, |a| {
             let rotation = parent.rotation();
-            rotation.conjugate() * a.step(rotation * self.primitive.shape.rotation()) / parent.scale
+            step(a, rotation * self.primitive.shape.rotation())
         });
         (0..instance_count(self.array)).map(move |i| {
             let mut copy = *self;
             copy.array = None;
             if i != 0 {
-                copy.primitive.center += step * i as f32;
+                copy.primitive.center +=
+                    parent.rotation().conjugate() * (offset * i as f32) / parent.scale;
             }
             copy
         })
@@ -84,13 +60,13 @@ impl Row {
                 } => {
                     *array = None;
                     if i != 0 {
-                        primitive.center += a.step(primitive.shape.rotation()) * i as f32;
+                        primitive.center += step(a, primitive.shape.rotation()) * i as f32;
                     }
                 }
                 Self::Group { group, array, .. } => {
                     *array = None;
                     if i != 0 {
-                        group.center += a.step(group.rotation()) * i as f32;
+                        group.center += step(a, group.rotation()) * i as f32;
                     }
                 }
             }
@@ -106,21 +82,13 @@ impl Row {
         size * instance_count(self.array())
     }
 
-    pub(crate) fn arrays_valid(&self) -> bool {
+    // Project v17 stores modifiers on rows and members. Reject a second
+    // source of truth inside an embedded engine operand before saving.
+    pub(crate) fn arrays_on_rows_only(&self) -> bool {
         match self {
-            Self::Shape {
-                primitive, array, ..
-            } => array.is_none_or(|a| a.valid(primitive.operation)),
-            Self::Group {
-                group,
-                members,
-                array,
-                ..
-            } => {
-                array.is_none_or(|a| a.valid(group.operation))
-                    && members
-                        .iter()
-                        .all(|m| m.array.is_none_or(|a| a.valid(m.primitive.operation)))
+            Self::Shape { primitive, .. } => primitive.array.is_none(),
+            Self::Group { group, members, .. } => {
+                group.array.is_none() && members.iter().all(|m| m.primitive.array.is_none())
             }
         }
     }
@@ -185,8 +153,7 @@ impl Project {
         true
     }
 
-    /// For an explicitly requested export of editable copies. The native
-    /// project, including disabled modifier settings, remains untouched.
+    /// Materialize all copies for comparison, leaving the source editable.
     pub fn independent_copy(&self) -> Option<Self> {
         if !self.valid() {
             return None;

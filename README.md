@@ -15,7 +15,8 @@ Find the prerelease on the [Releases page](https://github.com/crisprintsstuff/Ox
 Use **File → Save as…** to keep a copy for older builds. Radial copies
 and blended mirrors require project v14, which alpha.3 and earlier cannot
 open. For editable exchange, use an OxyBrush build with SDFM v25 for
-symmetry or v26 for colors and **Color only** masks.
+symmetry or v26 for colors and **Color only** masks. The development
+build also supports [linear arrays](#linear-arrays) with SDFM v27.
 
 ## First modeling milestone
 
@@ -85,7 +86,8 @@ which solid a cut or Shell affects.
    **Tools → SDF modeling…**. Edit the stack, choose **Update model**,
    then save the OxyBrush project. Use a build that supports the recipe.
    Symmetry requires SDFM v25 or later. Editable colors and **Color only**
-   masks require SDFM v26 or later.
+   masks require SDFM v26 or later. Editable [linear arrays](#linear-arrays)
+   require SDFM v27 or later.
 3. In OxyShape, choose **File → Import OxyBrush recipe…**, open the
    saved `.oxb` and select the piece. Save the returned stack as a new
    `.oxyshape` project. If you see a warning, importing the saved recipe
@@ -310,11 +312,16 @@ The separate limit of 192 symmetry evaluations still applies.
   rows. One undo restores the modifier. Arrays on members stay editable
   when converting the parent group.
 
-Save a native **project v17** to preserve array settings, even when
-disabled. Older builds cannot open v17. **Export editable OxyBrush
-project…** asks before writing independent copies to a new file. This
-keeps the original OxyShape document unchanged. Reimport brings back the
-separate rows. The current OxyBrush format cannot store the modifier.
+Native **project v17** and editable OxyBrush **SDFM v27** both preserve
+arrays on shapes, groups and group members. **File → Export editable
+OxyBrush project…** keeps one source per operand, including disabled
+arrays and counts of one. After [editing in OxyBrush](#edit-a-stack-in-both-apps),
+import the saved recipe to adjust the same settings in OxyShape.
+
+Older OxyShape builds cannot open v17. For an older OxyBrush build,
+use **Make independent** on enabled arrays and **Remove** on disabled
+arrays before exporting a separate copy. Undo those edits to keep your
+original modifiers. Recipes without arrays keep their earlier format.
 
 ### Symmetry
 

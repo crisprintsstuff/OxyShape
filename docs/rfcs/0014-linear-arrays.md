@@ -1,6 +1,6 @@
 # RFC 0014 · Linear arrays
 
-**Status** · Implemented in OxyShape. Procedural OxyBrush exchange proposed.
+**Status** · Implemented in OxyShape with SDFM v27 exchange.
 
 ## Editing
 
@@ -34,59 +34,51 @@ blend profile, color and paint mask. Group members run in order inside
 each group, including their own arrays. This matters for overlapping
 cuts and intersections. Apply saved strokes once after the stack.
 
-Use the same instance iterators for the temporary evaluation stack,
-cutter outlines and explicit conversion. Native editing never inserts
-generated rows on its own. Check count, finite spacing and shape budget
-before evaluation. Count disabled rows toward the 16 shape slots and
-disabled arrays as one instance. Validate generated transforms and the
-192 active symmetry evaluations with the shared stack validator.
+The shared engine expands the source stack for evaluation, bounds,
+ray marching, sampled previews and baking. The editor uses the same
+placement rules for cutter outlines and **Make independent**. Check
+count, finite spacing and shape budget before evaluation. Count disabled
+rows toward the 16 shape slots and disabled arrays as one instance.
+Validate generated transforms and the 192 active symmetry evaluations
+with the shared stack validator.
 
-## Shared format proposal
+## Editable OxyBrush exchange
 
-The pinned OxyBrush crates at `e5a64e244c799794f96d99d10e04889bff87d1e1`
-lack an array field. The direct editable writer refuses arrays. With
-explicit confirmation the desktop exports an independent copy, omitting
-disabled modifier settings from the new file. The source stays editable.
+[OxyBrush-Beta #389](https://github.com/crisprintsstuff/OxyBrush-Beta/pull/389)
+adds `oxy_mesh::sdf::LinearArray` and `ArraySpace` on primitives and
+groups. Project v17 keeps the modifier on the row or member for
+compatibility. When compiling the recipe, move the settings onto the
+corresponding engine operands. On import, move them back to the row or
+member. A group range counts source primitives only. Style slots and
+legacy mirror flags follow the same source indices, even for disabled
+operands. The engine expands them together when evaluating the field.
 
-Proposed API in `oxy_mesh::sdf`, matching the OxyShape representation:
-
-```rust
-pub enum ArraySpace { World, Local }
-pub struct LinearArray {
-    pub enabled: bool,
-    pub count: u8,
-    pub spacing: glam::Vec3,
-    pub space: ArraySpace,
-}
-// Add to Primitive and Group (including primitives in groups)
-pub array: Option<LinearArray>  // default None
-// Builder on each operand
-pub fn with_array(self, array: LinearArray) -> Self
-```
-
-Use the composition above in a shared expansion path for CPU evaluation,
-bounds, oxy-render and styled oxy-vdb preview and bake. Keep the source
-recipe in oxy-doc. Add SDFM v27 if available, with optional arrays on
-primitives and groups including disabled settings. Older files default
-to None. Preserve older versions for recipes without arrays. Reject
-unknown spaces, nonfinite spacing, counts outside 1–16, illegal Shell
-carriers, invalid generated positions and excessive combined budgets.
-
-Check OxyBrush edit, update and save against explicit copies, including
-rotated and non-uniform shapes, transformed groups and members, masks,
-radial symmetry, overlap, signed and zero spacing, count limits, disabled
-arrays and old recipes. Compare CPU, GPU and baked geometry and colors.
-Verify an unexpanded SDFM round trip before switching OxyShape to that API.
+The writer uses SDFM v27 when any modifier is present. Keep enabled
+count-one, disabled and absent settings distinct. Preserve signed
+spacing even if the array is disabled. Files without arrays still use
+their earliest supported encoding. Never expand a modifier into
+editable siblings during export. Users can convert explicitly before
+export for compatibility with an older reader.
 
 ## Verification
 
-Run the locked workspace suite and the front and oblique render checks.
+The [original fixture](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/4b2bd8ece53c53a6875b73be9fc5390cb89d485c/crates/oxy-app/tests/data/linear-array-v27.oxb)
+from the MIT or Apache-2.0 licensed engine is included under its
+[MIT license](../../crates/oxyshape-core/tests/data/LICENSE-MIT).
+Run the locked suite and the front and oblique render checks.
 
 ```sh
+cargo test --locked --workspace
 cargo test --locked --release -p oxyshape-core --test modeling linear -- --include-ignored --test-threads=1
 ```
 
-Set a count, toggle the modifier, undo, convert, undo and redo. Reopen
-a saved array and export a new editable OxyBrush copy. Reimport the
-copy, check the individual transforms and compare the original native
-file with the one saved before export.
+1. Import [the fixture](../../crates/oxyshape-core/tests/data/linear-array-v27.oxb).
+   Check for a repeated group with two repeated members and three
+   standalone spheres. The five source primitives use 11 slots.
+2. Switch the group from local to world spacing, undo, redo and reopen
+   the saved native file. Export a fresh editable OxyBrush project.
+3. In an OxyBrush build with v27 support, change a member, update the
+   model and save. Import the saved recipe again. Check the group range,
+   mask, colors, count-one setting and disabled 16-count modifier.
+4. Compare the baked result with explicit copies. Verify that converting
+   the group preserves its member arrays and undo restores the group.
