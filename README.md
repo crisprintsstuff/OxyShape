@@ -2,7 +2,8 @@
 
 OxyShape is a standalone signed distance field (SDF) modeling companion to
 OxyBrush. Build models from editable primitive stacks and groups, refine the
-silhouette in a live viewport, then bake a mesh for sculpting in OxyBrush.
+silhouette in a live viewport, then [edit the stack in OxyBrush](#edit-a-stack-in-both-apps)
+or bake a mesh for sculpting.
 
 ## Testing the alpha
 
@@ -69,6 +70,31 @@ files open with all factors at 1×.
 Press **Escape** to cancel a drag. **Edit → Undo** reverses a completed
 move or group in one step. Changing the order or grouping can change
 which solid a cut or Shell affects.
+
+### Edit a stack in both apps
+
+1. Save your `.oxyshape` project. In **Mesh bake**, choose a resolution
+   of 128 or lower. Choose **File → Export editable OxyBrush project…**
+   and give the new `.oxb` a unique filename. You can keep editing while
+   OxyShape exports a snapshot. Export leaves your working file and its
+   unsaved changes alone.
+2. Open the `.oxb` in OxyBrush. With the exported piece selected, choose
+   **Tools → SDF modeling…**. Edit the stack, choose **Update model**,
+   then save the OxyBrush project. Use a build that supports the recipe.
+   For symmetry, the build needs SDFM v25.
+3. In OxyShape, choose **File → Import OxyBrush recipe…**, open the
+   saved `.oxb` and select the piece. Save the returned stack as a new
+   `.oxyshape` project. If the surface was sculpted after the model was
+   saved, the warning means you will get the earlier recipe.
+
+Each export creates a single-piece project. It cannot replace an existing
+scene. Import copies one analytic stack. Other pieces, sculpt edits,
+mesh sources and volume brush strokes stay in OxyBrush.
+
+OxyBrush's editable format cannot store **Color** or **Color only**
+settings, including those on disabled rows. Export stops if any are
+present. Use **Bake GLB…** for a colored mesh. Keep the `.oxyshape`
+file for further edits.
 
 ### Send to OxyBrush
 

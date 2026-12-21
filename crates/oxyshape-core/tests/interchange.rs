@@ -1,7 +1,9 @@
 use glam::Vec3;
 use oxy_doc::{Piece, Scene, sdf::SdfModel};
 use oxyshape_core::sdf::{Operation, Primitive, Shape};
-use oxyshape_core::{Project, Row, bake_glb, open_brush_recipes, open_project, save_project};
+use oxyshape_core::{
+    Project, Row, bake_glb, export_brush_project, open_brush_recipes, open_project, save_project,
+};
 
 fn grouped_project() -> Project {
     let mut project = Project {
@@ -1376,7 +1378,11 @@ fn operand_symmetry_reopens_and_imports_from_brush() {
     };
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("copies.oxyshape");
-    let mut project = Project::default();
+    let mut project = Project {
+        bake_resolution: 64,
+        adaptive_detail: true,
+        ..Project::default()
+    };
     assert!(project.group_with_next(0));
     let Row::Group { group, members, .. } = &mut project.rows[0] else {
         unreachable!()
@@ -1416,10 +1422,11 @@ fn operand_symmetry_reopens_and_imports_from_brush() {
     std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
     assert!(open_project(&path).unwrap_err().contains("version 14"));
     let recipe = reopened.recipe();
-    let mesh = oxy_vdb::model::bake_stack(None, recipe.stack(), &[], 64, false)
-        .unwrap()
-        .unwrap();
-    check_brush_round_trip(&reopened, mesh, &temp.path().join("symmetry.oxb"));
+    let oxb = temp.path().join("symmetry.oxb");
+    export_brush_project(&reopened, &oxb, "Symmetry").unwrap();
+    let imported = open_brush_recipes(&oxb).unwrap().pop().unwrap();
+    assert_eq!(imported.project, reopened);
+    assert!(!imported.diverged);
     assert_eq!(project.move_out(0, 1), Some(1));
     let Row::Shape { primitive, .. } = &project.rows[1] else {
         unreachable!()
@@ -1481,4 +1488,154 @@ fn invalid_symmetry_never_overwrites_the_last_valid_project() {
         assert!(save_project(&edit, &path).is_err());
         assert_eq!(open_project(&path).unwrap(), original);
     }
+}
+
+#[test]
+fn editable_export_survives_brush_edit_save_and_return() {
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("assembly copy.oxb");
+    let project = grouped_project();
+    export_brush_project(&project, &file, "Cut • 01").unwrap();
+    let mut scene = Scene::from_data(oxy_doc::format::load(&file).unwrap()).unwrap();
+    assert_eq!(scene.pieces.len(), 1);
+    let piece = scene.active();
+    let model = piece.sdf_model.as_ref().unwrap();
+    assert!(model.matches(&piece.mesh));
+    assert_eq!(model.primitives, project.recipe().primitives);
+    assert_eq!(model.groups, project.recipe().groups);
+    assert_eq!(model.resolution, 48);
+    assert_eq!(piece.name, "Cut • 01");
+    assert!(!piece.mesh.is_painted());
+
+    // Use the same draft update as Brush. Change a member, rebake and
+    // save its recipe alongside the replacement surface and a second piece.
+    let mut primitives = model.primitives.clone();
+    primitives[1].center.x += 0.1;
+    let groups = model.groups.clone();
+    let stack = oxyshape_core::sdf::Stack {
+        primitives: &primitives,
+        groups: &groups,
+    };
+    let mesh = oxy_vdb::model::bake_stack(None, stack, &[], 48, false)
+        .unwrap()
+        .unwrap();
+    let mut updated = SdfModel::new(primitives, 48, &mesh);
+    updated.groups = groups;
+    scene.pieces.push(Piece::new("Other piece", mesh.clone()));
+    let piece = &mut scene.pieces[0];
+    piece.replace_mesh(mesh);
+    piece.sdf_model = Some(Box::new(updated));
+    oxy_doc::format::save(&scene.to_data(), &file).unwrap();
+    let before = std::fs::read(&file).unwrap();
+
+    let mut recipes = open_brush_recipes(&file).unwrap();
+    assert_eq!(recipes.len(), 1);
+    let returned = recipes.pop().unwrap();
+    assert!(!returned.diverged);
+    let mut expected = project;
+    let Row::Group { members, .. } = &mut expected.rows[0] else {
+        unreachable!()
+    };
+    members[1].primitive.center.x += 0.1;
+    assert_eq!(returned.project, expected);
+    let native = temp.path().join("returned.oxyshape");
+    save_project(&returned.project, &native).unwrap();
+    assert_eq!(open_project(&native).unwrap(), expected);
+    assert!(export_brush_project(&expected, &file, "Copy").is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+
+    // A subsequent mesh-only edit must still trigger the divergence warning.
+    scene.pieces[0].mesh.positions[0].x += 0.03;
+    oxy_doc::format::save(&scene.to_data(), &file).unwrap();
+    let stale = open_brush_recipes(&file).unwrap().pop().unwrap();
+    assert!(stale.diverged);
+    assert_eq!(stale.project, expected);
+}
+
+#[test]
+fn editable_export_folds_in_legacy_mirrors_without_editing_the_project() {
+    use oxyshape_core::{
+        Axis, MirrorPlane,
+        sdf::{BlendProfile, OperandSymmetry},
+    };
+    let mut project = grouped_project();
+    let Row::Group {
+        members, mirror, ..
+    } = &mut project.rows[0]
+    else {
+        unreachable!()
+    };
+    *mirror = Some(MirrorPlane::X);
+    members[1].mirror = Some(MirrorPlane::Z);
+    let Row::Shape {
+        primitive, mirror, ..
+    } = &mut project.rows[1]
+    else {
+        unreachable!()
+    };
+    *mirror = Some(MirrorPlane::Y);
+    primitive.enabled = false;
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("mirror.OXB");
+    let before = project.clone();
+    export_brush_project(&project, &file, "Drill").unwrap();
+    assert_eq!(project, before);
+    let returned = open_brush_recipes(&file).unwrap().pop().unwrap();
+    assert!(!returned.diverged);
+    let recipe = returned.project.recipe();
+    let hard = |axis| OperandSymmetry::Mirror {
+        axis,
+        width: 0.,
+        profile: BlendProfile::Smooth,
+    };
+    assert_eq!(recipe.groups[0].symmetry, hard(Axis::X));
+    assert_eq!(recipe.primitives[1].symmetry, hard(Axis::Z));
+    assert_eq!(recipe.primitives[2].symmetry, hard(Axis::Y));
+    assert!(!recipe.primitives[2].enabled);
+    assert!(recipe.mirrors.is_empty());
+    assert_eq!(recipe.bounds(), project.recipe().bounds());
+}
+
+#[test]
+fn editable_export_rejects_lossy_or_empty_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("bad.oxb");
+    let mut project = grouped_project();
+    assert!(export_brush_project(&project, &path.with_extension("glb"), "Test").is_err());
+    project.bake_resolution = 256;
+    assert!(
+        export_brush_project(&project, &path, "Test")
+            .unwrap_err()
+            .contains("128")
+    );
+    project.bake_resolution = 32;
+    let mut colored_group = project.clone();
+    let Row::Group { style, .. } = &mut colored_group.rows[0] else {
+        unreachable!()
+    };
+    style.color = Some([1, 2, 3]);
+
+    let mut disabled_member = project.clone();
+    let Row::Group { members, .. } = &mut disabled_member.rows[0] else {
+        unreachable!()
+    };
+    members[1].primitive.enabled = false;
+    members[1].style.color = Some([255, 0, 0]);
+
+    let mut paint_only = project.clone();
+    let Row::Shape { style, .. } = &mut paint_only.rows[1] else {
+        unreachable!()
+    };
+    style.paint_only = true;
+
+    for styled in [colored_group, disabled_member, paint_only] {
+        assert!(
+            export_brush_project(&styled, &path, "Test")
+                .unwrap_err()
+                .contains("Color")
+        );
+    }
+    project.rows.clear();
+    assert!(export_brush_project(&project, &path, "Test").is_err());
+    assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
 }

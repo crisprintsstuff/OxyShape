@@ -1,14 +1,16 @@
 use std::{path::PathBuf, process::Command};
 
-use oxyshape_core::{Project, bake_brush_link, bake_glb};
+use oxyshape_core::{Project, bake_brush_link, bake_glb, export_brush_project};
 
 pub enum BakeTarget {
     Glb(PathBuf),
+    Editable(PathBuf),
     Brush(PathBuf),
 }
 
 pub enum BakeOutput {
     Glb(usize),
+    Editable(PathBuf),
     Sent { path: PathBuf, name: String },
 }
 
@@ -16,6 +18,10 @@ impl BakeTarget {
     pub fn run(self, project: &Project, name: String) -> Result<BakeOutput, String> {
         match self {
             Self::Glb(path) => bake_glb(project, &path, &name).map(BakeOutput::Glb),
+            Self::Editable(path) => {
+                export_brush_project(project, &path, &name)?;
+                Ok(BakeOutput::Editable(path))
+            }
             Self::Brush(path) => {
                 let link = bake_brush_link(project, &name)?;
                 let mut child = Command::new(&path)

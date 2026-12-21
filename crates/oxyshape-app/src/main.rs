@@ -24,7 +24,8 @@ use eframe::{
 };
 use oxyshape_core::sdf::{MAX_SHAPES, Operation};
 use oxyshape_core::{
-    BrushRecipe, PROJECT_EXTENSION, Project, Row, open_brush_recipes, open_project,
+    BrushRecipe, PROJECT_EXTENSION, Project, Row, check_brush_export, open_brush_recipes,
+    open_project,
 };
 
 use bake::{BakeOutput, BakeTarget};
@@ -46,6 +47,7 @@ enum Action {
     Close,
     Save,
     SaveAs,
+    ExportBrush,
     Bake,
     Send,
     Undo,
@@ -98,6 +100,7 @@ const FILE_ACTIONS: &[(&str, Action)] = &[
     ("Import OxyBrush recipe…", Action::Import),
     ("Save", Action::Save),
     ("Save as…", Action::SaveAs),
+    ("Export editable OxyBrush project…", Action::ExportBrush),
     ("Bake mesh for OxyBrush…", Action::Bake),
     ("Send to OxyBrush", Action::Send),
 ];
@@ -157,7 +160,7 @@ impl OxyShapeApp {
         match action {
             Action::Undo => self.doc.can_undo(),
             Action::Redo => self.doc.can_redo(),
-            Action::Bake | Action::Send => {
+            Action::Bake | Action::Send | Action::ExportBrush => {
                 self.bake.is_none() && !self.doc.current.project.rows.is_empty()
             }
             _ => true,
@@ -248,7 +251,7 @@ impl OxyShapeApp {
             Action::Save | Action::SaveAs => {
                 self.save(matches!(action, Action::SaveAs));
             }
-            Action::Bake | Action::Send => self.bake(ctx, action),
+            Action::Bake | Action::Send | Action::ExportBrush => self.bake(ctx, action),
             Action::Undo => {
                 if self.doc.undo() {
                     self.preview.change();
@@ -311,6 +314,24 @@ impl OxyShapeApp {
                 return;
             };
             bake::executable(path).map(BakeTarget::Brush)
+        } else if matches!(action, Action::ExportBrush) {
+            if let Err(error) = check_brush_export(&self.doc.current.project) {
+                self.status = Err(error);
+                return;
+            }
+            // A piece name imported from a document may contain path separators.
+            let Some(mut path) = rfd::FileDialog::new()
+                .add_filter("Editable OxyBrush project", &["oxb"])
+                .set_title("Export a new editable OxyBrush project")
+                .set_file_name("OxyShape copy.oxb")
+                .save_file()
+            else {
+                return;
+            };
+            if path.extension().is_none() {
+                path.set_extension("oxb");
+            }
+            Ok(BakeTarget::Editable(path))
         } else {
             let Some(path) = rfd::FileDialog::new()
                 .add_filter("GLB mesh", &["glb"])
@@ -352,6 +373,10 @@ impl OxyShapeApp {
                     self.status = result.map(|output| match output {
                         BakeOutput::Glb(count) => format!(
                             "Baked {count} triangles. In OxyBrush, choose File → Import mesh as piece…"
+                        ),
+                        BakeOutput::Editable(path) => format!(
+                            "Exported {}. In OxyBrush, choose Tools → SDF modeling…",
+                            path.display()
                         ),
                         BakeOutput::Sent { path, name } => {
                             self.brush_path = Some(path);
