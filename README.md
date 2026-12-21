@@ -51,6 +51,15 @@ files open with all factors at 1×.
 
 ### Organize the stack
 
+- Click the triangle beside a group to hide or show its members in the
+  stack. With two or more groups, use **Collapse all** or **Expand all**.
+  The checkbox still controls whether the group contributes to the model.
+- Collapsing the group containing the selected member selects its header.
+  Adding a member or restoring a member selection opens its group.
+  Groups start expanded when you open a project.
+- Read a shape's operation beside its name. The number on a group counts
+  member rows, including disabled rows. An array occupies one row even
+  when it uses several shape slots.
 - **Add shape** inserts directly below the selected shape. Selecting a group
   member keeps the new shape in that group. Select the group header to
   append to the group.

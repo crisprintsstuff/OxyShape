@@ -1,5 +1,8 @@
 //! Shape stack gestures. Only the release commits an edit to the document.
 
+mod groups;
+pub use groups::Groups;
+
 use crate::editor::{Selection, primitive_name};
 use eframe::egui::{self, Rect, pos2, vec2};
 use glam::Vec3;
@@ -52,7 +55,28 @@ fn array_label(name: &str, array: Option<oxyshape_core::LinearArray>) -> std::bo
     }
 }
 
-pub fn list(ui: &mut egui::Ui, project: &mut Project, selected: &mut Option<Selection>) {
+fn operation_name(operation: Operation, paint_only: bool) -> &'static str {
+    if paint_only {
+        return "Color only";
+    }
+    match operation {
+        Operation::Add => "Add",
+        Operation::Subtract => "Subtract",
+        Operation::Intersect => "Intersect",
+        Operation::Push { .. } => "Clearance cut",
+        Operation::RetainedPush { .. } => "Push",
+        Operation::Emboss { .. } => "Emboss",
+        Operation::Engrave { .. } => "Engrave",
+        Operation::Shell { .. } => "",
+    }
+}
+
+pub fn list(
+    ui: &mut egui::Ui,
+    project: &mut Project,
+    selected: &mut Option<Selection>,
+    groups: &mut Groups,
+) {
     if let Some(base) = &project.source {
         ui.strong("Converted mesh")
             .on_hover_text("Fixed source from OxyBrush. Add shapes below to edit the result.");
@@ -65,57 +89,18 @@ pub fn list(ui: &mut egui::Ui, project: &mut Project, selected: &mut Option<Sele
         ui.label("Add a shape to begin.");
         return;
     }
-    let mut targets = Vec::new();
-    for (index, row) in project.rows.iter_mut().enumerate() {
-        let parent = Selection(index, None);
-        match row {
-            Row::Shape {
-                primitive, array, ..
-            } => {
-                let rect = row_ui(
-                    ui,
-                    selected,
-                    parent,
-                    &array_label(primitive_name(primitive), *array),
-                    &mut primitive.enabled,
-                );
-                targets.push((parent, rect));
-            }
-            Row::Group {
-                group,
-                members,
-                array,
-                ..
-            } => {
-                let label = if matches!(group.operation, Operation::Shell { .. }) {
-                    "Shell (group)"
-                } else {
-                    "Group"
-                };
-                let header = row_ui(
-                    ui,
-                    selected,
-                    parent,
-                    &array_label(label, *array),
-                    &mut group.enabled,
-                );
-                let children = ui.indent(("members", index), |ui| {
-                    for (child, member) in members.iter_mut().enumerate() {
-                        let id = Selection(index, Some(child));
-                        let rect = row_ui(
-                            ui,
-                            selected,
-                            id,
-                            &array_label(primitive_name(&member.primitive), member.array),
-                            &mut member.primitive.enabled,
-                        );
-                        targets.push((id, rect));
-                    }
-                });
-                // A group and its children occupy one slot in the parent stack.
-                targets.push((parent, header.union(children.response.rect)));
-            }
-        }
+    let selection_id = ui.scope_id().with("stack_selection");
+    let reveal = ui.data_mut(|data| {
+        let previous = data.get_temp::<Option<Selection>>(selection_id);
+        data.insert_temp(selection_id, *selected);
+        previous != Some(*selected)
+    });
+    let targets = rows(ui, project, selected, groups);
+    if reveal && let Some((_, rect)) = targets.iter().find(|(id, _)| Some(*id) == *selected) {
+        // For expanded groups, reveal the header rather than the entire block.
+        let mut header = *rect;
+        header.set_height(ROW_HEIGHT);
+        ui.scroll_to_rect(header, None);
     }
     let strokes = project.brush_strokes.as_slice();
     if !strokes.is_empty() {
@@ -135,10 +120,106 @@ pub fn list(ui: &mut egui::Ui, project: &mut Project, selected: &mut Option<Sele
     if let Some(source) = egui::DragAndDrop::payload::<Selection>(ui.ctx())
         && let Some(drop) = drop_target(ui, project, *source, &targets)
         && ui.input(|i| i.pointer.primary_released())
-        && let Some(next) = drop.apply(project, *source)
+        && let Some(next) = drop.apply(project, groups, *source)
     {
         *selected = Some(next);
     }
+}
+
+fn rows(
+    ui: &mut egui::Ui,
+    project: &mut Project,
+    selected: &mut Option<Selection>,
+    groups: &Groups,
+) -> Vec<(Selection, Rect)> {
+    // Adding a member or restoring a selection can reveal a folded group.
+    if let Some(Selection(row, Some(_))) = *selected {
+        groups.at(project, row).set(false);
+    }
+    let mut targets = Vec::new();
+    let mut views = groups.iter();
+    for (index, row) in project.rows.iter_mut().enumerate() {
+        let parent = Selection(index, None);
+        match row {
+            Row::Shape {
+                primitive,
+                array,
+                style,
+                ..
+            } => {
+                let rect = row_ui(
+                    ui,
+                    selected,
+                    parent,
+                    &array_label(primitive_name(primitive), *array),
+                    operation_name(primitive.operation, style.paint_only),
+                    &mut primitive.enabled,
+                );
+                targets.push((parent, rect));
+            }
+            Row::Group {
+                group,
+                members,
+                array,
+                ..
+            } => {
+                let label = if matches!(group.operation, Operation::Shell { .. }) {
+                    "Shell (group)"
+                } else {
+                    "Group"
+                };
+                let collapsed = views.next().expect("group view");
+                let count = members.len();
+                let summary = if count == 1 {
+                    "1 member".to_owned()
+                } else {
+                    format!("{count} members")
+                };
+                let header = ui
+                    .horizontal(|ui| {
+                        if groups::disclosure(ui, collapsed)
+                            && matches!(*selected, Some(Selection(row, Some(_))) if row == index)
+                        {
+                            *selected = Some(parent);
+                        }
+                        row_ui(
+                            ui,
+                            selected,
+                            parent,
+                            &array_label(label, *array),
+                            &summary,
+                            &mut group.enabled,
+                        )
+                    })
+                    .response
+                    .rect;
+                if collapsed.get() {
+                    targets.push((parent, header));
+                    continue;
+                }
+                let children = ui.scope(|ui| {
+                    ui.spacing_mut().indent = 36.;
+                    ui.indent(("members", index), |ui| {
+                        for (child, member) in members.iter_mut().enumerate() {
+                            let id = Selection(index, Some(child));
+                            let rect = row_ui(
+                                ui,
+                                selected,
+                                id,
+                                &array_label(primitive_name(&member.primitive), member.array),
+                                operation_name(member.primitive.operation, member.style.paint_only),
+                                &mut member.primitive.enabled,
+                            );
+                            targets.push((id, rect));
+                        }
+                    });
+                });
+                // A group and its children occupy one slot in the parent stack.
+                targets.push((parent, header.union(children.response.rect)));
+            }
+        }
+    }
+    targets
 }
 
 fn stroke_name(op: BrushOperation) -> &'static str {
@@ -158,40 +239,56 @@ fn stroke_name(op: BrushOperation) -> &'static str {
     }
 }
 
+const ROW_HEIGHT: f32 = 24.;
+
 fn row_ui(
     ui: &mut egui::Ui,
     selected: &mut Option<Selection>,
     id: Selection,
     name: &str,
+    detail: &str,
     enabled: &mut bool,
 ) -> Rect {
     ui.push_id(("operand", id), |ui| {
         ui.horizontal(|ui| {
             ui.checkbox(enabled, "")
                 .on_hover_text(format!("Enable {name}"));
+            let grip = egui::Atom::paint(vec2(10., 12.), |ui, args| {
+                for y in [-4.0, 0.0, 4.0] {
+                    for x in [-2.0, 2.0] {
+                        ui.painter().circle_filled(
+                            args.rect.center() + vec2(x, y),
+                            1.2,
+                            ui.visuals().weak_text_color(),
+                        );
+                    }
+                }
+            });
             let button = egui::Button::selectable(*selected == Some(id), name)
-                .right_text("")
+                .truncate()
+                .right_text((
+                    egui::RichText::new(detail)
+                        .size(11.)
+                        .color(ui.visuals().text_color().gamma_multiply(0.82)),
+                    grip,
+                ))
                 .sense(egui::Sense::click_and_drag());
             let response = ui
-                .add_sized([ui.available_width(), 24.0], button)
+                .add_sized([ui.available_width(), ROW_HEIGHT], button)
                 .on_hover_cursor(egui::CursorIcon::Grab)
-                .on_hover_text(if id.1.is_some() {
-                    "Drag to reorder within this group"
-                } else {
-                    "Drag between rows to reorder. Drop a shape on another shape to group them."
+                .on_hover_ui(|ui| {
+                    ui.strong(format!("{name}  {detail}"));
+                    ui.label(if id.1.is_some() {
+                        "Drag to reorder within this group"
+                    } else {
+                        "Drag between rows to reorder. Drop a shape on another shape to group them."
+                    });
                 });
             if response.clicked() {
                 *selected = Some(id);
             }
             if response.drag_started_by(egui::PointerButton::Primary) {
                 response.dnd_set_drag_payload(id);
-            }
-            let grip = response.rect.right_center() - vec2(12.0, 0.0);
-            let color = ui.visuals().weak_text_color();
-            for y in [-4.0, 0.0, 4.0] {
-                for x in [-2.0, 2.0] {
-                    ui.painter().circle_filled(grip + vec2(x, y), 1.2, color);
-                }
             }
             response.rect
         })
@@ -278,17 +375,27 @@ fn drop_target(
     Some(StackDrop::Move(to))
 }
 
-pub fn step(project: &mut Project, source: Selection, direction: isize) -> Option<Selection> {
+pub fn step(
+    project: &mut Project,
+    groups: &mut Groups,
+    source: Selection,
+    direction: isize,
+) -> Option<Selection> {
     let index = source.1.unwrap_or(source.0);
-    StackDrop::Move(index.checked_add_signed(direction)?).apply(project, source)
+    StackDrop::Move(index.checked_add_signed(direction)?).apply(project, groups, source)
 }
 
 impl StackDrop {
-    fn apply(self, project: &mut Project, source: Selection) -> Option<Selection> {
+    fn apply(
+        self,
+        project: &mut Project,
+        groups: &mut Groups,
+        source: Selection,
+    ) -> Option<Selection> {
         let Selection(row, child) = source;
         match (self, child) {
             (Self::Move(to), None) => {
-                move_to(&mut project.rows, row, to)?;
+                groups.move_row(project, row, to)?;
                 Some(Selection(to, None))
             }
             (Self::Move(to), Some(index)) => {
@@ -312,6 +419,7 @@ impl StackDrop {
                     return None;
                 }
                 *project = grouped;
+                groups.insert(project, first);
                 Some(Selection(first, None))
             }
             _ => None,

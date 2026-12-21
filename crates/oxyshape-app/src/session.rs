@@ -2,12 +2,13 @@ use std::path::{Path, PathBuf};
 
 use oxyshape_core::{Project, save_project};
 
-use crate::editor::Selection;
+use crate::{editor::Selection, stack::Groups};
 
 const HISTORY_LIMIT: usize = 100;
 
 #[derive(Clone)]
 pub struct Snapshot {
+    pub groups: Groups,
     pub project: Project,
     pub selected: Option<Selection>,
     pub spline_point: usize,
@@ -17,8 +18,11 @@ impl Snapshot {
     pub fn duplicated(&self) -> Option<Self> {
         let Selection(row, child) = self.selected?;
         let mut next = self.clone();
-        let (row, child) = next.project.duplicate(row, child)?;
-        next.selected = Some(Selection(row, child));
+        let (copy, child) = next.project.duplicate(row, child)?;
+        if child.is_none() {
+            next.groups.copy_after(&next.project, row, 1);
+        }
+        next.selected = Some(Selection(copy, child));
         Some(next)
     }
 }
@@ -38,6 +42,7 @@ impl Session {
         Self {
             saved: (!dirty).then(|| project.clone()),
             current: Snapshot {
+                groups: Groups::new(&project),
                 project,
                 selected,
                 spline_point: 0,

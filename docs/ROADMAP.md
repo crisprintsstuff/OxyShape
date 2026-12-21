@@ -54,11 +54,21 @@ resolution, ambient occlusion and the detail used while navigating and editing.
 edits and refine the mesh after modeling drags.
 [Preview settings](rfcs/0003-viewport-resolution.md) · [Modeling checks](MODELING_CHECKS.md)
 
+## Proposed viewport tools
+
+1. Add Front, Back, Left, Right, Top, Bottom and Isometric views. Keep the
+   current framing when switching views so a detail stays in focus.
+2. Import reference images for individual views. Let the artist position
+   and scale each image, adjust opacity and lock it while modeling.
+   Keep references out of the baked mesh.
+
 ## Stack editing
 
 [Organize the stack](../README.md#organize-the-stack) with selection-relative
 insertion, drag reordering, drag grouping, and moving members back to the
-parent stack. [Stack editing decisions](rfcs/0002-stack-editing.md)
+parent stack. Collapse groups to see more rows and use the operation
+labels to locate cutters and color masks.
+[Stack editing decisions](rfcs/0002-stack-editing.md)
 
 [Duplicate](rfcs/0013-duplicate.md) a shape, group or member in place,
 then move the selected copy.

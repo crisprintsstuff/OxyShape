@@ -38,6 +38,30 @@ target for this gesture.
 | --- | --- |
 | ![Highlighted group target](../images/stack-hover.png) | ![Selected cylinder and Move out of group button](../images/stack-member.png) |
 
+## Collapsing groups
+
+| Alpha.5 | First group collapsed |
+| --- | --- |
+| ![Two expanded groups in the original stack](../images/stack-groups-before.png) | ![Folded group above two array members and a color mask](../images/stack-groups-after.png) |
+
+Use a triangle to collapse one group. Show **Collapse all** and
+**Expand all** above the scrolling list when there are multiple groups.
+Count direct member rows, including disabled members. Keep the expanded
+shape budget at the top of the panel. Label each shape with its operation
+so cutters and color masks are visible at a glance.
+
+A folded group still evaluates and moves as a unit. Hide its member drop
+targets. Collapsing a selected member's group selects the header, so the
+inspector always has a visible target. Reveal a newly selected member,
+including one restored by undo or redo.
+
+Store the fold state in the open editor. History snapshots share the
+state for each surviving group, so moving a group and undoing the move
+preserves later visibility changes. Duplicate and **Make independent**
+give each new group its own copy of the current state. Folding creates
+no undo step, keeps redo available and leaves saved recipes unchanged.
+Start with every group open when loading a project.
+
 ## Moving out of a group
 
 Place the member after its group, replacing the group if it becomes

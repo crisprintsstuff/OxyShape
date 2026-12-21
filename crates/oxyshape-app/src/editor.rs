@@ -147,7 +147,11 @@ pub fn shape_menu(ui: &mut egui::Ui) -> Option<Shape> {
         .find(|&shape| ui.button(shape_name(shape)).clicked())
 }
 
-pub fn remove(project: &mut Project, selected: Selection) -> Option<Selection> {
+pub fn remove(
+    project: &mut Project,
+    groups: &mut crate::stack::Groups,
+    selected: Selection,
+) -> Option<Selection> {
     let Selection(row, child) = selected;
     if let Some(index) = child
         && let Row::Group { members, .. } = &mut project.rows[row]
@@ -155,6 +159,9 @@ pub fn remove(project: &mut Project, selected: Selection) -> Option<Selection> {
     {
         members.remove(index);
         return Some(Selection(row, Some(index.min(members.len() - 1))));
+    }
+    if matches!(project.rows[row], Row::Group { .. }) {
+        groups.remove(project, row);
     }
     project.rows.remove(row);
     (!project.rows.is_empty()).then(|| Selection(row.min(project.rows.len() - 1), None))

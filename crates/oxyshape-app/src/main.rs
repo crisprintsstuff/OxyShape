@@ -444,6 +444,7 @@ impl OxyShapeApp {
         let can_duplicate = self.enabled(Action::Duplicate);
         let before = self.doc.current.clone();
         let Snapshot {
+            groups,
             project,
             selected,
             spline_point,
@@ -475,18 +476,25 @@ impl OxyShapeApp {
             });
         });
         ui.separator();
+        groups.toolbar(ui, selected);
         egui::ScrollArea::vertical()
             .id_salt("stack")
             .max_height(194.0)
             .show(ui, |ui| {
                 ui.set_min_height(77.0);
-                stack::list(ui, project, selected);
+                stack::list(ui, project, selected, groups);
             });
         ui.horizontal_wrapped(|ui| {
             if let Some(s) = *selected {
+                let index = s.1.unwrap_or(s.0);
+                let len = match (&project.rows[s.0], s.1) {
+                    (Row::Group { members, .. }, Some(_)) => members.len(),
+                    _ => project.rows.len(),
+                };
                 for (text, direction) in [("Move up", -1), ("Move down", 1)] {
-                    if ui.button(text).clicked()
-                        && let Some(next) = stack::step(project, s, direction)
+                    let can_move = index.checked_add_signed(direction).is_some_and(|i| i < len);
+                    if ui.add_enabled(can_move, egui::Button::new(text)).clicked()
+                        && let Some(next) = stack::step(project, groups, s, direction)
                     {
                         *selected = Some(next);
                     }
@@ -504,7 +512,7 @@ impl OxyShapeApp {
                     action = Some(Action::Duplicate);
                 }
                 if ui.button("Delete").clicked() {
-                    *selected = editor::remove(project, s);
+                    *selected = editor::remove(project, groups, s);
                 }
             }
         });
@@ -516,6 +524,9 @@ impl OxyShapeApp {
                         .clicked()
                     {
                         if let Some(next) = project.move_out(row, index) {
+                            if next == row {
+                                groups.remove(project, row);
+                            }
                             *selected = Some(Selection(next, None));
                         } else {
                             self.status = Err("Cannot move out. The transformed shape exceeds the standalone size or position limits.".into());
@@ -530,8 +541,9 @@ impl OxyShapeApp {
                     if ui
                         .add_enabled(can_group, egui::Button::new("Group with next"))
                         .clicked()
+                        && project.group_with_next(row)
                     {
-                        project.group_with_next(row);
+                        groups.insert(project, row);
                     }
                 }
                 if ui
@@ -558,7 +570,7 @@ impl OxyShapeApp {
             .show(ui, |ui| {
                 if let Some(s) = *selected {
                     ui.push_id(("array", s.0, s.1), |ui| {
-                        array::controls(ui, project, s);
+                        array::controls(ui, project, s, groups);
                     });
                     ui.push_id(("inspector", s.0, s.1), |ui| {
                         let limit = symmetry::copy_limit(project, s);
