@@ -7,16 +7,16 @@ or bake a mesh for sculpting.
 
 ## Testing the alpha
 
-The [0.1.0-alpha.4 notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.4.md)
-cover downloads, checksum verification, [radial copies and mirror seams](#symmetry)
-and [editing a colored stack in both apps](#edit-a-stack-in-both-apps).
+The [0.1.0-alpha.5 notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.5.md)
+cover packages, checksums and a walkthrough for [linear arrays](#linear-arrays).
+Try [duplicating a group](#organize-the-stack), [editing a converted mesh](#edit-a-converted-mesh)
+or [bringing volume strokes back from OxyBrush](#keep-volume-strokes).
 Find the prerelease on the [Releases page](https://github.com/crisprintsstuff/OxyShape/releases).
 
-Use **File → Save as…** to keep a copy for older builds. Radial copies
-and blended mirrors require project v14, which alpha.3 and earlier cannot
-open. For editable exchange, use an OxyBrush build with SDFM v25 for
-symmetry or v26 for colors and **Color only** masks. The development
-build also supports [linear arrays](#linear-arrays) with SDFM v27.
+Use **File → Save as…** to keep a copy for older builds. Alpha.4 and
+earlier cannot open projects with converted meshes (v15), volume strokes
+(v16) or linear arrays (v17). To keep arrays editable in both apps,
+use an OxyBrush build with SDFM v27 or later.
 
 ## First modeling milestone
 

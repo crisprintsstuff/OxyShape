@@ -2633,7 +2633,7 @@ dependencies = [
 
 [[package]]
 name = "oxyshape-app"
-version = "0.1.0-alpha.4"
+version = "0.1.0-alpha.5"
 dependencies = [
  "eframe",
  "glam",
@@ -2645,7 +2645,7 @@ dependencies = [
 
 [[package]]
 name = "oxyshape-core"
-version = "0.1.0-alpha.4"
+version = "0.1.0-alpha.5"
 dependencies = [
  "glam",
  "oxy-doc",
