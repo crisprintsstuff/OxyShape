@@ -4,7 +4,9 @@
 
 - Export a new editable OxyBrush project from the File menu. Update
   the stack in OxyBrush and import the saved recipe back into OxyShape.
-  Use resolution 128 or lower and a stack without operand colors.
+  Use resolution 128 or lower. Colors and **Color only** masks on shapes,
+  members and groups require an OxyBrush build with SDFM v26 support.
+  Import warns about later vertex painting as well as sculpt edits.
 - Repeat a shape, member or group around a world axis with **Radial**.
   Use up to 12 copies per operand. Viewport rings mark repeated pivots
   and cutter outlines follow the copies.

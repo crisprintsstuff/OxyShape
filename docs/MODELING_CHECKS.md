@@ -24,12 +24,27 @@ surface positions to within 0.02 model units.
 | Smooth seam | A width of 0.4 joins the two spheres. The surface on the centerline reaches Z ≈ 0.196. |
 | Chamfer seam | The same width produces a beveled join reaching Z ≈ 0.385 on the centerline. |
 
+## Editable color round trip
+
+With a wgpu adapter, run the color check separately.
+
+```sh
+cargo test --locked --workspace editable_color_preview -- --ignored --nocapture
+```
+
+The test exports a red rounded box with a mirrored blue **Color only**
+cylinder to an editable OxyBrush project. It imports the saved stack and
+checks the left stripe, the center and the right stripe in both moving
+and settled previews against the embedded mesh. The checks use dominant
+color channels so matcap shading can change brightness. They do not
+measure exact display color or frame time.
+
 ## Measure redraws and bakes
 
 On a machine with a wgpu adapter, run the opt-in test by itself.
 
 ```sh
-cargo test --locked --release -p oxyshape-core --test modeling -- --ignored --nocapture
+cargo test --locked --release -p oxyshape-core --test modeling -- --ignored --nocapture viewport::preview_and_bake
 ```
 
 Close competing workloads and keep the adapter, driver, CPU, power

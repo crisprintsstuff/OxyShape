@@ -42,16 +42,34 @@ that mesh and store the group spans, resolution and adaptive detail flag.
 A matching digest lets OxyBrush update the existing clean piece. A moved
 vertex can make a saved model stale even when triangle counts agree.
 
-Two format limits need explicit handling before choosing a path.
+SDFM stores the editable preview resolution (32–128). Mesh bakes can
+reach 512. Ask the user to lower the setting before exporting an editable
+project. Keep the full range for GLB and the mesh bridge.
 
-- SDFM stores the editable preview resolution (32–128). Mesh bakes can
-  reach 512. Ask the user to lower the setting before exporting an
-  editable project. Keep the full range for GLB and the mesh bridge.
-- SDFM v25 lacks `OperandStyles`. Dropping a color-only flag could turn
-  a paint mask into a solid or a cut. Reject all operand colors and
-  color-only settings, including disabled ones. A future shared format
-  needs per-primitive and per-group sRGB swatches and paint-only flags
-  preserved through OxyBrush draft edits, preview and rebaking.
+## Editable colors
+
+[OxyBrush-Beta #383](https://github.com/crisprintsstuff/OxyBrush-Beta/pull/383)
+adds SDFM v26. Each style holds an optional sRGB swatch and an independent
+paint-only flag. Shape and member styles use the original flat primitive
+index. Group styles use the group index. Count disabled operands in both
+arrays so that enabling them after import restores the same settings.
+The existing native project schema already stores these fields.
+
+Use `bake_stack_with_styles` to generate a surface and its vertex colors
+from the same stack. A paint mask changes colors without adding geometry
+or expanding the bake bounds. Call `SdfModel::with_styles` on that mesh
+to record which colors were generated. On import, compare the loaded
+surface and colors with the saved model. A difference in either prompts
+a warning. Import always takes swatches from the saved recipe. Separate
+vertex paint stays on the original piece in OxyBrush.
+
+Earlier SDFM versions open with empty styles. A recipe without styles
+retains its earliest compatible encoding.
+
+![Blue rounded box with a gold cylinder cut and a red Color only sphere](../images/brush-colors.png)
+
+The cylinder cuts the top of the box and colors the cut face. The sphere
+paints the front without adding a bump. Both remain editable on return.
 
 ## Verification
 
@@ -60,7 +78,11 @@ open exported scenes through the shared loader. They update a transformed
 group member, rebake, save the edited model among other pieces, import
 it into OxyShape and reopen the native project. They also exercise legacy
 mirrors, radial symmetry, adaptive detail, a stale mesh, unsupported
-settings, empty surfaces and existing destinations.
+settings, empty surfaces and existing destinations. The color checks
+compare positions and triangles with an unpainted control, probe the
+embedded vertex colors and check for a warning after separate painting.
+The [viewport check](../MODELING_CHECKS.md#editable-color-round-trip)
+compares the reimported preview to the embedded mesh.
 
 To try the [desktop workflow](../../README.md#edit-a-stack-in-both-apps),
 export the starter model and change the cylinder from Subtract to Add in
@@ -69,9 +91,9 @@ a separate editable row.
 
 ## References
 
-The shared [document codec](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/21b072595f0660dab462f50a11f08512b4628fcc/crates/oxy-doc/src/format.rs),
-[model](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/21b072595f0660dab462f50a11f08512b4628fcc/crates/oxy-doc/src/sdf.rs)
-and [draft workflow](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/21b072595f0660dab462f50a11f08512b4628fcc/crates/oxy-app/src/sdf_ui.rs)
+The shared [document codec](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/abdb50be64f192a710e1499fa05410ae8347c8c6/crates/oxy-doc/src/format.rs),
+[model](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/abdb50be64f192a710e1499fa05410ae8347c8c6/crates/oxy-doc/src/sdf.rs)
+and [draft workflow](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/abdb50be64f192a710e1499fa05410ae8347c8c6/crates/oxy-app/src/sdf_ui.rs)
 are from OxyBrush Beta (MIT or Apache-2.0). File publication uses
 [tempfile](https://docs.rs/tempfile/latest/tempfile/struct.NamedTempFile.html#method.persist_noclobber)
 (MIT or Apache-2.0). The starter model is original to OxyShape.

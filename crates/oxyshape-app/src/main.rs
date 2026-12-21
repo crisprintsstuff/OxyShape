@@ -681,7 +681,9 @@ impl OxyShapeApp {
                                 return Some(index);
                             }
                             if recipe.diverged {
-                                ui.label("The saved recipe predates edits to this piece’s mesh.");
+                                ui.label(
+                                    "This recipe excludes later sculpt or vertex paint edits.",
+                                );
                             }
                         }
                         None
