@@ -91,9 +91,9 @@ a separate editable row.
 
 ## References
 
-The shared [document codec](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/abdb50be64f192a710e1499fa05410ae8347c8c6/crates/oxy-doc/src/format.rs),
-[model](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/abdb50be64f192a710e1499fa05410ae8347c8c6/crates/oxy-doc/src/sdf.rs)
-and [draft workflow](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/abdb50be64f192a710e1499fa05410ae8347c8c6/crates/oxy-app/src/sdf_ui.rs)
+The shared [document codec](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/e5a64e244c799794f96d99d10e04889bff87d1e1/crates/oxy-doc/src/format.rs),
+[model](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/e5a64e244c799794f96d99d10e04889bff87d1e1/crates/oxy-doc/src/sdf.rs)
+and [draft workflow](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/e5a64e244c799794f96d99d10e04889bff87d1e1/crates/oxy-app/src/sdf_ui.rs)
 are from OxyBrush Beta (MIT or Apache-2.0). File publication uses
 [tempfile](https://docs.rs/tempfile/latest/tempfile/struct.NamedTempFile.html#method.persist_noclobber)
 (MIT or Apache-2.0). The starter model is original to OxyShape.
