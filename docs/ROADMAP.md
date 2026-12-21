@@ -54,13 +54,16 @@ resolution, ambient occlusion and the detail used while navigating and editing.
 edits and refine the mesh after modeling drags.
 [Preview settings](rfcs/0003-viewport-resolution.md) · [Modeling checks](MODELING_CHECKS.md)
 
-## Proposed viewport tools
+## Viewport tools
 
-1. Add Front, Back, Left, Right, Top, Bottom and Isometric views. Keep the
-   current framing when switching views so a detail stays in focus.
-2. Import reference images for individual views. Let the artist position
-   and scale each image, adjust opacity and lock it while modeling.
-   Keep references out of the baked mesh.
+[Standard views](../README.md#standard-views) align the camera with an
+axis or show an isometric view. Toggle perspective and orthographic
+projection without losing the current framing at the target.
+[Camera controls](rfcs/0016-standard-views.md)
+
+Next, import reference images for individual views. Let the artist
+position and scale each image, adjust opacity and lock it while modeling.
+Keep references out of the baked mesh.
 
 ## Stack editing
 

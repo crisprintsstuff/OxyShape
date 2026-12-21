@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Choose six axis views or Isometric in the top bar or **View → Standard
+  views**. Toggle orthographic projection with **O**. Keep the current
+  pan target and zoom while switching views.
 - Collapse individual groups or use **Collapse all** and **Expand all**
   to navigate a long stack. See member counts on group headers and
   operation labels on shapes. The stack reveals selected members and

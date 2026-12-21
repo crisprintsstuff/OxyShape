@@ -45,6 +45,16 @@ impl NativeMenu {
         let view = Submenu::new("View", true);
         add(&view, &mut actions, "Frame model", Action::Frame);
         let mut checks = Vec::new();
+        let presets = Submenu::new("Standard views", true);
+        for &(label, preset) in crate::views::VIEWS {
+            let item = CheckMenuItem::new(label, true, false, None);
+            let _ = presets.append(&item);
+            checks.push((item, Action::SetView(preset)));
+        }
+        let _ = view.append(&presets);
+        let projection = CheckMenuItem::new("Orthographic", true, false, None);
+        let _ = view.append(&projection);
+        checks.push((projection, Action::ToggleProjection));
         for &(label, action) in VIEW_TOGGLES {
             let item = CheckMenuItem::new(label, true, false, None);
             let _ = view.append(&item);

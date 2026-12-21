@@ -143,7 +143,11 @@ impl Preview {
 
     pub fn toggle_ambient_occlusion(&mut self) {
         self.ambient_occlusion = !self.ambient_occlusion;
-        // Redraw the cached scene without rebuilding it or ending motion.
+        self.redraw();
+    }
+
+    // Redraw the cached scene without rebuilding it or ending motion.
+    pub fn redraw(&mut self) {
         self.dirty = true;
     }
 
