@@ -4,11 +4,11 @@ mod files;
 mod serde_fields;
 
 use glam::{EulerRot, Vec3};
-use oxy_mesh::symmetry::Axis;
+pub use oxy_mesh::symmetry::Axis;
 pub use oxy_mesh::{Aabb, sdf};
 use sdf::{
-    BlendProfile, Group, MAX_SHAPES, OperandMirrors, OperandStyle, OperandStyles, Operation,
-    Primitive, Shape, Stack,
+    BlendProfile, Group, MAX_SHAPES, OperandMirrors, OperandStyle, OperandStyles, OperandSymmetry,
+    Operation, Primitive, Shape, Stack,
 };
 use serde::{Deserialize, Serialize};
 use serde_fields::{GroupDef, PrimitiveDef, StyleDef, style_is_default};
@@ -51,12 +51,25 @@ pub enum MirrorPlane {
 }
 
 impl MirrorPlane {
-    fn axis(self) -> Axis {
+    pub fn axis(self) -> Axis {
         match self {
             Self::X => Axis::X,
             Self::Y => Axis::Y,
             Self::Z => Axis::Z,
         }
+    }
+}
+
+/// Old projects keep the hard mirror beside the operand. Expose both
+/// encodings as one setting to the inspector and viewport.
+pub fn operand_symmetry(symmetry: OperandSymmetry, mirror: Option<MirrorPlane>) -> OperandSymmetry {
+    match (symmetry, mirror) {
+        (OperandSymmetry::None, Some(plane)) => OperandSymmetry::Mirror {
+            axis: plane.axis(),
+            width: 0.0,
+            profile: BlendProfile::Smooth,
+        },
+        _ => symmetry,
     }
 }
 
@@ -210,11 +223,22 @@ impl Project {
     }
 
     pub fn valid(&self) -> bool {
+        let recipe = self.recipe();
         self.rows.len() <= MAX_SHAPES
             && self.shape_count() <= MAX_SHAPES
             && (BAKE_RESOLUTIONS[0]..=oxy_vdb::model::MAX_BAKE_RESOLUTION)
                 .contains(&self.bake_resolution)
-            && self.recipe().stack().valid()
+            && recipe.stack().valid_with_mirrors(&recipe.mirrors)
+            && recipe
+                .primitives
+                .iter()
+                .zip(recipe.mirrors.shapes)
+                .all(|(p, m)| m.is_none() || p.symmetry == OperandSymmetry::None)
+            && recipe
+                .groups
+                .iter()
+                .zip(recipe.mirrors.groups)
+                .all(|(g, m)| m.is_none() || g.symmetry == OperandSymmetry::None)
     }
 
     pub fn add(

@@ -28,13 +28,10 @@ uniform scale for groups and one-time multipliers for base dimensions.
 
 ## Symmetry
 
-[Mirror guides and centering](../README.md#mirror-across-a-world-plane)
-show the world planes for the selection and let you move its pivot onto
-the active plane. [Symmetry workflow](rfcs/0009-symmetry.md)
-
-Next, coordinate radial copies and adjustable mirror seam blending with
-the shared engine. Check transformed groups, preview cost and baked
-geometry before enabling the new controls.
+[Mirror or repeat an operand](../README.md#symmetry) around a world
+axis. Adjust the mirror seam separately from the Boolean blend.
+Show symmetry guides and center pivots on the mirror plane.
+[Symmetry workflow](rfcs/0009-symmetry.md)
 
 ## Cutter visibility
 

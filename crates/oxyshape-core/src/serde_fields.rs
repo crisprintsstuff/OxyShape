@@ -1,7 +1,9 @@
 use glam::Vec3;
 use oxy_mesh::sdf::{
-    BlendProfile, EdgeProfile, Group, OperandStyle, Operation, Primitive, Shape, SplinePoints,
+    BlendProfile, EdgeProfile, Group, OperandStyle, OperandSymmetry, Operation, Primitive, Shape,
+    SplinePoints,
 };
+use oxy_mesh::symmetry::Axis;
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
@@ -115,6 +117,36 @@ enum BlendProfileDef {
     Chamfer,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(remote = "Axis", rename_all = "snake_case")]
+enum AxisDef {
+    X,
+    Y,
+    Z,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(remote = "OperandSymmetry", rename_all = "snake_case", tag = "kind")]
+enum SymmetryDef {
+    None,
+    Mirror {
+        #[serde(with = "AxisDef")]
+        axis: Axis,
+        width: f32,
+        #[serde(with = "BlendProfileDef")]
+        profile: BlendProfile,
+    },
+    Radial {
+        #[serde(with = "AxisDef")]
+        axis: Axis,
+        repetitions: u8,
+    },
+}
+
+fn no_symmetry(value: &OperandSymmetry) -> bool {
+    *value == OperandSymmetry::None
+}
+
 fn is_smooth(profile: &BlendProfile) -> bool {
     *profile == BlendProfile::Smooth
 }
@@ -153,6 +185,8 @@ pub(super) struct PrimitiveDef {
     blend: f32,
     #[serde(default, skip_serializing_if = "is_smooth", with = "BlendProfileDef")]
     blend_profile: BlendProfile,
+    #[serde(default, skip_serializing_if = "no_symmetry", with = "SymmetryDef")]
+    symmetry: OperandSymmetry,
     enabled: bool,
 }
 
@@ -173,6 +207,8 @@ pub(super) struct GroupDef {
     blend: f32,
     #[serde(default, skip_serializing_if = "is_smooth", with = "BlendProfileDef")]
     blend_profile: BlendProfile,
+    #[serde(default, skip_serializing_if = "no_symmetry", with = "SymmetryDef")]
+    symmetry: OperandSymmetry,
     enabled: bool,
 }
 

@@ -2,14 +2,14 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use eframe::egui::{Color32, Painter, Pos2, Rect, Stroke, pos2};
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec3};
 use oxy_render::Camera;
 use oxyshape_core::{
-    MirrorPlane, Row,
-    sdf::{EdgeProfile, Operation, Primitive, Shape},
+    Row, operand_symmetry,
+    sdf::{EdgeProfile, OperandSymmetry, Operation, Primitive, Shape},
 };
 
-use crate::{editor::Selection, session::Snapshot};
+use crate::{editor::Selection, session::Snapshot, symmetry::copies};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Outlines {
@@ -28,7 +28,7 @@ enum Path {
 struct Cutter {
     primitive: Primitive,
     rotation: Quat,
-    reflection: Vec3,
+    placement: Mat3,
     selected: bool,
 }
 
@@ -37,15 +37,6 @@ fn cuts(op: Operation) -> bool {
         op,
         Operation::Subtract | Operation::Push { .. } | Operation::Engrave { .. }
     )
-}
-
-fn reflection(plane: MirrorPlane) -> Vec3 {
-    let normal = match plane {
-        MirrorPlane::X => Vec3::X,
-        MirrorPlane::Y => Vec3::Y,
-        MirrorPlane::Z => Vec3::Z,
-    };
-    Vec3::ONE - normal * 2.0
 }
 
 impl Outlines {
@@ -65,11 +56,14 @@ impl Outlines {
                     style,
                 } => {
                     if primitive.enabled && !style.paint_only && cuts(primitive.operation) {
-                        for sign in copies(*mirror, None) {
+                        for placement in copies(
+                            operand_symmetry(primitive.symmetry, *mirror),
+                            OperandSymmetry::None,
+                        ) {
                             draw(Cutter {
                                 primitive: *primitive,
                                 rotation: primitive.shape.rotation(),
-                                reflection: sign,
+                                placement,
                                 selected: header,
                             });
                         }
@@ -99,11 +93,14 @@ impl Outlines {
                             continue;
                         }
                         let (primitive, rotation) = group.transform_shape(p);
-                        for sign in copies(member.mirror, *mirror) {
+                        for placement in copies(
+                            operand_symmetry(p.symmetry, member.mirror),
+                            operand_symmetry(group.symmetry, *mirror),
+                        ) {
                             draw(Cutter {
                                 primitive,
                                 rotation,
-                                reflection: sign,
+                                placement,
                                 selected,
                             });
                         }
@@ -149,21 +146,6 @@ impl Outlines {
             });
         });
     }
-}
-
-// Mirrors are world planes, including when a member is inside a transformed group.
-fn copies(member: Option<MirrorPlane>, group: Option<MirrorPlane>) -> impl Iterator<Item = Vec3> {
-    let group = group.filter(|axis| Some(*axis) != member);
-    [
-        Some(Vec3::ONE),
-        member.map(reflection),
-        group.map(reflection),
-        member
-            .zip(group)
-            .map(|(a, b)| reflection(a) * reflection(b)),
-    ]
-    .into_iter()
-    .flatten()
 }
 
 // Project all samples through one camera matrix. A path crossing the eye plane
@@ -246,7 +228,7 @@ fn horizon(view: Vec3, orthographic: bool, center: Vec3, radius: f32) -> (Vec3, 
 
 impl Cutter {
     fn world(&self, point: Vec3) -> Vec3 {
-        self.reflection
+        self.placement
             * (self.primitive.center + self.rotation * (point * self.primitive.local_scale))
     }
 
@@ -254,9 +236,9 @@ impl Cutter {
         // Inverse-transform the eye (or orthographic view direction) so
         // tangent circles are computed before scaling into ellipses.
         let view = if camera.orthographic {
-            self.reflection * -camera.forward()
+            self.placement.transpose() * -camera.forward()
         } else {
-            self.reflection * camera.eye() - self.primitive.center
+            self.placement.transpose() * camera.eye() - self.primitive.center
         };
         let view = self.rotation.conjugate() * view / self.primitive.local_scale;
         let mut points = Vec::new();

@@ -158,7 +158,12 @@ pub fn remove(project: &mut Project, selected: Selection) -> Option<Selection> {
     (!project.rows.is_empty()).then(|| Selection(row.min(project.rows.len() - 1), None))
 }
 
-pub fn inspector(ui: &mut egui::Ui, mut target: Item<'_>, selected_point: &mut usize) {
+pub fn inspector(
+    ui: &mut egui::Ui,
+    mut target: Item<'_>,
+    selected_point: &mut usize,
+    copy_limit: u8,
+) {
     let operation = match &mut target {
         Item::Shape(p, ..) => &mut p.operation,
         Item::Group(g, ..) => &mut g.operation,
@@ -179,7 +184,14 @@ pub fn inspector(ui: &mut egui::Ui, mut target: Item<'_>, selected_point: &mut u
                 &mut p.blend_profile,
                 style,
             );
-            crate::symmetry::controls(ui, mirror, &mut p.center, parent);
+            crate::symmetry::controls(
+                ui,
+                mirror,
+                &mut p.symmetry,
+                &mut p.center,
+                parent,
+                copy_limit,
+            );
             position(ui, &mut p.center);
             if let Some(degrees) = p.shape.degrees_mut() {
                 vector(ui, "Rotation", degrees, -180.0..=180.0, 0.45);
@@ -196,7 +208,7 @@ pub fn inspector(ui: &mut egui::Ui, mut target: Item<'_>, selected_point: &mut u
                 &mut g.blend_profile,
                 style,
             );
-            crate::symmetry::controls(ui, mirror, &mut g.center, None);
+            crate::symmetry::controls(ui, mirror, &mut g.symmetry, &mut g.center, None, copy_limit);
             position(ui, &mut g.center);
             vector(ui, "Rotation", &mut g.degrees, -180.0..=180.0, 0.45);
             crate::scale::group_control(ui, &mut g.scale);

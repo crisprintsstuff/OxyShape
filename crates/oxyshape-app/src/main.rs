@@ -492,9 +492,12 @@ impl OxyShapeApp {
         egui::ScrollArea::vertical()
             .id_salt("properties")
             .show(ui, |ui| {
-                if let Some(s) = *selected && let Some(target) = item(project, s) {
+                if let Some(s) = *selected {
                     ui.push_id(("inspector", s.0, s.1), |ui| {
-                        editor::inspector(ui, target, spline_point);
+                        let limit = symmetry::copy_limit(project, s);
+                        if let Some(target) = item(project, s) {
+                            editor::inspector(ui, target, spline_point, limit);
+                        }
                     });
                     ui.separator();
                 }
@@ -520,6 +523,17 @@ impl OxyShapeApp {
     fn track_change(&mut self, ctx: &egui::Context, before: Snapshot) {
         let dragging = ctx.input(|i| i.pointer.primary_down());
         if before.project != self.doc.current.project {
+            // Stack edits (including enabling a group) can multiply both levels of copies.
+            // Reject the whole edit before sending an invalid stack to the renderer.
+            if !self.doc.current.project.valid() {
+                self.doc.current = before;
+                self.status = Err(format!(
+                    "Cannot apply edit. Check shape limits and reduce repetitions to stay within {} active copies.",
+                    oxyshape_core::sdf::MAX_SYMMETRY_EVALUATIONS
+                ));
+                ctx.request_repaint();
+                return;
+            }
             if before.project.rows != self.doc.current.project.rows {
                 self.preview.change();
                 if dragging {

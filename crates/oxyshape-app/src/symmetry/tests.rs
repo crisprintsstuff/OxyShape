@@ -111,3 +111,86 @@ fn center_preserves_world_tangents_and_refuses_out_of_range_members() {
     group.scale = 0.5;
     assert_eq!(centered(Vec3::ZERO, Some(&group), 0), None);
 }
+
+fn radial(axis: Axis, repetitions: u8) -> OperandSymmetry {
+    OperandSymmetry::Radial { axis, repetitions }
+}
+
+#[test]
+fn copies_transform_a_member_before_repeating_the_group() {
+    let member = radial(Axis::Z, 4);
+    let group = radial(Axis::X, 3);
+    let transforms = copies(member, group).collect::<Vec<_>>();
+    assert_eq!(transforms.len(), 12);
+    // X rotates onto Y, then the group rotates that point around X.
+    let expected = Vec3::new(0., -0.5, 3.0_f32.sqrt() * 0.5);
+    assert!((transforms[5] * Vec3::X).abs_diff_eq(expected, 1e-6));
+    for (i, transform) in transforms.iter().enumerate() {
+        let point = Vec3::new(0.2, -0.3, 0.4);
+        let sample = group.sample(*transform * point, Vec3::ZERO, (i / 4) as u8);
+        assert!(
+            member
+                .sample(sample, Vec3::ZERO, (i % 4) as u8)
+                .abs_diff_eq(point, 1e-5)
+        );
+    }
+}
+
+#[test]
+fn limit_includes_legacy_mirrors_and_excludes_disabled_copies() {
+    let mut doc = grouped();
+    let Row::Group {
+        group,
+        mirror,
+        members,
+        ..
+    } = &mut doc.project.rows[0]
+    else {
+        unreachable!()
+    };
+    *mirror = None;
+    group.symmetry = radial(Axis::Z, 12);
+    members[0].primitive.symmetry = radial(Axis::Y, 12);
+    let mut extra = members[1];
+    extra.primitive.enabled = false;
+    members.push(extra);
+    // 12 x (12 + two legacy copies) leaves room for two additional copies.
+    assert_eq!(copy_limit(&doc.project, Selection(0, Some(1))), 4);
+    assert_eq!(copy_limit(&doc.project, Selection(0, Some(2))), 12);
+    let before = doc.clone();
+    let Some(Item::Shape(p, m, ..)) = item(&mut doc.project, Selection(0, Some(1))) else {
+        unreachable!()
+    };
+    *m = None;
+    p.symmetry = radial(Axis::X, 4);
+    assert!(doc.project.valid());
+    assert_eq!(doc.project.shape_count(), 3);
+    let Row::Group { members, .. } = &mut doc.project.rows[0] else {
+        unreachable!()
+    };
+    members[2].primitive.enabled = true;
+    assert!(!doc.project.valid());
+    assert_eq!(copy_limit(&doc.project, Selection(0, None)), 10);
+    assert!(before.project.valid());
+}
+
+#[test]
+fn switching_to_radial_and_back_is_undoable() {
+    let doc = grouped();
+    let mut session = Session::new(doc.project, None, "Grouped".into(), false);
+    session.current.selected = doc.selected;
+    let before = session.current.clone();
+    let Some(Item::Shape(p, m, ..)) = item(&mut session.current.project, doc.selected.unwrap())
+    else {
+        unreachable!()
+    };
+    *m = None;
+    p.symmetry = radial(Axis::X, 5);
+    session.record(before.clone());
+    assert!(session.undo());
+    assert_eq!(session.current.project, before.project);
+    assert!(session.redo());
+    let guides = Guides::selected(&session.current).unwrap();
+    assert_eq!(guides.own, radial(Axis::X, 5));
+    assert!(guides.axes().eq([2]));
+}
