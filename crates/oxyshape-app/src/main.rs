@@ -3,6 +3,7 @@
     windows_subsystem = "windows"
 )]
 
+mod array;
 mod bake;
 mod cutters;
 mod editor;
@@ -251,6 +252,9 @@ impl OxyShapeApp {
             Action::Save | Action::SaveAs => {
                 self.save(matches!(action, Action::SaveAs));
             }
+            Action::ExportBrush if self.doc.current.project.has_arrays() => {
+                self.pending = Some(Action::ExportBrush);
+            }
             Action::Bake | Action::Send | Action::ExportBrush => self.bake(ctx, action),
             Action::Undo => {
                 if self.doc.undo() {
@@ -309,13 +313,24 @@ impl OxyShapeApp {
         if !self.enabled(action) {
             return;
         }
+        // ExportBrush reaches this point for arrays only after explicit confirmation.
+        let project =
+            if matches!(action, Action::ExportBrush) && self.doc.current.project.has_arrays() {
+                let Some(copy) = self.doc.current.project.independent_copy() else {
+                    self.status = Err("The arrays exceed the stack limits.".into());
+                    return;
+                };
+                copy
+            } else {
+                self.doc.current.project.clone()
+            };
         let target = if matches!(action, Action::Send) {
             let Some(path) = self.brush_path.take().or_else(bake::pick_oxybrush) else {
                 return;
             };
             bake::executable(path).map(BakeTarget::Brush)
         } else if matches!(action, Action::ExportBrush) {
-            if let Err(error) = check_brush_export(&self.doc.current.project) {
+            if let Err(error) = check_brush_export(&project) {
                 self.status = Err(error);
                 return;
             }
@@ -350,7 +365,6 @@ impl OxyShapeApp {
                 return;
             }
         };
-        let project = self.doc.current.project.clone();
         let name = self.doc.name.clone();
         let ctx = ctx.clone();
         let (tx, rx) = mpsc::channel();
@@ -518,6 +532,9 @@ impl OxyShapeApp {
             .id_salt("properties")
             .show(ui, |ui| {
                 if let Some(s) = *selected {
+                    ui.push_id(("array", s.0, s.1), |ui| {
+                        array::controls(ui, project, s);
+                    });
                     ui.push_id(("inspector", s.0, s.1), |ui| {
                         let limit = symmetry::copy_limit(project, s);
                         if let Some(target) = item(project, s) {
@@ -553,7 +570,7 @@ impl OxyShapeApp {
             if !self.doc.current.project.valid() {
                 self.doc.current = before;
                 self.status = Err(format!(
-                    "Cannot apply edit. Check shape limits and reduce repetitions to stay within {} active copies.",
+                    "Check positions and limits of {MAX_SHAPES} shapes and {} active symmetry copies.",
                     oxyshape_core::sdf::MAX_SYMMETRY_EVALUATIONS
                 ));
                 ctx.request_repaint();
@@ -643,7 +660,25 @@ impl OxyShapeApp {
 
 impl OxyShapeApp {
     fn dialogs(&mut self, ctx: &egui::Context) {
-        if let Some(next) = self.pending {
+        if let Some(Action::ExportBrush) = self.pending {
+            let response = egui::Modal::new(egui::Id::unique("export arrays")).show(ctx, |ui| {
+                ui.set_max_width(350.);
+                ui.heading("Export independent copies?");
+                ui.label("OxyBrush cannot store linear array settings. The new .oxb will contain editable copies of enabled arrays and one source for each disabled array. Your OxyShape project stays unchanged.");
+                ui.horizontal(|ui| {
+                    if ui.button("Export copies…").clicked() {
+                        return Some(true);
+                    }
+                    ui.button("Cancel").clicked().then_some(false)
+                }).inner
+            });
+            if response.inner.is_some() || response.should_close() {
+                self.pending = None;
+            }
+            if response.inner == Some(true) {
+                self.bake(ctx, Action::ExportBrush);
+            }
+        } else if let Some(next) = self.pending {
             let response = egui::Modal::new(egui::Id::unique("unsaved")).show(ctx, |ui| {
                 ui.heading("Save changes?");
                 ui.label(format!(

@@ -282,6 +282,7 @@ fn editable_color_preview_matches_the_embedded_mesh() {
             primitive,
             mirror,
             style,
+            ..
         },
     ] = project.rows.as_mut_slice()
     else {
@@ -356,6 +357,40 @@ fn upload(viewport: &mut Viewport, id: u64, mesh: &mut oxy_mesh::Mesh) -> DrawIt
         false,
     );
     item
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn linear_array_preview_matches_glb() {
+    let case = super::array::drills();
+    let dir = tempfile::tempdir().unwrap();
+    let glb = dir.path().join("array.glb");
+    let project = case.reopen(dir.path());
+    bake_glb(&project, &glb, case.name).unwrap();
+    let mut mesh = case.check_glb(&glb);
+    let mut viewport = Viewport::new();
+    let item = upload(&mut viewport, 1, &mut mesh);
+    for (view, yaw, pitch) in [("front", 0., 0.), ("oblique", 0.4, 0.25)] {
+        let mut camera = Camera {
+            orthographic: yaw == 0.,
+            yaw,
+            pitch,
+            ..Camera::default()
+        };
+        camera.frame(project.recipe().bounds());
+        viewport.draw(&project, &camera, false, &[item]);
+        let baked = viewport.silhouette();
+        for interactive in [true, false] {
+            viewport.draw(&project, &camera, interactive, &[]);
+            compare(
+                &case,
+                &camera,
+                &format!("{view} interactive={interactive}"),
+                &viewport.silhouette(),
+                &baked,
+            );
+        }
+    }
 }
 
 #[test]

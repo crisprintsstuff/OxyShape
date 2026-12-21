@@ -44,16 +44,23 @@ impl Outlines {
         if self == Self::Off {
             return;
         }
-        for (row, operand) in doc.project.rows.iter().enumerate() {
+        for (row, operand) in doc
+            .project
+            .rows
+            .iter()
+            .enumerate()
+            .flat_map(|(i, row)| row.instances().map(move |instance| (i, instance)))
+        {
             let header = doc.selected == Some(Selection(row, None));
             if self == Self::Selected && doc.selected.is_none_or(|s| s.0 != row) {
                 continue;
             }
-            match operand {
+            match operand.as_ref() {
                 Row::Shape {
                     primitive,
                     mirror,
                     style,
+                    ..
                 } => {
                     if primitive.enabled && !style.paint_only && cuts(primitive.operation) {
                         for placement in copies(
@@ -74,6 +81,7 @@ impl Outlines {
                     members,
                     mirror,
                     style,
+                    ..
                 } => {
                     if !group.enabled
                         || style.paint_only
@@ -81,7 +89,11 @@ impl Outlines {
                     {
                         continue;
                     }
-                    for (child, member) in members.iter().enumerate() {
+                    for (child, member) in members
+                        .iter()
+                        .enumerate()
+                        .flat_map(|(i, m)| m.instances(group).map(move |instance| (i, instance)))
+                    {
                         let selected = header || doc.selected == Some(Selection(row, Some(child)));
                         let p = member.primitive;
                         if (!selected && self == Self::Selected)

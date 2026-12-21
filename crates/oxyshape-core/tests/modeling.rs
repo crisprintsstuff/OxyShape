@@ -8,6 +8,9 @@ use oxyshape_core::sdf::{BlendProfile, OperandSymmetry, Operation, Primitive, Sh
 use oxyshape_core::{Axis, MirrorPlane, Project, Row, bake_glb, open_project, save_project};
 use std::path::Path;
 
+#[path = "modeling/array.rs"]
+mod array;
+
 struct Case {
     name: &'static str,
     project: Project,

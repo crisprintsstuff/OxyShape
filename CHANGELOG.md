@@ -8,7 +8,11 @@
   OxyBrush project.
 - Keep OxyBrush volume strokes when importing a recipe, editing shapes
   and exporting an editable project. Expand **Volume strokes** to inspect
-  the replay order. Projects with strokes use v16. Edit strokes in OxyBrush.
+  the replay order. Projects with strokes use v16 or later. Edit strokes in OxyBrush.
+- Repeat a shape, group or member with a linear array. Set world or local
+  spacing, disable the array or convert it to independent copies. Native
+  project v17 preserves the modifier. Editable OxyBrush export asks before
+  writing independent copies.
 
 ## [0.1.0-alpha.4](docs/releases/v0.1.0-alpha.4.md)
 

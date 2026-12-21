@@ -44,6 +44,14 @@ pub fn add_shape(
     Some(Selection(row, child))
 }
 
+fn array_label(name: &str, array: Option<oxyshape_core::LinearArray>) -> std::borrow::Cow<'_, str> {
+    match array {
+        Some(a) if a.enabled => format!("{name} ×{}", a.count).into(),
+        Some(_) => format!("{name} (array off)").into(),
+        None => name.into(),
+    }
+}
+
 pub fn list(ui: &mut egui::Ui, project: &mut Project, selected: &mut Option<Selection>) {
     if let Some(base) = &project.source {
         ui.strong("Converted mesh")
@@ -61,23 +69,36 @@ pub fn list(ui: &mut egui::Ui, project: &mut Project, selected: &mut Option<Sele
     for (index, row) in project.rows.iter_mut().enumerate() {
         let parent = Selection(index, None);
         match row {
-            Row::Shape { primitive, .. } => {
+            Row::Shape {
+                primitive, array, ..
+            } => {
                 let rect = row_ui(
                     ui,
                     selected,
                     parent,
-                    primitive_name(primitive),
+                    &array_label(primitive_name(primitive), *array),
                     &mut primitive.enabled,
                 );
                 targets.push((parent, rect));
             }
-            Row::Group { group, members, .. } => {
+            Row::Group {
+                group,
+                members,
+                array,
+                ..
+            } => {
                 let label = if matches!(group.operation, Operation::Shell { .. }) {
                     "Shell (group)"
                 } else {
                     "Group"
                 };
-                let header = row_ui(ui, selected, parent, label, &mut group.enabled);
+                let header = row_ui(
+                    ui,
+                    selected,
+                    parent,
+                    &array_label(label, *array),
+                    &mut group.enabled,
+                );
                 let children = ui.indent(("members", index), |ui| {
                     for (child, member) in members.iter_mut().enumerate() {
                         let id = Selection(index, Some(child));
@@ -85,7 +106,7 @@ pub fn list(ui: &mut egui::Ui, project: &mut Project, selected: &mut Option<Sele
                             ui,
                             selected,
                             id,
-                            primitive_name(&member.primitive),
+                            &array_label(primitive_name(&member.primitive), member.array),
                             &mut member.primitive.enabled,
                         );
                         targets.push((id, rect));

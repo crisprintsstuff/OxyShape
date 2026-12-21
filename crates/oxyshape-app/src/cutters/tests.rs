@@ -306,3 +306,34 @@ fn spline_guide_uses_each_radius_including_a_contained_endpoint() {
         assert!(((rect.right() - 320.) * pixel - right).abs() < 0.001);
     }
 }
+
+#[test]
+fn selected_array_member_outlines_follow_each_repeated_group() {
+    use oxyshape_core::{ArraySpace, LinearArray};
+    let mut doc = Snapshot {
+        project: Project::default(),
+        spline_point: 0,
+        selected: Some(Selection(0, Some(1))),
+    };
+    assert!(doc.project.group_with_next(0));
+    let array = |spacing| {
+        Some(LinearArray {
+            enabled: true,
+            count: 2,
+            space: ArraySpace::World,
+            spacing,
+        })
+    };
+    *doc.project.array_mut(0, None).unwrap() = array(Vec3::X);
+    *doc.project.array_mut(0, Some(1)).unwrap() = array(Vec3::Y);
+    let guides = cutters(&doc, Outlines::Selected);
+    assert_eq!(guides.len(), 4);
+    let origin = guides[0].primitive.center;
+    for (guide, offset) in guides
+        .iter()
+        .zip([Vec3::ZERO, Vec3::Y, Vec3::X, Vec3::X + Vec3::Y])
+    {
+        assert!(guide.selected);
+        assert!(guide.primitive.center.abs_diff_eq(origin + offset, 1e-5));
+    }
+}

@@ -126,11 +126,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":17}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":18}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 17")
+            .contains("version 18")
     );
 }
 
@@ -154,6 +154,7 @@ fn mirrored_intersection_reopens_and_bakes_both_sides_on_each_axis() {
                         Vec3::ZERO,
                         Operation::Add,
                     ),
+                    array: None,
                     mirror: None,
                     style: Default::default(),
                 },
@@ -166,6 +167,7 @@ fn mirrored_intersection_reopens_and_bakes_both_sides_on_each_axis() {
                             Operation::Intersect,
                         )
                     },
+                    array: None,
                     mirror: Some(plane),
                     style: Default::default(),
                 },
@@ -227,6 +229,7 @@ fn mirror_of_a_transformed_group_preserves_the_cut_in_both_copies() {
             enabled: false,
             ..cutter.primitive
         },
+        array: None,
         mirror: Some(MirrorPlane::Z),
         style: Default::default(),
     });
@@ -269,6 +272,7 @@ fn tapered_cylinders_keep_their_profile_after_save_and_glb_export() {
                     Vec3::ZERO,
                     Operation::Add,
                 ),
+                array: None,
                 mirror: None,
                 style: Default::default(),
             }],
@@ -362,6 +366,7 @@ fn fillets_and_chamfers_keep_distinct_edge_profiles_after_reopening_and_baking()
         let project = Project {
             rows: vec![Row::Shape {
                 primitive: Primitive::new(shape, Vec3::ZERO, Operation::Add),
+                array: None,
                 mirror: None,
                 style: Default::default(),
             }],
@@ -429,6 +434,7 @@ fn chamfer_booleans_keep_their_flat_join_after_save_and_glb_export() {
                     ..Group::new(0, 0, Vec3::ZERO)
                 },
                 members: vec![arm.into()],
+                array: None,
                 mirror: None,
                 style: Default::default(),
             }
@@ -440,6 +446,7 @@ fn chamfer_booleans_keep_their_flat_join_after_save_and_glb_export() {
                     blend_profile: BlendProfile::Chamfer,
                     ..arm
                 },
+                array: None,
                 mirror: None,
                 style: Default::default(),
             }
@@ -448,6 +455,7 @@ fn chamfer_booleans_keep_their_flat_join_after_save_and_glb_export() {
             rows: vec![
                 Row::Shape {
                     primitive: base,
+                    array: None,
                     mirror: None,
                     style: Default::default(),
                 },
@@ -508,6 +516,7 @@ fn spline_sweep_preserves_controls_and_bakes_a_continuous_solid() {
     let project = Project {
         rows: vec![Row::Shape {
             primitive: spline,
+            array: None,
             mirror: None,
             style: Default::default(),
         }],
@@ -553,6 +562,7 @@ fn tapered_spline_preserves_radii_in_projects_brush_recipes_and_bakes() {
     let mut project = Project {
         rows: vec![Row::Shape {
             primitive: Primitive::new(shape, Vec3::ZERO, Operation::Add),
+            array: None,
             mirror: None,
             style: Default::default(),
         }],
@@ -629,6 +639,7 @@ fn color_only_operands_keep_geometry_and_export_ordered_colors_after_reopen() {
     let mut project = Project {
         rows: vec![Row::Shape {
             primitive: base,
+            array: None,
             mirror: None,
             style: OperandStyle {
                 color: Some(red),
@@ -655,6 +666,7 @@ fn color_only_operands_keep_geometry_and_export_ordered_colors_after_reopen() {
             ..Group::new(0, 0, Vec3::ZERO)
         },
         members: vec![patch.into()],
+        array: None,
         mirror: Some(MirrorPlane::X),
         style: OperandStyle {
             color: Some(blue),
@@ -663,6 +675,7 @@ fn color_only_operands_keep_geometry_and_export_ordered_colors_after_reopen() {
     });
     project.rows.push(Row::Shape {
         primitive: Primitive::new(Shape::Sphere { radius: 0.12 }, patch.center, Operation::Add),
+        array: None,
         mirror: None,
         style: OperandStyle {
             color: Some(green),
@@ -1224,6 +1237,7 @@ fn promoted_cutter_keeps_world_transform_and_style_after_reopening() {
         primitive,
         mirror,
         style,
+        ..
     } = &project.rows[1]
     else {
         panic!()
@@ -1684,6 +1698,7 @@ fn editable_masks_preserve_surface_and_style_slots_across_disabled_rows() {
             ..Group::new(0, 0, Vec3::ZERO)
         },
         members: vec![sphere(2.).into()],
+        array: None,
         mirror: None,
         style: mask(Some([0, 0, 0])),
     });
@@ -1693,11 +1708,13 @@ fn editable_masks_preserve_surface_and_style_slots_across_disabled_rows() {
     project.rows.push(Row::Group {
         group: Group::new(0, 0, Vec3::ZERO),
         members: vec![inactive, sphere(-0.4).into()],
+        array: None,
         mirror: None,
         style: mask(Some([0, 0, 255])),
     });
     project.rows.push(Row::Shape {
         primitive: sphere(0.4),
+        array: None,
         mirror: None,
         style: mask(Some([0, 255, 0])),
     });

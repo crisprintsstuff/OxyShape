@@ -194,3 +194,37 @@ fn switching_to_radial_and_back_is_undoable() {
     assert_eq!(guides.own, radial(Axis::X, 5));
     assert!(guides.axes().eq([2]));
 }
+
+#[test]
+fn radial_limit_counts_linear_repetitions_at_both_levels() {
+    use oxyshape_core::{ArraySpace, LinearArray};
+    let mut p = Project::default();
+    assert!(p.group_with_next(0));
+    let Row::Group {
+        group,
+        members,
+        array,
+        ..
+    } = &mut p.rows[0]
+    else {
+        unreachable!()
+    };
+    let repeat = |count| {
+        Some(LinearArray {
+            enabled: true,
+            count,
+            spacing: Vec3::X,
+            space: ArraySpace::World,
+        })
+    };
+    group.symmetry = OperandSymmetry::Radial {
+        axis: Axis::Z,
+        repetitions: 4,
+    };
+    *array = repeat(4);
+    members[1].array = repeat(3);
+    // Four groups repeated four times cost 16 evaluations for the seed,
+    // plus 48 for each radial repetition of the second member.
+    assert_eq!(copy_limit(&p, Selection(0, Some(1))), 3);
+    assert_eq!(copy_limit(&p, Selection(0, None)), 12);
+}
