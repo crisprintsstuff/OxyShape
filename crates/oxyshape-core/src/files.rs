@@ -395,6 +395,29 @@ fn sample(
     )
 }
 
+/// One cache per viewport sampling tier. The shared engine checks the sampling
+/// lattice, source, geometry and stroke prefix before reusing a field.
+#[derive(Default)]
+pub struct SampledPreviewCache(oxy_vdb::model::StrokePreviewCache);
+
+impl SampledPreviewCache {
+    pub fn render(&mut self, project: &Project) -> Result<Option<oxy_mesh::Mesh>, String> {
+        validate(project)?;
+        let recipe = brush_recipe(project);
+        self.0
+            .mesh_with_styles(
+                recipe.source.as_ref().map(|base| &base.0),
+                recipe.stack(),
+                &recipe.styles,
+                recipe.brush_strokes.as_slice(),
+                None,
+                project.sample_resolution(),
+                project.adaptive_detail,
+            )
+            .map_err(String::from)
+    }
+}
+
 /// Sample converted sources and volume strokes with the same field and styles as the final contour.
 /// The viewport uses OxyBrush's editable resolution ceiling.
 pub fn sampled_preview(project: &Project) -> Result<Option<oxy_mesh::Mesh>, String> {

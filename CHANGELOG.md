@@ -15,6 +15,10 @@
   spacing, disable the array or convert it to independent copies. Native
   project v17 preserves the modifier. Editable OxyBrush export asks before
   writing independent copies.
+- Reuse sampled fields when editing colors on converted meshes and projects
+  with volume strokes. Modeling drags use a coarser preview that refines
+  automatically. Choose **View → During motion → Full detail** to keep
+  fine cuts visible throughout a drag.
 
 ## [0.1.0-alpha.4](docs/releases/v0.1.0-alpha.4.md)
 

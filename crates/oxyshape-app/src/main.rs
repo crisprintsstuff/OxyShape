@@ -617,7 +617,7 @@ impl OxyShapeApp {
             if before.project.rows != self.doc.current.project.rows {
                 self.preview.change();
                 if dragging {
-                    self.preview.motion();
+                    self.preview.edit_motion();
                 }
             }
             self.gesture.get_or_insert(before);
@@ -923,7 +923,7 @@ impl OxyShapeApp {
                 if valid && project != self.doc.current.project {
                     self.doc.current.project = project;
                     self.preview.change();
-                    self.preview.motion();
+                    self.preview.edit_motion();
                 }
             }
         } else if primary && !self.viewport_drag_cancelled {

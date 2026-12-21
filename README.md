@@ -423,7 +423,15 @@ a modeling control.
   refinement at the selected resolution.
 - **Full detail** keeps the selected resolution and detail throughout.
 
-The preview returns to the selected detail after 140 ms without movement.
+For converted meshes and projects with volume strokes, **Half resolution**
+and **Adaptive** also halve the sampling resolution during modeling drags,
+down to 32 cells. Thin features can briefly disappear. Choose **Full detail**
+to keep the full sampling grid. Camera movement reuses the displayed mesh.
+
+After 140 ms without edits, OxyShape requests the settled mesh at the bake
+resolution, up to 128 cells. The previous surface stays visible while
+**Updating sampled preview…** appears. Ray-marched previews return to the
+selected detail after 140 ms without movement.
 Gizmos and spline handles stay sharp. These settings apply for the current
 session and leave saved projects, undo history and mesh bakes unchanged.
 
