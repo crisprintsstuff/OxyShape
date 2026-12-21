@@ -5,6 +5,14 @@ use oxyshape_core::{
     sdf::{MAX_POSITION, MAX_SHAPES, OperandSymmetry, Operation},
 };
 
+fn expanded(project: &Project) -> oxyshape_core::sdf::ExpandedStack {
+    let recipe = project.recipe();
+    recipe
+        .stack()
+        .expand_arrays(recipe.mirrors, &recipe.styles)
+        .unwrap()
+}
+
 fn linear(count: u8, spacing: Vec3, space: ArraySpace) -> Option<LinearArray> {
     Some(LinearArray {
         enabled: true,
@@ -36,8 +44,8 @@ fn nonuniform_shape_rotates_local_spacing_without_scaling_or_reordering() {
     style.color = Some([9, 80, 234]);
     style.paint_only = true;
     *array = linear(3, Vec3::new(-0.2, 0.3, 0.15), Local);
-    let recipe = project.recipe();
-    assert_eq!(project.rows.len(), 2);
+    let recipe = expanded(&project);
+    assert_eq!(project.recipe().primitives.len(), 2);
     for i in 0..3 {
         let copy = recipe.primitives[i + 1];
         assert!(
@@ -52,7 +60,7 @@ fn nonuniform_shape_rotates_local_spacing_without_scaling_or_reordering() {
     slot.space = World;
     let spacing = slot.spacing;
     assert_eq!(
-        project.recipe().primitives[3].center,
+        expanded(&project).primitives[3].center,
         source.center + 2. * spacing
     );
     project
@@ -95,7 +103,8 @@ fn member_and_parent_steps_compose_in_model_units_and_survive_reopening() {
     assert!(p.valid());
     save_project(&p, &path).unwrap();
     assert_eq!(open_project(&path).unwrap(), p);
-    let recipe = p.recipe();
+    let recipe = expanded(&p);
+    assert_eq!(recipe.groups.len(), 2);
     for (i, g) in recipe.groups.iter().enumerate() {
         for j in 0..3 {
             let actual = g.to_world(recipe.primitives[g.start + 1 + j].center);
@@ -152,7 +161,8 @@ fn reject_large_or_invalid_arrays_before_expansion_and_respect_nested_symmetry()
     p.rows.truncate(1);
     *p.array_mut(0, None).unwrap() = linear(MAX_SHAPES as u8, Vec3::X, World);
     assert!(p.valid());
-    assert_eq!(p.recipe().primitives.len(), MAX_SHAPES);
+    assert_eq!(p.recipe().primitives.len(), 1);
+    assert_eq!(expanded(&p).primitives.len(), MAX_SHAPES);
     for (count, step) in [
         (0, 1.),
         (17, 0.),
@@ -205,4 +215,104 @@ fn adding_a_member_reserves_a_slot_in_every_group_instance() {
     assert_eq!(p, before);
     assert!(p.add(primitive, None).is_some());
     assert!(p.valid());
+}
+
+// Original OxyBrush fixture from #389. See RFC 0014 for provenance.
+#[test]
+fn brush_v27_round_trip_preserves_source_slots_modifiers_and_baked_colors() {
+    use oxyshape_core::{export_brush_project, open_brush_recipes, sampled_preview};
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/linear-array-v27.oxb");
+    let original = oxy_doc::format::load(&fixture).unwrap();
+    let model = original.pieces[0].sdf_model.as_ref().unwrap();
+    let imported = open_brush_recipes(&fixture).unwrap().remove(0);
+    assert!(!imported.diverged);
+    let mut project = imported.project;
+    assert_eq!(project.rows.len(), 4);
+    assert_eq!(project.shape_count(), 11);
+    let source = project.recipe();
+    assert_eq!(source.primitives.len(), 5);
+    assert_eq!(source.groups.len(), 1);
+    assert_eq!(source.groups[0].range(), 0..2);
+    assert_eq!(source.primitives, model.primitives);
+    assert_eq!(source.groups, model.groups);
+    assert_eq!(source.styles, model.styles);
+    assert!(source.styles.shapes[2].paint_only);
+    assert_eq!(source.primitives[2].array, None);
+    assert_eq!(source.primitives[3].array.unwrap().count, 1);
+    let disabled = source.primitives[4].array.unwrap();
+    assert!(!disabled.enabled && !source.primitives[4].enabled);
+    assert_eq!(disabled.count, 16);
+    assert_eq!(source.groups[0].array.unwrap().space, Local);
+    assert_eq!(source.primitives[0].array.unwrap().space, Local);
+    assert_eq!(source.primitives[1].array.unwrap().space, World);
+
+    let dir = tempfile::tempdir().unwrap();
+    let native = dir.path().join("edited.oxyshape");
+    let path = dir.path().join("edited.oxb");
+    // Edit a group and a member, leaving later style slots in place.
+    project
+        .array_mut(0, None)
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .spacing
+        .y = -0.76;
+    project
+        .array_mut(0, Some(1))
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .count = 3;
+    assert_eq!(project.shape_count(), 13);
+    save_project(&project, &native).unwrap();
+    let reopened = open_project(&native).unwrap();
+    assert_eq!(reopened, project);
+    export_brush_project(&reopened, &path, "Array").unwrap();
+    let scene = oxy_doc::format::load(&path).unwrap();
+    let piece = &scene.pieces[0];
+    let saved = piece.sdf_model.as_ref().unwrap();
+    let expected = project.recipe();
+    assert_eq!(saved.primitives, expected.primitives);
+    assert_eq!(saved.groups, expected.groups);
+    assert_eq!(saved.styles, model.styles);
+    let copies = project.independent_copy().unwrap();
+    let mesh = sampled_preview(&copies).unwrap().unwrap();
+    assert!(saved.matches(&mesh) && saved.matches_baked_colors(&mesh));
+    let returned = open_brush_recipes(&path).unwrap().remove(0);
+    assert!(!returned.diverged);
+    assert_eq!(returned.project, project);
+}
+
+#[test]
+fn builder_arrays_respect_slot_limits_and_reject_invalid_export_atomically() {
+    use oxyshape_core::export_brush_project;
+    let mut p = Project::default();
+    let source = p.recipe().primitives[0];
+    let before = p.clone();
+    assert!(
+        p.add(
+            source.with_array(linear(3, Vec3::X * MAX_POSITION, World).unwrap()),
+            None
+        )
+        .is_none()
+    );
+    assert_eq!(p, before);
+    let repeat = source.with_array(linear(4, Vec3::X * 0.5, Local).unwrap());
+    assert_eq!(p.add(repeat, None), Some((2, None)));
+    assert_eq!(p.recipe().primitives[2], repeat);
+    assert!(p.group_with_next(0));
+    assert_eq!(p.insert_after(repeat, 0, Some(0)), Some((0, Some(1))));
+    assert_eq!(p.recipe().primitives[1], repeat);
+    *p.array_mut(0, None).unwrap() = linear(2, Vec3::Y, World);
+    assert!(p.valid());
+    assert_eq!(p.shape_count(), MAX_SHAPES);
+    let before = p.clone();
+    assert!(p.add(repeat, Some(0)).is_none());
+    assert_eq!(p, before);
+    p.array_mut(0, None).unwrap().as_mut().unwrap().count = 3;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("invalid.oxb");
+    assert!(export_brush_project(&p, &path, "Invalid").is_err());
+    assert!(!path.exists());
 }

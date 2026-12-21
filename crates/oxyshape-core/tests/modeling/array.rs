@@ -46,7 +46,7 @@ pub(super) fn drills() -> Case {
 }
 
 #[test]
-fn linear_group_reopens_bakes_and_exports_only_by_explicit_conversion() {
+fn linear_group_reopens_bakes_and_exports_without_expansion() {
     let dir = tempfile::tempdir().unwrap();
     let case = drills();
     let mut p = case.reopen(dir.path());
@@ -54,12 +54,15 @@ fn linear_group_reopens_bakes_and_exports_only_by_explicit_conversion() {
     bake_glb(&p, &glb, "Drills").unwrap();
     case.check_glb(&glb);
     let path = dir.path().join("array.oxb");
-    assert!(
-        export_brush_project(&p, &path, "Drills")
-            .unwrap_err()
-            .contains("linear arrays")
-    );
-    assert!(!path.exists());
+    export_brush_project(&p, &path, "Drills").unwrap();
+    let returned = open_brush_recipes(&path).unwrap().remove(0);
+    assert!(!returned.diverged);
+    assert_eq!(returned.project, p);
+    let source = returned.project.recipe();
+    assert_eq!(source.primitives.len(), 3);
+    assert_eq!(source.groups.len(), 1);
+    assert_eq!(source.groups[0].range(), 1..3);
+    assert_eq!(source.groups[0].array.unwrap().count, 3);
     let editable = p.independent_copy().unwrap();
     assert_eq!(p, case.project);
     assert_eq!(p.rows.len(), 2);
@@ -73,10 +76,9 @@ fn linear_group_reopens_bakes_and_exports_only_by_explicit_conversion() {
         assert!((g.center.x - (i as f32 - 1.) * 0.56).abs() < 1e-5);
         assert_eq!(recipe.styles.groups[i].color, Some([247, 126, 65]));
     }
-    export_brush_project(&editable, &path, "Drills").unwrap();
-    let returned = open_brush_recipes(&path).unwrap().remove(0);
-    assert!(!returned.diverged);
-    assert_eq!(returned.project, editable);
+    let explicit_glb = dir.path().join("copies.glb");
+    bake_glb(&editable, &explicit_glb, "Drills").unwrap();
+    assert!(std::fs::read(&glb).unwrap() == std::fs::read(explicit_glb).unwrap());
     assert!(p.make_independent(1, None));
     assert_eq!(p, editable);
     let before = p.rows[1].clone();

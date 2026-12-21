@@ -228,12 +228,7 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
         }
         // Style slots follow the original flat stack, including disabled
         // operands. Only group headers have their own index space.
-        let shape = |i: usize| Row::Shape {
-            primitive: stack.primitives[i],
-            array: None,
-            mirror: None,
-            style: model.styles.shapes[i],
-        };
+        let shape = |i: usize| Row::shape(stack.primitives[i], model.styles.shapes[i]);
         let mut rows = Vec::new();
         let mut after = 0;
         for (index, group) in stack.groups.iter().enumerate() {
@@ -241,20 +236,19 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
             let members = group
                 .range()
                 .map(|i| Member {
-                    primitive: stack.primitives[i],
-                    array: None,
-                    mirror: None,
                     style: model.styles.shapes[i],
+                    ..stack.primitives[i].into()
                 })
                 .collect();
             rows.push(Row::Group {
                 group: oxy_mesh::sdf::Group {
                     start: 0,
                     count: 0,
+                    array: None,
                     ..*group
                 },
                 members,
-                array: None,
+                array: group.array,
                 mirror: None,
                 style: model.styles.groups[index],
             });
@@ -291,9 +285,6 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
 /// resolution, which has a lower ceiling than a standalone mesh bake.
 pub fn check_brush_export(project: &Project) -> Result<(), String> {
     validate(project)?;
-    if project.has_arrays() {
-        return Err("OxyBrush cannot store linear arrays. Export independent copies or remove the arrays first.".into());
-    }
     if project.bake_resolution > oxy_mesh::sdf::MAX_RESOLUTION {
         return Err(format!(
             "Set Mesh bake resolution to {} or lower for an editable OxyBrush project.",

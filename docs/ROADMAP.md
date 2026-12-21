@@ -37,8 +37,8 @@ Show symmetry guides and center pivots on the mirror plane.
 ## Linear arrays
 
 [Repeat along a line](../README.md#linear-arrays) in world or local axes.
-Keep the modifier in OxyShape or explicitly export independent copies.
-[Shared format proposal](rfcs/0014-linear-arrays.md#shared-format-proposal)
+Edit the same modifier in both apps with [SDFM v27](rfcs/0014-linear-arrays.md#editable-oxybrush-exchange)
+or explicitly convert it to independent copies.
 
 ## Cutter visibility
 

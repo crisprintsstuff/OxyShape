@@ -13,8 +13,9 @@
   the replay order. Projects with strokes use v16 or later. Edit strokes in OxyBrush.
 - Repeat a shape, group or member with a linear array. Set world or local
   spacing, disable the array or convert it to independent copies. Native
-  project v17 preserves the modifier. Editable OxyBrush export asks before
-  writing independent copies.
+  project v17 and editable OxyBrush projects with SDFM v27 preserve the
+  modifier, including disabled settings. Import the saved recipe to keep
+  editing the same array in OxyShape.
 - Reuse sampled fields when editing colors on converted meshes and projects
   with volume strokes. Modeling drags use a coarser preview that refines
   automatically. Choose **View → During motion → Full detail** to keep

@@ -1,9 +1,6 @@
 use eframe::egui;
 use glam::Vec3;
-use oxyshape_core::{
-    ArraySpace, LinearArray, Project,
-    sdf::{MAX_POSITION, MAX_SHAPES},
-};
+use oxyshape_core::{ArraySpace, LinearArray, Project, sdf::MAX_SHAPES};
 
 use crate::editor::{Selection, vector};
 
@@ -58,11 +55,13 @@ pub fn controls(ui: &mut egui::Ui, project: &mut Project, selected: Selection) {
         ui.selectable_value(&mut array.space, ArraySpace::Local, "Local")
             .on_hover_text("Rotate spacing with the source. Scale does not change the distance.");
     });
+    // SDFM accepts any finite spacing. Validate generated centers on edit
+    // without clamping disabled or count-one settings on selection.
     vector(
         ui,
         "Spacing (model units)",
         &mut array.spacing,
-        -MAX_POSITION..=MAX_POSITION,
+        f32::MIN..=f32::MAX,
         0.01,
     );
     let (convert, remove) = ui
