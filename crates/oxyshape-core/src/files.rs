@@ -188,22 +188,24 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
         {
             continue;
         }
+        // Style slots follow the original flat stack, including disabled
+        // operands. Only group headers have their own index space.
+        let shape = |i: usize| Row::Shape {
+            primitive: stack.primitives[i],
+            mirror: None,
+            style: model.styles.shapes[i],
+        };
         let mut rows = Vec::new();
         let mut after = 0;
-        for group in stack.groups {
-            rows.extend(
-                stack.primitives[after..group.start]
-                    .iter()
-                    .map(|&primitive| Row::Shape {
-                        primitive,
-                        mirror: None,
-                        style: Default::default(),
-                    }),
-            );
-            let members = stack.primitives[group.range()]
-                .iter()
-                .copied()
-                .map(Member::from)
+        for (index, group) in stack.groups.iter().enumerate() {
+            rows.extend((after..group.start).map(shape));
+            let members = group
+                .range()
+                .map(|i| Member {
+                    primitive: stack.primitives[i],
+                    mirror: None,
+                    style: model.styles.shapes[i],
+                })
                 .collect();
             rows.push(Row::Group {
                 group: oxy_mesh::sdf::Group {
@@ -213,19 +215,11 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
                 },
                 members,
                 mirror: None,
-                style: Default::default(),
+                style: model.styles.groups[index],
             });
             after = group.range().end;
         }
-        rows.extend(
-            stack.primitives[after..]
-                .iter()
-                .map(|&primitive| Row::Shape {
-                    primitive,
-                    mirror: None,
-                    style: Default::default(),
-                }),
-        );
+        rows.extend((after..stack.primitives.len()).map(shape));
         let project = Project {
             rows,
             bake_resolution: model.resolution,
@@ -233,10 +227,9 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
         };
         validate(&project)?;
         let piece = data.into_piece();
-        let diverged = piece
-            .sdf_model
-            .as_ref()
-            .is_some_and(|model| !model.matches(&piece.mesh));
+        let diverged = piece.sdf_model.as_ref().is_some_and(|model| {
+            !model.matches(&piece.mesh) || !model.matches_baked_colors(&piece.mesh)
+        });
         recipes.push(BrushRecipe {
             name: piece.name,
             project,
@@ -258,12 +251,6 @@ pub fn check_brush_export(project: &Project) -> Result<(), String> {
             "Set Mesh bake resolution to {} or lower for an editable OxyBrush project.",
             oxy_mesh::sdf::MAX_RESOLUTION
         ));
-    }
-    if !project.recipe().styles.is_empty() {
-        return Err(
-            "Editable .oxb cannot store Color or Color only. Use Bake GLB for vertex colors."
-                .into(),
-        );
     }
     Ok(())
 }
@@ -293,15 +280,17 @@ pub fn export_brush_project(project: &Project, path: &Path, name: &str) -> Resul
     for (g, mirror) in recipe.groups.iter_mut().zip(recipe.mirrors.groups) {
         g.symmetry = with_legacy_mirror(g.symmetry, mirror);
     }
-    let mesh = oxy_vdb::model::bake_stack(
+    let mesh = oxy_vdb::model::bake_stack_with_styles(
         None,
         recipe.stack(),
+        &recipe.styles,
         &[],
         project.bake_resolution,
         project.adaptive_detail,
     )?
     .ok_or_else(|| "The stack has no surface to export.".to_string())?;
-    let mut model = SdfModel::new(recipe.primitives, project.bake_resolution, &mesh);
+    let mut model = SdfModel::new(recipe.primitives, project.bake_resolution, &mesh)
+        .with_styles(recipe.styles, &mesh);
     model.groups = recipe.groups;
     model.adaptive_detail = project.adaptive_detail;
     let mut piece = Piece::new(name, mesh);

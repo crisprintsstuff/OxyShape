@@ -9,8 +9,8 @@ OxyShape shares Beta’s analytic evaluator, bake engine, and adaptive
 ray-marched preview. The editor supports primitive stacks, one level of
 groups, gizmo and numeric transforms, undo and redo, and versioned
 `.oxyshape` projects. [Exchange editable stacks](rfcs/0010-editable-brush-project.md)
-through `.oxb`, send a mesh directly to OxyBrush, or bake a GLB with
-vertex colors.
+through `.oxb`, including editable swatches and color-only masks in
+SDFM v26. Send a mesh directly to OxyBrush or bake a GLB with vertex colors.
 [Modeling and handoff](../README.md#first-modeling-milestone)
 
 Run the [modeling checks](MODELING_CHECKS.md) before the first package
@@ -65,9 +65,6 @@ insert along the curve, extend its end and adjust the radius at each
 point. [Spline controls](rfcs/0008-spline-controls.md)
 
 ## After the first handoff
-
-- Coordinate editable operand colors and color-only operations with the
-  shared OxyBrush document format and SDF editor.
 
 - Import sampled mesh fields and volume brush strokes and preview editable volume tiles.
 

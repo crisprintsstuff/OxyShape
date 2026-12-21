@@ -1494,7 +1494,12 @@ fn invalid_symmetry_never_overwrites_the_last_valid_project() {
 fn editable_export_survives_brush_edit_save_and_return() {
     let temp = tempfile::tempdir().unwrap();
     let file = temp.path().join("assembly copy.oxb");
-    let project = grouped_project();
+    let mut project = grouped_project();
+    let Row::Group { members, style, .. } = &mut project.rows[0] else {
+        unreachable!()
+    };
+    style.color = Some([95, 40, 220]);
+    members[1].style.color = Some([28, 110, 65]);
     export_brush_project(&project, &file, "Cut • 01").unwrap();
     let mut scene = Scene::from_data(oxy_doc::format::load(&file).unwrap()).unwrap();
     assert_eq!(scene.pieces.len(), 1);
@@ -1505,9 +1510,11 @@ fn editable_export_survives_brush_edit_save_and_return() {
     assert_eq!(model.groups, project.recipe().groups);
     assert_eq!(model.resolution, 48);
     assert_eq!(piece.name, "Cut • 01");
-    assert!(!piece.mesh.is_painted());
+    assert!(piece.mesh.is_painted());
+    assert!(model.matches_baked_colors(&piece.mesh));
+    assert_eq!(model.styles, project.recipe().styles);
 
-    // Use the same draft update as Brush. Change a member, rebake and
+    // Use the same draft update as Brush. Edit a group color and member, rebake and
     // save its recipe alongside the replacement surface and a second piece.
     let mut primitives = model.primitives.clone();
     primitives[1].center.x += 0.1;
@@ -1516,10 +1523,12 @@ fn editable_export_survives_brush_edit_save_and_return() {
         primitives: &primitives,
         groups: &groups,
     };
-    let mesh = oxy_vdb::model::bake_stack(None, stack, &[], 48, false)
+    let mut styles = model.styles;
+    styles.groups[0].color = Some([220, 45, 70]);
+    let mesh = oxy_vdb::model::bake_stack_with_styles(None, stack, &styles, &[], 48, false)
         .unwrap()
         .unwrap();
-    let mut updated = SdfModel::new(primitives, 48, &mesh);
+    let mut updated = SdfModel::new(primitives, 48, &mesh).with_styles(styles, &mesh);
     updated.groups = groups;
     scene.pieces.push(Piece::new("Other piece", mesh.clone()));
     let piece = &mut scene.pieces[0];
@@ -1533,9 +1542,10 @@ fn editable_export_survives_brush_edit_save_and_return() {
     let returned = recipes.pop().unwrap();
     assert!(!returned.diverged);
     let mut expected = project;
-    let Row::Group { members, .. } = &mut expected.rows[0] else {
+    let Row::Group { members, style, .. } = &mut expected.rows[0] else {
         unreachable!()
     };
+    style.color = Some([220, 45, 70]);
     members[1].primitive.center.x += 0.1;
     assert_eq!(returned.project, expected);
     let native = temp.path().join("returned.oxyshape");
@@ -1544,7 +1554,15 @@ fn editable_export_survives_brush_edit_save_and_return() {
     assert!(export_brush_project(&expected, &file, "Copy").is_err());
     assert_eq!(std::fs::read(&file).unwrap(), before);
 
-    // A subsequent mesh-only edit must still trigger the divergence warning.
+    // Independent painting is outside the editable recipe, just like sculpting.
+    let original = scene.pieces[0].mesh.color[0];
+    scene.pieces[0].mesh.color[0] = Vec3::Y;
+    oxy_doc::format::save(&scene.to_data(), &file).unwrap();
+    let painted = open_brush_recipes(&file).unwrap().pop().unwrap();
+    assert!(painted.diverged);
+    assert_eq!(painted.project, expected);
+
+    scene.pieces[0].mesh.color[0] = original;
     scene.pieces[0].mesh.positions[0].x += 0.03;
     oxy_doc::format::save(&scene.to_data(), &file).unwrap();
     let stale = open_brush_recipes(&file).unwrap().pop().unwrap();
@@ -1609,33 +1627,99 @@ fn editable_export_rejects_lossy_or_empty_files() {
             .contains("128")
     );
     project.bake_resolution = 32;
-    let mut colored_group = project.clone();
-    let Row::Group { style, .. } = &mut colored_group.rows[0] else {
-        unreachable!()
-    };
-    style.color = Some([1, 2, 3]);
-
-    let mut disabled_member = project.clone();
-    let Row::Group { members, .. } = &mut disabled_member.rows[0] else {
-        unreachable!()
-    };
-    members[1].primitive.enabled = false;
-    members[1].style.color = Some([255, 0, 0]);
-
-    let mut paint_only = project.clone();
-    let Row::Shape { style, .. } = &mut paint_only.rows[1] else {
-        unreachable!()
-    };
-    style.paint_only = true;
-
-    for styled in [colored_group, disabled_member, paint_only] {
-        assert!(
-            export_brush_project(&styled, &path, "Test")
-                .unwrap_err()
-                .contains("Color")
-        );
-    }
     project.rows.clear();
     assert!(export_brush_project(&project, &path, "Test").is_err());
     assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn editable_masks_preserve_surface_and_style_slots_across_disabled_rows() {
+    use oxyshape_core::sdf::{Group, OperandStyle};
+    let temp = tempfile::tempdir().unwrap();
+    let base_path = temp.path().join("base.oxb");
+    let painted_path = temp.path().join("painted.oxb");
+    let mut project = Project {
+        bake_resolution: 48,
+        ..Project::default()
+    };
+    project.rows.truncate(1);
+    let Row::Shape { style, .. } = &mut project.rows[0] else {
+        unreachable!()
+    };
+    style.color = Some([255, 0, 0]);
+    export_brush_project(&project, &base_path, "Base").unwrap();
+    let baseline = Scene::from_data(oxy_doc::format::load(&base_path).unwrap()).unwrap();
+
+    let sphere = |x| {
+        Primitive::new(
+            Shape::Sphere { radius: 0.3 },
+            Vec3::new(x, 0., 0.825),
+            Operation::Add,
+        )
+    };
+    let mask = |color| OperandStyle {
+        color,
+        paint_only: true,
+    };
+    // Both disabled rows still occupy slots in the SDFM primitive and group arrays.
+    project.rows.push(Row::Group {
+        group: Group {
+            enabled: false,
+            ..Group::new(0, 0, Vec3::ZERO)
+        },
+        members: vec![sphere(2.).into()],
+        mirror: None,
+        style: mask(Some([0, 0, 0])),
+    });
+    let mut inactive = oxyshape_core::Member::from(sphere(3.));
+    inactive.primitive.enabled = false;
+    inactive.style = mask(None);
+    project.rows.push(Row::Group {
+        group: Group::new(0, 0, Vec3::ZERO),
+        members: vec![inactive, sphere(-0.4).into()],
+        mirror: None,
+        style: mask(Some([0, 0, 255])),
+    });
+    project.rows.push(Row::Shape {
+        primitive: sphere(0.4),
+        mirror: None,
+        style: mask(Some([0, 255, 0])),
+    });
+    export_brush_project(&project, &painted_path, "Painted").unwrap();
+    let scene = Scene::from_data(oxy_doc::format::load(&painted_path).unwrap()).unwrap();
+    let mesh = &scene.active().mesh;
+    assert_eq!(mesh.positions, baseline.active().mesh.positions);
+    assert_eq!(mesh.triangles, baseline.active().mesh.triangles);
+    for (x, expected) in [(-0.4, Vec3::Z), (0., Vec3::X), (0.4, Vec3::Y)] {
+        let probe = Vec3::new(x, 0., 0.825);
+        let (i, _) = mesh
+            .positions
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| {
+                a.distance_squared(probe)
+                    .total_cmp(&b.distance_squared(probe))
+            })
+            .unwrap();
+        assert!(
+            mesh.color[i].abs_diff_eq(expected, 0.01),
+            "color at {probe:?}"
+        );
+    }
+    let returned = open_brush_recipes(&painted_path).unwrap().pop().unwrap();
+    assert!(!returned.diverged);
+    assert_eq!(returned.project, project);
+    assert_eq!(
+        returned.project.recipe().bounds(),
+        open_brush_recipes(&base_path).unwrap()[0]
+            .project
+            .recipe()
+            .bounds()
+    );
+
+    // A mask alone must never be exported as a solid.
+    project.rows.remove(0);
+    let empty = temp.path().join("empty.oxb");
+    assert!(export_brush_project(&project, &empty, "Only masks").is_err());
+    assert!(!empty.exists());
 }

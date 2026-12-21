@@ -129,6 +129,11 @@ impl Viewport {
     }
 
     fn silhouette(&self) -> Vec<bool> {
+        // Ignore near-magenta pixels along antialiased edges.
+        self.read_pixels(|p| p[0] < 220 || p[1] > 35 || p[2] < 220)
+    }
+
+    fn read_pixels<T>(&self, sample: impl Fn(&[u8; 4]) -> T) -> Vec<T> {
         let side = self.texture.width();
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -159,13 +164,7 @@ impl Viewport {
             .unwrap();
         rx.recv().unwrap().unwrap();
         let bytes = buffer.slice(..).get_mapped_range().unwrap();
-        // Ignore near-magenta pixels along antialiased edges.
-        bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|p| p[0] < 220 || p[1] > 35 || p[2] < 220)
-            .collect()
+        bytes.as_chunks::<4>().0.iter().map(sample).collect()
     }
 }
 
@@ -283,6 +282,73 @@ fn preview_and_bake() {
                 .collect();
             compare(&case, &camera, &format!("{view} half"), &expanded, &baked);
             viewport.resize(SIDE);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn editable_color_preview_matches_the_embedded_mesh() {
+    use oxyshape_core::{MirrorPlane, Row, export_brush_project, open_brush_recipes};
+    let mut project = Project {
+        bake_resolution: 64,
+        ..Project::default()
+    };
+    let [
+        Row::Shape { style: base, .. },
+        Row::Shape {
+            primitive,
+            mirror,
+            style,
+        },
+    ] = project.rows.as_mut_slice()
+    else {
+        unreachable!()
+    };
+    base.color = Some([230, 36, 30]);
+    style.color = Some([32, 58, 242]);
+    style.paint_only = true;
+    primitive.center = Vec3::new(0.5, 0., 0.825);
+    *mirror = Some(MirrorPlane::X);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("stripes.oxb");
+    export_brush_project(&project, &path, "Stripes").unwrap();
+    let returned = open_brush_recipes(&path).unwrap().pop().unwrap();
+    let scene = oxy_doc::Scene::from_data(oxy_doc::format::load(&path).unwrap()).unwrap();
+    let mesh = &scene.active().mesh;
+    let mut camera = Camera {
+        orthographic: true,
+        yaw: 0.,
+        pitch: 0.,
+        ..Camera::default()
+    };
+    camera.frame(returned.project.recipe().bounds());
+    let mut viewport = Viewport::new();
+    for moving in [false, true] {
+        viewport.draw(&returned.project, &camera, moving, &[]);
+        let pixels = viewport.read_pixels(|p| *p);
+        for (x, channel) in [(-0.5, 2), (0., 0), (0.5, 2)] {
+            let probe = Vec3::new(x, 0., 0.825);
+            let (i, &point) = mesh
+                .positions
+                .iter()
+                .enumerate()
+                .min_by(|(_, a), (_, b)| {
+                    a.distance_squared(probe)
+                        .total_cmp(&b.distance_squared(probe))
+                })
+                .unwrap();
+            let xy = camera.project(point, Vec2::splat(SIDE as f32)).unwrap();
+            let pixel = pixels[xy.y as usize * SIDE as usize + xy.x as usize];
+            // Matcap lighting changes brightness. Both the embedded sRGB
+            // color and the preview must retain the expected dominant hue.
+            let rgb = Vec3::new(pixel[0] as f32, pixel[1] as f32, pixel[2] as f32);
+            for color in [mesh.color[i], rgb] {
+                assert!(
+                    color[channel] > (color.element_sum() - color[channel]) * 1.5,
+                    "color at {point:?}, moving {moving}: {color:?}"
+                );
+            }
         }
     }
 }
