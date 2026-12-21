@@ -4,7 +4,12 @@ use oxyshape_core::{ArraySpace, LinearArray, Project, sdf::MAX_SHAPES};
 
 use crate::editor::{Selection, vector};
 
-pub fn controls(ui: &mut egui::Ui, project: &mut Project, selected: Selection) {
+pub fn controls(
+    ui: &mut egui::Ui,
+    project: &mut Project,
+    selected: Selection,
+    groups: &mut crate::stack::Groups,
+) {
     if !selected.has_geometry(project) {
         return;
     }
@@ -80,7 +85,10 @@ pub fn controls(ui: &mut egui::Ui, project: &mut Project, selected: Selection) {
     if remove {
         *slot = None;
     } else if convert {
-        project.make_independent(row, child);
+        let copies = usize::from(array.count);
+        if project.make_independent(row, child) && child.is_none() {
+            groups.copy_after(project, row, copies - 1);
+        }
     }
     ui.separator();
 }

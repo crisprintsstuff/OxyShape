@@ -4,17 +4,26 @@ use egui::{Context, Event, Pos2};
 
 fn frame(ctx: &Context, doc: &mut Session, events: Vec<Event>) -> Vec<(String, Pos2)> {
     let input = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(260.0, 320.0))),
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(260.0, 520.0))),
         events,
         ..Default::default()
     };
     let before = doc.current.clone();
     let mut output = ctx.run_ui(input, |ui| {
+        doc.current.groups.toolbar(ui, &mut doc.current.selected);
         egui::ScrollArea::vertical()
             .max_height(194.0)
             .show(ui, |ui| {
-                list(ui, &mut doc.current.project, &mut doc.current.selected);
+                list(
+                    ui,
+                    &mut doc.current.project,
+                    &mut doc.current.selected,
+                    &mut doc.current.groups,
+                );
             });
+        if let Some(s) = doc.current.selected {
+            crate::array::controls(ui, &mut doc.current.project, s, &mut doc.current.groups);
+        }
     });
     doc.record(before);
     output.textures_delta.clear();
@@ -111,7 +120,7 @@ fn distant_group_drop_keeps_order_and_intervening_rows() {
         p.insert_shell_after(0, None, 0.12).unwrap();
         let shell = p.rows[1].clone();
         assert_eq!(
-            StackDrop::Group(to).apply(&mut p, Selection(from, None)),
+            StackDrop::Group(to).apply(&mut p, &mut Groups::default(), Selection(from, None)),
             Some(Selection(first, None))
         );
         assert_eq!(p.rows[1 - first], shell);
@@ -333,4 +342,157 @@ fn duplicate_group_is_atomic_at_slot_and_nested_symmetry_limits() {
     assert_eq!(project, before);
     assert!(project.duplicate(0, Some(0)).is_some());
     assert!(project.duplicate(0, Some(0)).is_none());
+}
+
+fn grouped() -> Session {
+    let mut project = Project::default();
+    assert!(project.group_with_next(0));
+    Session::new(project, None, "Groups".into(), false)
+}
+
+fn click(ctx: &Context, doc: &mut Session, label: &str) {
+    let pos = frame(ctx, doc, vec![])
+        .into_iter()
+        .find(|(text, _)| text == label)
+        .unwrap()
+        .1;
+    frame(ctx, doc, vec![Event::PointerMoved(pos), pointer(pos, true)]);
+    frame(ctx, doc, vec![pointer(pos, false)]);
+}
+
+fn labels(ctx: &Context, doc: &mut Session) -> Vec<String> {
+    frame(ctx, doc, vec![])
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect()
+}
+
+#[test]
+fn folding_a_selected_member_selects_the_header_without_editing_the_model() {
+    let ctx = Context::default();
+    let mut doc = grouped();
+    let original = doc.current.project.clone();
+    let visible = labels(&ctx, &mut doc);
+    for label in ["2 members", "Add", "Subtract"] {
+        assert!(visible.iter().any(|t| t == label));
+    }
+    assert!(!visible.iter().any(|t| t == "Collapse all"));
+    click(&ctx, &mut doc, "Cylinder");
+    assert_eq!(doc.current.selected, Some(Selection(0, Some(1))));
+    click(&ctx, &mut doc, "▼");
+    assert_eq!(doc.current.selected, Some(Selection(0, None)));
+    let hidden = labels(&ctx, &mut doc);
+    assert!(hidden.iter().any(|t| t == "▶"));
+    assert!(!hidden.iter().any(|t| t == "Cylinder" || t == "Rounded box"));
+    assert_eq!(doc.current.project, original);
+    assert!(!doc.dirty() && !doc.can_undo());
+    let before = doc.current.clone();
+    doc.current.selected = add_shape(
+        &mut doc.current.project,
+        doc.current.selected,
+        Shape::Sphere { radius: 0.5 },
+        Vec3::ZERO,
+    );
+    doc.record(before);
+    assert!(labels(&ctx, &mut doc).iter().any(|t| t == "Sphere"));
+    assert!(doc.undo() && !doc.can_undo());
+    click(&ctx, &mut doc, "▼");
+    assert!(doc.redo());
+    assert!(labels(&ctx, &mut doc).iter().any(|t| t == "Sphere"));
+}
+
+#[test]
+fn duplicated_groups_fold_independently_and_bulk_actions_leave_history_intact() {
+    let ctx = Context::default();
+    let mut doc = grouped();
+    click(&ctx, &mut doc, "▼");
+    assert!(doc.duplicate());
+    let folded = |doc: &Session| {
+        doc.current
+            .groups
+            .iter()
+            .map(|g| g.get())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(folded(&doc), [true, true]);
+    click(&ctx, &mut doc, "▶");
+    assert_eq!(folded(&doc), [false, true]);
+    assert!(doc.undo() && !doc.can_undo());
+    assert_eq!(folded(&doc), [false]);
+    assert!(doc.redo());
+    click(&ctx, &mut doc, "Cylinder");
+    click(&ctx, &mut doc, "Collapse all");
+    assert_eq!(doc.current.selected, Some(Selection(0, None)));
+    assert_eq!(folded(&doc), [true, true]);
+    click(&ctx, &mut doc, "Expand all");
+    assert_eq!(folded(&doc), [false, false]);
+    assert!(doc.undo() && !doc.can_undo() && !doc.dirty());
+}
+
+#[test]
+fn folded_group_moves_as_a_unit_and_keeps_its_state_through_history() {
+    let ctx = Context::default();
+    let mut doc = grouped();
+    assert!(doc.duplicate());
+    let Row::Group { group, .. } = &mut doc.current.project.rows[1] else {
+        unreachable!()
+    };
+    group.enabled = false;
+    add_shape(
+        &mut doc.current.project,
+        None,
+        Shape::Sphere { radius: 0.4 },
+        Vec3::ZERO,
+    )
+    .unwrap();
+    let original = doc.current.project.clone();
+    click(&ctx, &mut doc, "▼");
+    drag(&ctx, &mut doc, "Group", "Sphere", 8., false);
+    assert_eq!(doc.current.project.rows[2], original.rows[0]);
+    assert!(doc.current.groups.at(&doc.current.project, 2).get());
+    assert!(!doc.current.groups.at(&doc.current.project, 0).get());
+    assert!(doc.undo());
+    assert_eq!(doc.current.project, original);
+    assert!(doc.current.groups.at(&original, 0).get());
+    assert!(doc.redo());
+    let s = &mut doc.current;
+    assert_eq!(
+        step(&mut s.project, &mut s.groups, Selection(2, None), -2),
+        Some(Selection(0, None))
+    );
+    assert!(s.groups.at(&s.project, 0).get());
+    crate::editor::remove(&mut s.project, &mut s.groups, Selection(0, None));
+    assert_eq!(s.groups.iter().count(), 1);
+    assert!(!s.groups.at(&s.project, 0).get());
+}
+
+#[test]
+fn independent_array_groups_inherit_the_fold_and_expand_separately() {
+    let ctx = Context::default();
+    let mut doc = grouped();
+    *doc.current.project.array_mut(0, None).unwrap() = Some(oxyshape_core::LinearArray {
+        enabled: true,
+        count: 3,
+        spacing: Vec3::X,
+        space: oxyshape_core::ArraySpace::World,
+    });
+    click(&ctx, &mut doc, "▼");
+    click(&ctx, &mut doc, "Make independent");
+    assert_eq!(doc.current.project.rows.len(), 3);
+    assert_eq!(
+        labels(&ctx, &mut doc).iter().filter(|t| *t == "▶").count(),
+        3
+    );
+    click(&ctx, &mut doc, "▶");
+    assert_eq!(
+        labels(&ctx, &mut doc).iter().filter(|t| *t == "▶").count(),
+        2
+    );
+    assert!(doc.undo() && !doc.can_undo());
+    assert!(labels(&ctx, &mut doc).iter().any(|t| t == "Group ×3"));
+    assert!(doc.redo());
+    assert_eq!(
+        labels(&ctx, &mut doc).iter().filter(|t| *t == "▶").count(),
+        2
+    );
 }

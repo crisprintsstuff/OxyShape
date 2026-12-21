@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Collapse individual groups or use **Collapse all** and **Expand all**
+  to navigate a long stack. See member counts on group headers and
+  operation labels on shapes. The stack reveals selected members and
+  disables unavailable moves. Folding leaves the model and undo history
+  unchanged.
+
 ## [0.1.0-alpha.5](docs/releases/v0.1.0-alpha.5.md)
 
 - Duplicate a selected shape, group or member in place with **Ctrl+D**

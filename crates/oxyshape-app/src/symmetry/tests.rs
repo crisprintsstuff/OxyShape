@@ -26,6 +26,7 @@ fn grouped() -> Snapshot {
     Snapshot {
         project,
         selected: Some(Selection(0, Some(1))),
+        groups: Default::default(),
         spline_point: 0,
     }
 }
