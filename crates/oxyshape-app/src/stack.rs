@@ -20,7 +20,11 @@ pub fn add_shape(
     });
     let center = match group {
         Some((_, pivot)) => pivot,
-        None if project.rows.is_empty() => Vec3::ZERO,
+        None if project.rows.is_empty() => project.source.as_ref().map_or(Vec3::ZERO, |base| {
+            // Start on top of the bounding box so an added solid isn't buried.
+            let bounds = base.0.bounds();
+            bounds.center().with_y(bounds.max.y)
+        }),
         None => target + Vec3::new(0.70, 0.20, 0.30),
     };
     let primitive = Primitive::new(shape, center, Operation::Add);
@@ -34,7 +38,17 @@ pub fn add_shape(
 }
 
 pub fn list(ui: &mut egui::Ui, project: &mut Project, selected: &mut Option<Selection>) {
-    if project.rows.is_empty() {
+    if let Some(base) = &project.source {
+        ui.strong("Converted mesh")
+            .on_hover_text("Fixed source from OxyBrush. Add shapes below to edit the result.");
+        ui.weak(format!(
+            "{} triangles · Sampled preview at {}",
+            base.0.triangles().len(),
+            project
+                .bake_resolution
+                .min(oxyshape_core::sdf::MAX_RESOLUTION)
+        ));
+    } else if project.rows.is_empty() {
         ui.label("Add a shape to begin.");
         return;
     }

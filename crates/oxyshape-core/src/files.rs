@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
 use oxy_doc::{Piece, Scene, sdf::SdfModel};
@@ -7,7 +7,7 @@ use oxy_io::bridge;
 use oxy_mesh::sdf::{BlendProfile, OperandSymmetry, Operation, Shape, Stack};
 use serde::{Deserialize, Serialize};
 
-use crate::{Member, Project, Row, with_legacy_mirror};
+use crate::{Member, MeshBase, Project, Recipe, Row, with_legacy_mirror};
 
 const BASE_VERSION: u32 = 1;
 const MIRROR_VERSION: u32 = 2;
@@ -23,6 +23,9 @@ const LOCAL_SCALE_VERSION: u32 = 11;
 const RETAINED_PUSH_VERSION: u32 = 12;
 const SPLINE_RADII_VERSION: u32 = 13;
 const SYMMETRY_VERSION: u32 = 14;
+const MESH_SOURCE_VERSION: u32 = 15;
+// Compact JSON for up to 250k positions and 250k indexed triangles.
+const MAX_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_PROJECT_BYTES: u64 = 128 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -34,21 +37,27 @@ struct ProjectFile {
 pub fn open_project(path: &Path) -> Result<Project, String> {
     let file = File::open(path).map_err(|error| error.to_string())?;
     let mut bytes = Vec::new();
-    file.take(MAX_PROJECT_BYTES + 1)
+    file.take(MAX_SOURCE_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| error.to_string())?;
-    if bytes.len() as u64 > MAX_PROJECT_BYTES {
+    if bytes.len() as u64 > MAX_SOURCE_BYTES {
         return Err("The OxyShape file exceeds the project size limit.".into());
     }
     let header: VersionHeader =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    if !(BASE_VERSION..=SYMMETRY_VERSION).contains(&header.version) {
+    if bytes.len() as u64 > MAX_PROJECT_BYTES && header.version != MESH_SOURCE_VERSION {
+        return Err("The OxyShape file exceeds the project size limit.".into());
+    }
+    if !(BASE_VERSION..=MESH_SOURCE_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
         ));
     }
     let file: ProjectFile = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    if file.version == MESH_SOURCE_VERSION && file.project.source.is_none() {
+        return Err("Missing converted mesh source in version 15 project.".into());
+    }
     validate(&file.project)?;
     let required = project_version(&file.project);
     if file.version < required {
@@ -60,6 +69,9 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
 }
 
 fn project_version(project: &Project) -> u32 {
+    if project.source.is_some() {
+        return MESH_SOURCE_VERSION;
+    }
     let recipe = project.recipe();
     if recipe
         .primitives
@@ -155,7 +167,16 @@ pub fn save_project(project: &Project, path: &Path) -> Result<(), String> {
         version: project_version(project),
         project: project.clone(),
     };
-    serde_json::to_writer_pretty(&mut temp, &file).map_err(|error| error.to_string())?;
+    {
+        let mut out = BufWriter::new(&mut temp);
+        if project.source.is_some() {
+            serde_json::to_writer(&mut out, &file)
+        } else {
+            serde_json::to_writer_pretty(&mut out, &file)
+        }
+        .map_err(|error| error.to_string())?;
+        out.flush().map_err(|error| error.to_string())?;
+    }
     temp.write_all(b"\n")
         .and_then(|()| temp.as_file().sync_all())
         .map_err(|error| error.to_string())?;
@@ -181,10 +202,9 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
             primitives: &model.primitives,
             groups: &model.groups,
         };
-        if model.source.is_some()
-            || !model.brush_strokes.is_empty()
+        if !model.brush_strokes.is_empty()
             || !stack.valid()
-            || stack.primitives.is_empty()
+            || (model.source.is_none() && stack.primitives.is_empty())
         {
             continue;
         }
@@ -221,6 +241,7 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
         }
         rows.extend((after..stack.primitives.len()).map(shape));
         let project = Project {
+            source: model.source.clone().map(MeshBase),
             rows,
             bake_resolution: model.resolution,
             adaptive_detail: model.adaptive_detail,
@@ -237,7 +258,7 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
         });
     }
     if recipes.is_empty() {
-        return Err("This .oxb contains no editable primitive stacks. Converted meshes and volume brush strokes need a sampled preview.".into());
+        return Err("No supported SDF recipes found. Recipes with volume brush strokes cannot be imported yet.".into());
     }
     Ok(recipes)
 }
@@ -271,26 +292,12 @@ pub fn export_brush_project(project: &Project, path: &Path, name: &str) -> Resul
         return Err(EXISTS.into());
     }
 
-    // SDFM v25 stores symmetry on each operand. Fold in old hard mirrors
-    // before baking so the embedded surface and editable stack agree.
-    let mut recipe = project.recipe();
-    for (p, mirror) in recipe.primitives.iter_mut().zip(recipe.mirrors.shapes) {
-        p.symmetry = with_legacy_mirror(p.symmetry, mirror);
-    }
-    for (g, mirror) in recipe.groups.iter_mut().zip(recipe.mirrors.groups) {
-        g.symmetry = with_legacy_mirror(g.symmetry, mirror);
-    }
-    let mesh = oxy_vdb::model::bake_stack_with_styles(
-        None,
-        recipe.stack(),
-        &recipe.styles,
-        &[],
-        project.bake_resolution,
-        project.adaptive_detail,
-    )?
-    .ok_or_else(|| "The stack has no surface to export.".to_string())?;
+    let recipe = brush_recipe(project);
+    let mesh = sample(&recipe, project.bake_resolution, project.adaptive_detail)?
+        .ok_or_else(|| "The stack has no surface to export.".to_string())?;
     let mut model = SdfModel::new(recipe.primitives, project.bake_resolution, &mesh)
         .with_styles(recipe.styles, &mesh);
+    model.source = recipe.source.map(|base| base.0);
     model.groups = recipe.groups;
     model.adaptive_detail = project.adaptive_detail;
     let mut piece = Piece::new(name, mesh);
@@ -331,7 +338,56 @@ pub fn bake_glb(project: &Project, path: &Path, name: &str) -> Result<usize, Str
     Ok(triangles)
 }
 
+fn brush_recipe(project: &Project) -> Recipe {
+    // SDFM v25 stores symmetry on each operand. Fold in old hard mirrors
+    // before baking so the embedded surface and editable stack agree.
+    let mut recipe = project.recipe();
+    for (p, mirror) in recipe.primitives.iter_mut().zip(recipe.mirrors.shapes) {
+        p.symmetry = with_legacy_mirror(p.symmetry, mirror);
+    }
+    for (g, mirror) in recipe.groups.iter_mut().zip(recipe.mirrors.groups) {
+        g.symmetry = with_legacy_mirror(g.symmetry, mirror);
+    }
+    recipe.mirrors = Default::default();
+    recipe
+}
+
+fn sample(
+    recipe: &Recipe,
+    resolution: u32,
+    adaptive_detail: bool,
+) -> Result<Option<oxy_mesh::Mesh>, &'static str> {
+    oxy_vdb::model::bake_stack_with_styles(
+        recipe.source.as_ref().map(|base| &base.0),
+        recipe.stack(),
+        &recipe.styles,
+        &[],
+        resolution,
+        adaptive_detail,
+    )
+}
+
+/// Sample converted sources with the same field and styles as the final contour.
+/// The viewport uses OxyBrush's editable resolution ceiling.
+pub fn sampled_preview(project: &Project) -> Result<Option<oxy_mesh::Mesh>, String> {
+    validate(project)?;
+    sample(
+        &brush_recipe(project),
+        project.bake_resolution.min(oxy_mesh::sdf::MAX_RESOLUTION),
+        project.adaptive_detail,
+    )
+    .map_err(String::from)
+}
+
 fn bake_mesh(project: &Project) -> Result<oxy_mesh::Mesh, String> {
+    if project.source.is_some() {
+        return sample(
+            &brush_recipe(project),
+            project.bake_resolution,
+            project.adaptive_detail,
+        )?
+        .ok_or_else(|| "The stack has no surface to bake.".into());
+    }
     let recipe = project.recipe();
     oxy_vdb::model::bake_colored_stack(
         recipe.stack(),

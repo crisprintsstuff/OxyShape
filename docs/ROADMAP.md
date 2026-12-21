@@ -66,7 +66,9 @@ point. [Spline controls](rfcs/0008-spline-controls.md)
 
 ## After the first handoff
 
-- Import sampled mesh fields and volume brush strokes and preview editable volume tiles.
+- [Converted mesh sources](rfcs/0011-converted-mesh-source.md) use a sampled
+  mesh preview. Next, preserve volume brush strokes during import and
+  export, then preview editable volume tiles directly.
 
 - Primitive profiles include cylinder taper, box and straight-cylinder
   fillets and chamfers, smooth or chamfered Boolean blends, and editable

@@ -47,8 +47,8 @@ bake preferences. Save atomically and verify that earlier projects reopen.
 
 Import an existing recipe from a Beta `.oxb` piece. If the sculpted surface
 has diverged from the recipe, let the artist choose the saved recipe. Copy it into a new OxyShape project and
-preserve the original OxyBrush project. Mesh sources and volume brush strokes
-require the later sampled-volume workflow. For the first handoff,
+preserve the original OxyBrush project. [Converted mesh sources](0011-converted-mesh-source.md)
+use a sampled preview. Volume brush strokes remain future work. For the first handoff,
 bake to a mesh format OxyBrush already imports, such as GLB.
 
 **Send to OxyBrush** takes a snapshot of the current recipe and uses the

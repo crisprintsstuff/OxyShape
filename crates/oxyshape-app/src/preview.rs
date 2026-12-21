@@ -1,10 +1,14 @@
+mod sampled;
+
 use std::time::{Duration, Instant};
 
 use eframe::{
     egui,
     egui_wgpu::{RenderState, wgpu},
 };
-use oxy_render::{Camera, RenderTarget, SdfPreview, ViewSettings, ViewportRenderer};
+use oxy_render::{
+    Camera, DrawItem, DrawKind, RenderTarget, SdfPreview, ViewSettings, ViewportRenderer,
+};
 use oxyshape_core::Project;
 
 const SETTLE_TIME: Duration = Duration::from_millis(140);
@@ -93,6 +97,9 @@ pub struct Preview {
     pub quality: Quality,
     // None means the scene changed. Camera-only redraws can reuse the uploaded stack.
     scene_interactive: Option<bool>,
+    sampler: sampled::Sampler,
+    mesh: Option<DrawItem>,
+    message: Option<String>,
 }
 
 impl Preview {
@@ -111,6 +118,9 @@ impl Preview {
             dirty: true,
             quality: Quality::default(),
             scene_interactive: None,
+            sampler: sampled::Sampler::default(),
+            mesh: None,
+            message: None,
         }
     }
 
@@ -124,6 +134,15 @@ impl Preview {
         self.dirty = true;
     }
 
+    pub fn replace_document(&mut self, project: &Project) {
+        self.renderer.set_sdf_preview(&self.state.device, None);
+        self.renderer.retain(|_| false);
+        self.sampler.invalidate();
+        self.mesh = None;
+        self.message = None;
+        self.frame(project);
+    }
+
     pub fn frame(&mut self, project: &Project) {
         let bounds = project.recipe().bounds();
         self.camera.frame(bounds);
@@ -131,6 +150,7 @@ impl Preview {
     }
 
     pub fn change(&mut self) {
+        self.dirty = true;
         self.quality.until = None;
         self.scene_interactive = None;
     }
@@ -157,7 +177,41 @@ impl Preview {
         }
         let image = self.image.as_ref().expect("preview target");
         let RenderState { device, queue, .. } = &self.state;
-        if self.scene_interactive != Some(interactive) {
+        let sampled = self.sampler.update(ui.ctx(), project);
+        if project.source.is_some() {
+            if let Some(result) = sampled {
+                self.renderer.retain(|_| false);
+                self.mesh = None;
+                self.message = match result {
+                    Ok(Some(mut mesh)) => {
+                        let item = DrawItem {
+                            id: 1,
+                            active: false,
+                            kind: DrawKind::Piece,
+                            material: 0,
+                            instances: None,
+                            wireframe: false,
+                            color_map: false,
+                            fur_colors: None,
+                            glass: None,
+                        };
+                        self.renderer.sync(
+                            device,
+                            queue,
+                            item.id,
+                            &mut mesh,
+                            oxy_render::DEFAULT_SPLIT_ANGLE_DEG,
+                            false,
+                        );
+                        self.mesh = Some(item);
+                        None
+                    }
+                    Ok(None) => Some("No surface at this resolution".into()),
+                    Err(error) => Some(error),
+                };
+                self.dirty = true;
+            }
+        } else if self.scene_interactive != Some(interactive) {
             let recipe = project.recipe();
             self.renderer.set_sdf_preview_with_styles(
                 device,
@@ -191,7 +245,7 @@ impl Preview {
                 &target,
                 &self.camera,
                 &settings,
-                &[],
+                self.mesh.as_slice(),
             );
             queue.submit([encoder.finish()]);
             self.dirty = false;
@@ -202,6 +256,22 @@ impl Preview {
             egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
             egui::Color32::WHITE,
         );
+        if project.source.is_some() {
+            let message = if self.sampler.busy() {
+                Some("Updating sampled preview…")
+            } else {
+                self.message.as_deref()
+            };
+            if let Some(text) = message {
+                ui.painter().text(
+                    rect.left_top() + egui::vec2(10.0, 10.0),
+                    egui::Align2::LEFT_TOP,
+                    text,
+                    egui::FontId::proportional(14.0),
+                    egui::Color32::WHITE,
+                );
+            }
+        }
     }
 
     fn resize(&mut self, size: (u32, u32)) {

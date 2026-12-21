@@ -147,3 +147,50 @@ fn adding_after_a_selection_keeps_the_new_shape_in_the_same_stack() {
     );
     assert_eq!(add(&mut project, None), Selection(2, None));
 }
+
+#[test]
+fn edits_above_a_converted_mesh_undo_to_the_source_alone() {
+    use oxyshape_core::{MeshBase, sdf::MeshSource};
+    use std::sync::Arc;
+
+    let source = Arc::new(
+        MeshSource::new(
+            vec![
+                Vec3::X * 4.,
+                Vec3::X * 6.,
+                Vec3::new(5., 2., 0.),
+                Vec3::new(5., 0., 2.),
+            ],
+            vec![[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]],
+        )
+        .unwrap(),
+    );
+    let project = Project {
+        source: Some(MeshBase(source.clone())),
+        rows: vec![],
+        ..Project::default()
+    };
+    let mut doc = Session::new(project, None, "Base".into(), false);
+    assert_eq!(doc.current.selected, None);
+    let before = doc.current.clone();
+    doc.current.selected = add_shape(
+        &mut doc.current.project,
+        None,
+        Shape::Sphere { radius: 0.5 },
+        Vec3::ZERO,
+    );
+    doc.record(before);
+    let Row::Shape { primitive, .. } = doc.current.project.rows[0] else {
+        panic!()
+    };
+    assert_eq!(primitive.center, Vec3::new(5., 2., 1.));
+    assert!(doc.undo());
+    assert!(!doc.dirty() && !doc.current.project.is_empty());
+    assert_eq!(doc.current.project.shape_count(), 0);
+    assert!(doc.redo());
+    assert_eq!(doc.current.selected, Some(Selection(0, None)));
+    assert!(Arc::ptr_eq(
+        &source,
+        &doc.current.project.source.as_ref().unwrap().0
+    ));
+}

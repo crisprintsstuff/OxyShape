@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Import a converted mesh from a saved OxyBrush SDF recipe, add editable
+  shapes above the fixed base and preview the result while you work.
+  Save the source in project v15 or export it back to an editable
+  OxyBrush project. Volume brush strokes remain unsupported.
+
 ## [0.1.0-alpha.4](docs/releases/v0.1.0-alpha.4.md)
 
 - Export a new editable OxyBrush project from the File menu. Update
