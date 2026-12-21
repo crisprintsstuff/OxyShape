@@ -32,7 +32,7 @@ impl Sampler {
             // An edit or document switch superseded this contour.
         }
 
-        if project.source.is_none() {
+        if !project.requires_sampling() {
             self.snapshot = None;
         } else if self.snapshot.as_ref() != Some(project) {
             self.snapshot = Some(project.clone());

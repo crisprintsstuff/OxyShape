@@ -5,7 +5,7 @@ use eframe::egui::{self, Rect, pos2, vec2};
 use glam::Vec3;
 use oxyshape_core::{
     Project, Row,
-    sdf::{Operation, Primitive, Shape},
+    sdf::{BrushOperation, ChiselProfile, MAX_POSITION, Operation, Primitive, Shape},
 };
 
 pub fn add_shape(
@@ -20,11 +20,18 @@ pub fn add_shape(
     });
     let center = match group {
         Some((_, pivot)) => pivot,
-        None if project.rows.is_empty() => project.source.as_ref().map_or(Vec3::ZERO, |base| {
-            // Start on top of the bounding box so an added solid isn't buried.
-            let bounds = base.0.bounds();
-            bounds.center().with_y(bounds.max.y)
-        }),
+        None if project.rows.is_empty() => {
+            // A volume can start with a mesh or just a path of additive strokes.
+            let bounds = project.recipe().bounds();
+            if bounds.is_empty() {
+                Vec3::ZERO
+            } else {
+                bounds
+                    .center()
+                    .with_y(bounds.max.y)
+                    .clamp(Vec3::splat(-MAX_POSITION), Vec3::splat(MAX_POSITION))
+            }
+        }
         None => target + Vec3::new(0.70, 0.20, 0.30),
     };
     let primitive = Primitive::new(shape, center, Operation::Add);
@@ -44,11 +51,9 @@ pub fn list(ui: &mut egui::Ui, project: &mut Project, selected: &mut Option<Sele
         ui.weak(format!(
             "{} triangles · Sampled preview at {}",
             base.0.triangles().len(),
-            project
-                .bake_resolution
-                .min(oxyshape_core::sdf::MAX_RESOLUTION)
+            project.sample_resolution()
         ));
-    } else if project.rows.is_empty() {
+    } else if project.is_empty() {
         ui.label("Add a shape to begin.");
         return;
     }
@@ -91,12 +96,44 @@ pub fn list(ui: &mut egui::Ui, project: &mut Project, selected: &mut Option<Sele
             }
         }
     }
+    let strokes = project.brush_strokes.as_slice();
+    if !strokes.is_empty() {
+        ui.collapsing(format!("Volume strokes ({})", strokes.len()), |ui| {
+            ui.weak("Replayed after shapes. Edit strokes in OxyBrush.");
+            for (i, stroke) in strokes.iter().enumerate() {
+                ui.label(format!("{}. {}", i + 1, stroke_name(stroke.operation)));
+            }
+        });
+        if project.source.is_none() {
+            ui.weak(format!(
+                "Sampled preview at {}",
+                project.sample_resolution()
+            ));
+        }
+    }
     if let Some(source) = egui::DragAndDrop::payload::<Selection>(ui.ctx())
         && let Some(drop) = drop_target(ui, project, *source, &targets)
         && ui.input(|i| i.pointer.primary_released())
         && let Some(next) = drop.apply(project, *source)
     {
         *selected = Some(next);
+    }
+}
+
+fn stroke_name(op: BrushOperation) -> &'static str {
+    match op {
+        BrushOperation::Add => "Add volume",
+        BrushOperation::Subtract => "Carve volume",
+        BrushOperation::Smooth => "Smooth volume",
+        BrushOperation::DepthCarve => "Depth carve",
+        BrushOperation::PaintMask => "Paint mask",
+        BrushOperation::EraseMask => "Erase mask",
+        BrushOperation::ClearMask => "Clear mask",
+        BrushOperation::Chisel(ChiselProfile::Flat) => "Flat chisel",
+        BrushOperation::Chisel(ChiselProfile::VGroove) => "V-groove chisel",
+        BrushOperation::HeightAdd => "Height add",
+        BrushOperation::Grab => "Grab volume",
+        BrushOperation::AddClay => "Add clay",
     }
 }
 

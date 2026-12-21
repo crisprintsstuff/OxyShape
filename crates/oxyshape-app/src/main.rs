@@ -677,11 +677,13 @@ impl OxyShapeApp {
                     .max_height(320.0)
                     .show(ui, |ui| {
                         for (index, recipe) in self.recipes.iter().enumerate() {
-                            let label = if recipe.project.source.is_some() {
-                                format!("{} · Converted mesh", recipe.name)
-                            } else {
-                                recipe.name.clone()
-                            };
+                            let mut label = recipe.name.clone();
+                            if recipe.project.source.is_some() {
+                                label.push_str(" · Converted mesh");
+                            }
+                            if !recipe.project.brush_strokes.is_empty() {
+                                label.push_str(" · Volume strokes");
+                            }
                             if ui.button(label).clicked() {
                                 return Some(index);
                             }

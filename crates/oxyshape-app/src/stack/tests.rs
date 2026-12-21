@@ -194,3 +194,44 @@ fn edits_above_a_converted_mesh_undo_to_the_source_alone() {
         &doc.current.project.source.as_ref().unwrap().0
     ));
 }
+
+#[test]
+fn stroke_only_history_survives_adding_and_undoing_the_first_shape() {
+    use oxyshape_core::{VolumeStrokes, sdf::BrushStroke};
+
+    let strokes = VolumeStrokes::new(vec![BrushStroke::new(
+        BrushOperation::Add,
+        0.5,
+        0.,
+        vec![Vec3::X * 4.],
+    )])
+    .unwrap();
+    let project = Project {
+        brush_strokes: strokes.clone(),
+        rows: vec![],
+        ..Project::default()
+    };
+    let mut doc = Session::new(project, None, "Dab".into(), false);
+    assert!(
+        frame(&Context::default(), &mut doc, vec![])
+            .iter()
+            .any(|(text, _)| text == "Volume strokes (1)")
+    );
+    let before = doc.current.clone();
+    doc.current.selected = add_shape(
+        &mut doc.current.project,
+        None,
+        Shape::Sphere { radius: 0.5 },
+        Vec3::ZERO,
+    );
+    doc.record(before);
+    let Row::Shape { primitive, .. } = doc.current.project.rows[0] else {
+        panic!()
+    };
+    assert_eq!(primitive.center, Vec3::new(4., 0.5, 0.));
+    assert!(doc.undo());
+    assert!(!doc.dirty() && !doc.current.project.is_empty());
+    assert_eq!(doc.current.project.brush_strokes, strokes);
+    assert!(doc.redo());
+    assert_eq!(doc.current.project.brush_strokes, strokes);
+}

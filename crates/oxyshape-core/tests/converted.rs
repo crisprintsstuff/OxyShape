@@ -6,7 +6,7 @@ use oxy_mesh::{Mesh, primitives::cube};
 use oxyshape_core::{
     MeshBase, Project, Row, bake_glb, export_brush_project, open_brush_recipes, open_project,
     sampled_preview, save_project,
-    sdf::{BrushStroke, MeshSource, Operation, Primitive, Shape},
+    sdf::{BrushOperation, BrushStroke, MeshSource, Operation, Primitive, Shape},
 };
 
 fn base(divisions: u32) -> MeshBase {
@@ -20,14 +20,23 @@ fn base(divisions: u32) -> MeshBase {
 // Use the OxyBrush writer and contourer independently of OxyShape's exporter.
 fn brush_file(path: &Path, with_strokes: bool) {
     let source = base(2).0;
-    let mesh = oxy_vdb::model::bake_mesh(Some(&source), &[], &[], 48, false)
+    let strokes = if with_strokes {
+        let path = (-3..=3)
+            .map(|i| Vec3::new(3., 0., i as f32 * 0.45))
+            .collect();
+        vec![
+            BrushStroke::clear_mask(),
+            BrushStroke::new(BrushOperation::Subtract, 0.32, 0., path),
+        ]
+    } else {
+        Vec::new()
+    };
+    let mesh = oxy_vdb::model::bake_mesh(Some(&source), &[], &strokes, 48, false)
         .unwrap()
         .unwrap();
     let mut model = SdfModel::new(vec![], 48, &mesh);
     model.source = Some(source);
-    if with_strokes {
-        model.brush_strokes.push(BrushStroke::clear_mask());
-    }
+    model.brush_strokes = strokes;
     let mut piece = Piece::new("Block", mesh);
     piece.sdf_model = Some(Box::new(model));
     oxy_doc::format::save(&Scene::new(piece).to_data(), path).unwrap();
@@ -130,14 +139,21 @@ fn large_source_is_embedded_only_in_v15_and_validated_on_load() {
 }
 
 #[test]
-fn source_with_volume_edits_is_never_silently_stripped() {
+fn converted_mesh_replays_saved_carve_and_preserves_both_inputs() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("strokes.oxb");
     brush_file(&path, true);
-    assert!(
-        open_brush_recipes(&path)
-            .err()
-            .unwrap()
-            .contains("volume brush strokes")
-    );
+    let imported = open_brush_recipes(&path).unwrap().remove(0);
+    assert!(!imported.diverged);
+    let project = imported.project;
+    assert_eq!(project.source, Some(base(2)));
+    assert_eq!(project.brush_strokes.as_slice().len(), 2);
+    let saved = dir.path().join("strokes.oxyshape");
+    save_project(&project, &saved).unwrap();
+    let reopened = open_project(&saved).unwrap();
+    assert_eq!(reopened, project);
+    check_cut(&sampled_preview(&reopened).unwrap().unwrap());
+    let copy = dir.path().join("copy.oxb");
+    export_brush_project(&reopened, &copy, "Volume").unwrap();
+    assert_eq!(open_brush_recipes(&copy).unwrap()[0].project, project);
 }

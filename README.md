@@ -88,7 +88,7 @@ which solid a cut or Shell affects.
 
 Each export creates a single-piece project. It cannot replace an existing
 scene. Import copies one saved stack, including its converted mesh
-source when present. Recipes with volume brush strokes are skipped.
+source and [volume strokes](#keep-volume-strokes) when present.
 
 **Color** swatches and **Color only** masks travel with each shape,
 member and group, including disabled rows. To try it, select the starter
@@ -110,12 +110,29 @@ need a mesh with vertex colors.
    Both files keep the original mesh and the stack above it. The fixed
    base uses none of the 16 shape slots. You can also bake it on its own.
 
-Projects with converted meshes require **project v15**. Alpha.4 and
+Converted meshes without volume strokes use **project v15**. Alpha.4 and
 earlier cannot open them. The source can have up to 250,000 vertices and
 250,000 triangles. The viewport samples the result in the background
 at the selected bake resolution up to 128. A finer GLB bake can reveal
-details missing from this preview. Ordinary mesh pieces and recipes
-with volume brush strokes cannot be imported this way.
+details missing from this preview. Ordinary mesh pieces without a saved
+SDF recipe cannot be imported this way.
+
+### Keep volume strokes
+
+Import a saved OxyBrush SDF recipe and expand **Volume strokes** below
+the shapes to see the strokes in replay order. A recipe can start with
+a converted mesh, editable shapes or just an additive stroke. Press **F**
+to frame it. Strokes use none of the 16 shape slots.
+
+When you move a shape, strokes stay at their original positions. OxyShape
+replays them after the whole stack, so a carve can cut a newly added
+shape. Mask strokes affect the strokes that follow. The viewport samples
+the result at the bake resolution up to 128.
+
+Save as **project v16** to keep the stroke history in OxyShape. Alpha.4
+and earlier cannot open these files. To edit strokes, choose **File →
+Export editable OxyBrush project…** and open the new file in OxyBrush.
+A GLB or **Send to OxyBrush** carries only the resulting mesh.
 
 ### Send to OxyBrush
 

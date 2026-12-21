@@ -15,8 +15,8 @@ the top center of those bounds.
 Use the saved source positions and triangle indices. Importing the
 piece's displayed mesh as the base would apply the stack twice and
 incorporate later sculpt edits. Keep the existing divergence warning.
-Skip the entire recipe if it has volume brush strokes. Dropping those
-strokes would silently change the result.
+Preserve [volume strokes](0012-volume-strokes.md) on top of the stack
+when present. These projects use v16.
 
 | Imported base with no rows | Subtract a sphere from the same base |
 | --- | --- |
@@ -28,7 +28,7 @@ Project v15 embeds `project.source` as arrays of positions and indexed
 triangles. Use compact JSON with a 32 MiB file limit for these projects.
 Rebuild bounds through `MeshSource::new` on load. The engine validates
 coordinates, indices and the 250,000-element limit on each array.
-Projects without a source retain their existing version selection,
+Projects without a source or strokes retain their existing version selection,
 pretty printing and 128 KiB limit. Snapshots share immutable geometry
 so a drag or undo entry does not copy the mesh.
 

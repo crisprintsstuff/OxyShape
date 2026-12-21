@@ -135,10 +135,11 @@ the target machine before extrapolating these results.
 
 ## Converted mesh source
 
-With a wgpu adapter, compare the sampled surface with a reimported GLB
-at resolution 64 from front and oblique views. The front probes must
-see through the cylindrical bore and hit the block beside it.
+With a wgpu adapter, compare the sampled surfaces of a converted block
+and a model with volume strokes against their reimported GLBs at resolution
+64 from front and oblique views. Check the opening and the material around
+it. For the desktop round trip, follow [Keep volume strokes](../README.md#keep-volume-strokes).
 
 ```sh
-cargo test --locked --release -p oxyshape-core --test modeling -- --ignored --nocapture converted_mesh_preview
+cargo test --locked --release -p oxyshape-core --test modeling -- --ignored --nocapture preview_matches_glb --test-threads=1
 ```
