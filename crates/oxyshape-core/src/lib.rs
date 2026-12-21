@@ -8,6 +8,7 @@ mod strokes;
 
 pub use array::instance_count;
 pub use oxy_mesh::sdf::{ArraySpace, LinearArray};
+pub use oxy_vdb::model::PreviewPages;
 pub use source::MeshBase;
 pub use strokes::VolumeStrokes;
 

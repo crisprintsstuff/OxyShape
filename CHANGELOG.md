@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reuse unchanged parts of the sampled preview when editing converted
+  meshes and models with volume strokes. Keep separate draft and settled
+  previews so switching detail levels can reuse prior work.
 - Choose six axis views or Isometric in the top bar or **View → Standard
   views**. Toggle orthographic projection with **O**. Keep the current
   pan target and zoom while switching views.

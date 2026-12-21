@@ -420,6 +420,24 @@ fn sample(
 pub struct SampledPreviewCache(oxy_vdb::model::StrokePreviewCache);
 
 impl SampledPreviewCache {
+    /// Apply successful updates in order. Start a new cache after a skipped
+    /// result, an error or a document change to get a complete page set.
+    pub fn pages(&mut self, project: &Project) -> Result<crate::PreviewPages, String> {
+        validate(project)?;
+        let recipe = brush_recipe(project);
+        self.0
+            .pages_with_styles(
+                recipe.source.as_ref().map(|base| &base.0),
+                recipe.stack(),
+                &recipe.styles,
+                recipe.brush_strokes.as_slice(),
+                None,
+                project.sample_resolution(),
+                project.adaptive_detail,
+            )
+            .map_err(String::from)
+    }
+
     pub fn render(&mut self, project: &Project) -> Result<Option<oxy_mesh::Mesh>, String> {
         validate(project)?;
         let recipe = brush_recipe(project);

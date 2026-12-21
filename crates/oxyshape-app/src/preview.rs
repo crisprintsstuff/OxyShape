@@ -1,3 +1,4 @@
+mod pages;
 mod sampled;
 
 use std::time::{Duration, Instant};
@@ -6,9 +7,7 @@ use eframe::{
     egui,
     egui_wgpu::{RenderState, wgpu},
 };
-use oxy_render::{
-    Camera, DrawItem, DrawKind, RenderTarget, SdfPreview, ViewSettings, ViewportRenderer,
-};
+use oxy_render::{Camera, RenderTarget, SdfPreview, ViewSettings, ViewportRenderer};
 use oxyshape_core::Project;
 
 const SETTLE_TIME: Duration = Duration::from_millis(140);
@@ -111,7 +110,7 @@ pub struct Preview {
     // None means the scene changed. Camera-only redraws can reuse the uploaded stack.
     scene_interactive: Option<bool>,
     sampler: sampled::Sampler,
-    mesh: Option<DrawItem>,
+    pages: pages::Pages,
     message: Option<String>,
 }
 
@@ -132,7 +131,7 @@ impl Preview {
             quality: Quality::default(),
             scene_interactive: None,
             sampler: sampled::Sampler::default(),
-            mesh: None,
+            pages: pages::Pages::default(),
             message: None,
         }
     }
@@ -155,7 +154,7 @@ impl Preview {
         self.renderer.set_sdf_preview(&self.state.device, None);
         self.renderer.retain(|_| false);
         self.sampler.invalidate();
-        self.mesh = None;
+        self.pages = pages::Pages::default();
         self.message = None;
         self.frame(project);
     }
@@ -204,36 +203,19 @@ impl Preview {
         let dragging = self.quality.edit_until.is_some() && ui.input(|i| i.pointer.primary_down());
         let sampled = self.sampler.update(ui.ctx(), project, resolution, dragging);
         if project.requires_sampling() {
-            if let Some(result) = sampled {
-                self.renderer.retain(|_| false);
-                self.mesh = None;
-                self.message = match result {
-                    Ok(Some(mut mesh)) => {
-                        let item = DrawItem {
-                            id: 1,
-                            active: false,
-                            kind: DrawKind::Piece,
-                            material: 0,
-                            instances: None,
-                            wireframe: false,
-                            color_map: false,
-                            fur_colors: None,
-                            glass: None,
-                        };
-                        self.renderer.sync(
-                            device,
-                            queue,
-                            item.id,
-                            &mut mesh,
-                            oxy_render::DEFAULT_SPLIT_ANGLE_DEG,
-                            false,
-                        );
-                        self.mesh = Some(item);
-                        None
-                    }
-                    Ok(None) => Some("No surface at this resolution".into()),
-                    Err(error) => Some(error),
-                };
+            if let Some(update) = sampled {
+                self.message = self.pages.apply(update, |id, mesh| {
+                    self.renderer.sync(
+                        device,
+                        queue,
+                        id,
+                        mesh,
+                        oxy_render::DEFAULT_SPLIT_ANGLE_DEG,
+                        false,
+                    );
+                });
+                let resident = self.pages.resident();
+                self.renderer.retain(|id| resident.contains(&id));
                 self.dirty = true;
             }
         } else if self.scene_interactive != Some(interactive) {
@@ -270,7 +252,7 @@ impl Preview {
                 &target,
                 &self.camera,
                 &settings,
-                self.mesh.as_slice(),
+                &self.pages.items,
             );
             queue.submit([encoder.finish()]);
             self.dirty = false;

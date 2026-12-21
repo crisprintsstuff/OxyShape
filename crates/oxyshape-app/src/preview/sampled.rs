@@ -7,9 +7,20 @@ use std::sync::{
 use std::time::Duration;
 
 use eframe::egui;
-use oxyshape_core::{Mesh, Project, SampledPreviewCache, sdf::MIN_RESOLUTION};
+use oxyshape_core::{PreviewPages, Project, SampledPreviewCache, sdf::MIN_RESOLUTION};
 
-type ResultMesh = Result<Option<Mesh>, String>;
+type ResultPages = Result<PreviewPages, String>;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Tier {
+    Settled,
+    Draft,
+}
+
+pub(super) struct Update {
+    pub tier: Tier,
+    pub pages: ResultPages,
+}
 
 pub(super) fn resolution(project: &Project, editing: bool) -> u32 {
     let full = project.sample_resolution();
@@ -22,8 +33,9 @@ pub(super) fn resolution(project: &Project, editing: bool) -> u32 {
 
 struct Job {
     input: Arc<Project>,
-    draft: bool,
-    reply: Sender<ResultMesh>,
+    tier: Tier,
+    reset: bool,
+    reply: Sender<ResultPages>,
 }
 
 fn worker(ctx: egui::Context) -> Sender<Job> {
@@ -31,14 +43,16 @@ fn worker(ctx: egui::Context) -> Sender<Job> {
     std::thread::spawn(move || {
         // A short color drag should not evict the settled field. Keep at most
         // one checkpoint for each quality tier, both owned by this document.
-        let mut settled = SampledPreviewCache::default();
-        let mut draft = SampledPreviewCache::default();
+        let mut caches = [
+            SampledPreviewCache::default(),
+            SampledPreviewCache::default(),
+        ];
         for job in rx {
-            let cache = if job.draft { &mut draft } else { &mut settled };
-            let result = cache.render(&job.input);
-            if result.is_err() {
+            let cache = &mut caches[job.tier as usize];
+            if job.reset {
                 *cache = SampledPreviewCache::default();
             }
+            let result = cache.pages(&job.input);
             if job.reply.send(result).is_err() {
                 break;
             }
@@ -50,7 +64,8 @@ fn worker(ctx: egui::Context) -> Sender<Job> {
 
 struct Pending {
     input: Arc<Project>,
-    result: Receiver<ResultMesh>,
+    result: Receiver<ResultPages>,
+    tier: Tier,
     during_drag: bool,
 }
 
@@ -59,6 +74,7 @@ pub(super) struct Sampler {
     worker: Option<Sender<Job>>,
     pending: Option<Pending>,
     displayed: Option<Arc<Project>>,
+    reset: [bool; 2],
 }
 
 // The worker's private snapshot stores the effective resolution. Changes
@@ -77,7 +93,7 @@ impl Sampler {
         project: &Project,
         resolution: u32,
         dragging: bool,
-    ) -> Option<ResultMesh> {
+    ) -> Option<Update> {
         if !project.requires_sampling() {
             self.invalidate();
         }
@@ -111,13 +127,24 @@ impl Sampler {
             let current = same_recipe(&input, project);
             let exact = current && input.bake_resolution == resolution;
             let refining = current && input.bake_resolution < resolution;
-            let progress = (refining || pending.during_drag) && matches!(result, Ok(Some(_)));
-            if active_document && !already_displayed && (exact || progress) {
+            // Only a result carrying surface geometry can replace the
+            // visible contour during a drag. Exact replies may clear it.
+            let progress = (refining || pending.during_drag)
+                && matches!(&result, Ok(p) if p.updates.iter().any(|(_, mesh)| mesh.is_some()));
+            let accept = active_document && !already_displayed && (exact || progress);
+            let tier = pending.tier;
+            // Deltas are relative to the last worker reply, even if that
+            // reply never reached the GPU. Recover just the affected tier.
+            self.reset[tier as usize] = !accept || result.is_err();
+            if accept {
                 self.displayed = Some(input);
+                upload = Some(Update {
+                    tier,
+                    pages: result,
+                });
                 if exact {
-                    return Some(result);
+                    return upload;
                 }
-                upload = Some(result);
             }
         }
 
@@ -128,22 +155,32 @@ impl Sampler {
         snapshot.bake_resolution = resolution;
         let input = Arc::new(snapshot);
         let (reply, result) = mpsc::channel();
+        let tier = if resolution < project.sample_resolution() {
+            Tier::Draft
+        } else {
+            Tier::Settled
+        };
         let sender = self.worker.get_or_insert_with(|| worker(ctx.clone()));
         if sender
             .send(Job {
                 input: input.clone(),
-                draft: resolution < project.sample_resolution(),
+                tier,
+                reset: self.reset[tier as usize],
                 reply,
             })
             .is_err()
         {
             self.worker = None;
             self.displayed = Some(input);
-            return Some(Err("Mesh preview stopped unexpectedly.".into()));
+            return Some(Update {
+                tier,
+                pages: Err("Mesh preview stopped unexpectedly.".into()),
+            });
         }
         self.pending = Some(Pending {
             input,
             result,
+            tier,
             during_drag: dragging,
         });
         ctx.request_repaint_after(Duration::from_millis(80));
@@ -166,6 +203,13 @@ impl Sampler {
 mod tests {
     use super::*;
     use oxyshape_core::{Row, VolumeStrokes, sdf::BrushStroke};
+
+    fn surface() -> PreviewPages {
+        PreviewPages {
+            reset: true,
+            updates: vec![([0; 3], Some(oxyshape_core::Mesh::new(vec![], vec![])))],
+        }
+    }
 
     fn setup() -> (Sampler, Receiver<Job>, Project) {
         let (tx, rx) = mpsc::channel();
@@ -226,13 +270,22 @@ mod tests {
         edit.rows.pop();
         sampler.update(&ctx, &edit, 64, true);
         let draft = rx.try_recv().unwrap();
-        draft
-            .reply
-            .send(Ok(Some(Mesh::new(vec![], vec![]))))
-            .unwrap();
+        draft.reply.send(Ok(surface())).unwrap();
         assert!(sampler.update(&ctx, &p, 64, true).is_none());
         assert!(!sampler.busy());
         assert!(rx.try_recv().is_err());
+        sampler.update(&ctx, &edit, 128, false);
+        let full = rx.try_recv().unwrap();
+        assert!(!full.reset);
+        full.reply.send(Ok(surface())).unwrap();
+        sampler.update(&ctx, &edit, 128, false);
+        sampler.update(&ctx, &edit, 64, true);
+        let recovery = rx.try_recv().unwrap();
+        assert!(recovery.reset && recovery.tier == Tier::Draft);
+        recovery.reply.send(Ok(surface())).unwrap();
+        sampler.update(&ctx, &edit, 64, true);
+        sampler.update(&ctx, &p, 64, true);
+        assert!(!rx.try_recv().unwrap().reset);
     }
 
     #[test]
@@ -242,22 +295,16 @@ mod tests {
         sampler.update(&ctx, &p, 64, true);
         let first = rx.try_recv().unwrap();
         p.rows.pop();
-        first
-            .reply
-            .send(Ok(Some(Mesh::new(vec![], vec![]))))
-            .unwrap();
+        first.reply.send(Ok(surface())).unwrap();
         assert!(matches!(
             sampler.update(&ctx, &p, 64, true),
-            Some(Ok(Some(_)))
+            Some(Update { pages: Ok(_), .. })
         ));
         let second = rx.try_recv().unwrap();
         // Release and begin another gesture before that result arrives.
         sampler.update(&ctx, &p, 64, false);
         p.rows.clear();
-        second
-            .reply
-            .send(Ok(Some(Mesh::new(vec![], vec![]))))
-            .unwrap();
+        second.reply.send(Ok(surface())).unwrap();
         assert!(sampler.update(&ctx, &p, 64, true).is_none());
         assert!(rx.try_recv().unwrap().input.rows.is_empty());
     }
@@ -279,24 +326,27 @@ mod tests {
         old.reply.send(Err("obsolete".into())).unwrap();
         assert!(sampler.update(&ctx, &p, 64, true).is_none());
         let draft = rx.try_recv().unwrap();
-        assert!(draft.draft && same_recipe(&draft.input, &p));
+        assert!(draft.reset && draft.tier == Tier::Draft && same_recipe(&draft.input, &p));
         assert_eq!(draft.input.bake_resolution, 64);
         assert_eq!(p.bake_resolution, 128);
-        draft
+        draft.reply.send(Ok(surface())).unwrap();
+        assert!(matches!(
+            sampler.update(&ctx, &p, 128, false),
+            Some(Update { pages: Ok(_), .. })
+        ));
+        let final_job = rx.try_recv().unwrap();
+        assert!(final_job.tier == Tier::Settled);
+        assert_eq!(final_job.input.as_ref(), &p);
+        final_job
             .reply
-            .send(Ok(Some(Mesh::new(vec![], vec![]))))
+            .send(Ok(PreviewPages {
+                reset: true,
+                updates: vec![],
+            }))
             .unwrap();
         assert!(matches!(
             sampler.update(&ctx, &p, 128, false),
-            Some(Ok(Some(_)))
-        ));
-        let final_job = rx.try_recv().unwrap();
-        assert!(!final_job.draft);
-        assert_eq!(final_job.input.as_ref(), &p);
-        final_job.reply.send(Ok(None)).unwrap();
-        assert!(matches!(
-            sampler.update(&ctx, &p, 128, false),
-            Some(Ok(None))
+            Some(Update { pages: Ok(_), .. })
         ));
         assert!(!sampler.busy());
         // Camera frames and above-ceiling bake changes need no new contour.

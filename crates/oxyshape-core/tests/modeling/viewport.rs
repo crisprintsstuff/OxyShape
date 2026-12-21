@@ -473,13 +473,20 @@ fn compare_sampled(case: Case) {
     let glb = dir.path().join("source.glb");
     bake_glb(&project, &glb, case.name).unwrap();
     let mut cache = oxyshape_core::SampledPreviewCache::default();
-    // The second render uses the warm field and tiled contour path.
-    cache.render(&project).unwrap().unwrap();
-    let mut preview = cache.render(&project).unwrap().unwrap();
+    let initial = cache.pages(&project).unwrap();
+    assert!(initial.reset && initial.updates.len() > 1);
     let mut baked = case.check_glb(&glb);
     let mut viewport = Viewport::new();
-    let a = upload(&mut viewport, 1, &mut preview);
-    let b = upload(&mut viewport, 2, &mut baked);
+    let b = upload(&mut viewport, 1, &mut baked);
+    let mut pages = Vec::new();
+    for (_, mesh) in initial.updates {
+        let mut page = mesh.unwrap();
+        let mut item = upload(&mut viewport, pages.len() as u64 + 2, &mut page);
+        item.active = true;
+        pages.push(item);
+    }
+    let unchanged = cache.pages(&project).unwrap();
+    assert!(!unchanged.reset && unchanged.updates.is_empty());
     for (view, yaw, pitch) in [("front", 0., 0.), ("oblique", 0.58, 0.45)] {
         let mut camera = Camera {
             yaw,
@@ -488,7 +495,7 @@ fn compare_sampled(case: Case) {
             ..Camera::default()
         };
         camera.frame(project.recipe().bounds());
-        viewport.draw(&project, &camera, false, &[a]);
+        viewport.draw(&project, &camera, false, &pages);
         let sampled = viewport.silhouette();
         viewport.draw(&project, &camera, false, &[b]);
         compare(&case, &camera, view, &sampled, &viewport.silhouette());

@@ -31,12 +31,26 @@ recipe, and request the settled contour. Discard obsolete errors and
 empty results. Switching documents clears the surface, closes the worker
 and discards its outstanding reply.
 
-The worker uses the existing `oxy_vdb::model::StrokePreviewCache` and
-`mesh_with_styles` at the [current engine revision](https://github.com/crisprintsstuff/OxyBrush-Beta/tree/e5a64e244c799794f96d99d10e04889bff87d1e1).
-Keep separate draft and settled fields so that a color drag can reuse
-both. This retains extra memory for the lifetime of the sampled document.
-Changing geometry can still require a complete field rebuild. Direct
-rendering of volume tiles remains future work.
+## Incremental surface updates
+
+Use [the shared engine's styled pages](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/c97602118577b4af7995a0501775463740edeade/crates/oxy-vdb/src/model/styled_pages.rs)
+from `StrokePreviewCache::pages_with_styles`. Each page is a drawable
+part of the finished contour. Apply the same legacy mirror conversion,
+styles, source, ordered strokes and adaptive setting as the full mesh
+path. Geometry edits can still rebuild the entire field on the CPU.
+
+Keep one worker cache and one map of GPU buffers per quality tier.
+Draw only the selected tier. A reset clears its map. Each replacement
+gets a fresh renderer ID because two independently created meshes can
+have equal version counters and different indices. Remove deleted
+origins, retain omitted ones and release buffers absent from both maps.
+Shade all pages as parts of one active surface. A successful empty
+result clears the visible surface.
+
+Updates depend on the previous reply for that tier. After discarding a
+reply or receiving an error, restart the affected cache on its next job
+to get a full reset. Switching documents releases both sets of buffers.
+Retaining two sets costs additional memory while the document is open.
 
 Only a private preview snapshot uses the reduced resolution. Project
 settings, undo history, native documents, editable OxyBrush exchange and

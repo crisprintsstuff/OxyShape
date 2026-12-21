@@ -29,35 +29,41 @@ surface positions to within 0.02 model units.
 Run the timing check separately on an idle machine.
 
 ```sh
-cargo test --locked --release -p oxyshape-core --test sampling -- --ignored --nocapture
+RAYON_NUM_THREADS=4 cargo test --locked --release -p oxyshape-core --test sampling -- --ignored --nocapture
 ```
 
 The fixtures use a converted cube with one or five cylindrical cutters
 and a separate model with subtractive and additive strokes. Move the
-last operand by 0.03 units per edit, then repeat with color changes
-alone. Compare a fresh contour with the worker's cache on the same
-sequence, at settled and draft resolutions. Each series warms up once
-and reports the median of five edits. Times include validation and CPU
-contouring. They exclude queueing, GPU upload and drawing.
+last cutter sideways by 0.03 units per edit, then repeat with color
+changes alone. Compare a fresh contour, the previous whole-mesh cache
+and the new paged cache. Each series warms up once and reports the
+median of five edits. Times include validation and CPU contouring.
+They exclude queueing, GPU upload and drawing.
 
 Example Linux run with a four-CPU quota, in milliseconds per edit.
+The last column shows the mean number of page updates per settled
+edit, including deletions, alongside the initial page count. Pages
+vary in size, so these counts do not measure bytes transferred.
 
-| Fixture | Edit | Fresh 128 | Cached 128 | Draft 64 |
-| --- | --- | ---: | ---: | ---: |
-| Converted cube | Move | 227.86 | 257.63 | 71.19 |
-| Converted cube | Color | 341.07 | 167.40 | 38.08 |
-| Volume strokes | Move | 91.32 | 85.09 | 21.45 |
-| Volume strokes | Color | 97.81 | 32.17 | 10.67 |
-| Five-cutter array | Move | 374.49 | 371.55 | 70.32 |
-| Five-cutter array | Color | 634.82 | 231.56 | 59.23 |
+| Fixture | Edit | Fresh 128 | Whole 128 | Paged 128 | Paged 64 | Updates / initial |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Converted cube | Move | 183.11 | 205.19 | 174.16 | 39.57 | 12.8 / 104 |
+| Converted cube | Color | 299.58 | 120.51 | 107.96 | 37.32 | 10 / 101 |
+| Volume strokes | Move | 81.62 | 68.25 | 64.53 | 16.97 | 18.2 / 64 |
+| Volume strokes | Color | 77.03 | 22.75 | 6.53 | 3.02 | 17 / 64 |
+| Five-cutter array | Move | 364.61 | 340.40 | 312.39 | 76.91 | 25.6 / 116 |
+| Five-cutter array | Color | 496.67 | 205.53 | 223.16 | 65.77 | 20 / 107 |
 
 Color edits reuse the field. Moving a cutter can invalidate it and cost
-more than a fresh contour at the same resolution. The draft trades fine
-detail for quicker feedback. Inspect the settled result after stopping
-and check that camera motion alone leaves the mesh intact. The normal
-workspace suite compares cached vertex positions, colors and triangle
-counts with fresh samples. The offscreen checks also compare a warm
-sampled preview with the baked mesh.
+more than a fresh contour at the same resolution. Updating fewer GPU
+buffers can still take more CPU time. The draft trades fine detail
+for quicker feedback. Inspect the settled result after stopping and
+check that camera motion alone leaves the mesh intact.
+
+The workspace suite reconstructs the surface across edits and resets,
+then compares oriented triangles and vertex colors with fresh samples.
+The offscreen checks compare the assembled preview with the baked GLB
+from front and oblique views.
 
 ## Editable color round trip
 
