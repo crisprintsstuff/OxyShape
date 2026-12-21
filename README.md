@@ -7,17 +7,15 @@ or bake a mesh for sculpting.
 
 ## Testing the alpha
 
-The [0.1.0-alpha.3 notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.3.md)
-cover downloads, checksum verification and two short exercises for
-[Push](#push) and [tapered splines](#edit-a-spline). Look for the
-prerelease on the [Releases page](https://github.com/crisprintsstuff/OxyShape/releases).
+The [0.1.0-alpha.4 notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.4.md)
+cover downloads, checksum verification, [radial copies and mirror seams](#symmetry)
+and [editing a colored stack in both apps](#edit-a-stack-in-both-apps).
+Find the prerelease on the [Releases page](https://github.com/crisprintsstuff/OxyShape/releases).
 
-Keep a copy of older projects. Push from alpha.1 and alpha.2 reopens as
-**Clearance cut** and still leaves an empty socket. Saving a retained
-insert requires project v12 or later. Per-point spline radii require v13.
-Alpha.1 and alpha.2 cannot open those formats. Non-unit local scale still
-requires v11 or later. Use GLB for vertex colors and for handoff between
-sandboxed apps.
+Use **File → Save as…** to keep a copy for older builds. Radial copies
+and blended mirrors require project v14, which alpha.3 and earlier cannot
+open. For editable exchange, use an OxyBrush build with SDFM v25 for
+symmetry or v26 for colors and **Color only** masks.
 
 ## First modeling milestone
 

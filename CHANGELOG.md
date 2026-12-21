@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.1.0-alpha.4](docs/releases/v0.1.0-alpha.4.md)
+
 - Export a new editable OxyBrush project from the File menu. Update
   the stack in OxyBrush and import the saved recipe back into OxyShape.
   Use resolution 128 or lower. Colors and **Color only** masks on shapes,
