@@ -53,6 +53,11 @@ files open with all factors at 1×.
 - **Add shape** inserts directly below the selected shape. Selecting a group
   member keeps the new shape in that group. Select the group header to
   append to the group.
+- Select a shape, member or group and choose **Edit → Duplicate** or
+  **Duplicate** below the stack. Press **Ctrl+D** on Windows or Linux
+  and **Command+D** on macOS. The selected copy starts in the same place
+  directly below the original. Drag its gizmo or edit **Position** to
+  move it. One undo removes the entire copy, including any children.
 - Drag a row by its name or grip. Release at the orange line to move a
   shape, group, or Shell step. Drag members within their group. You can
   also use **Move up** and **Move down**.

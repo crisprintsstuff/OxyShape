@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Duplicate a selected shape, group or member in place with **Ctrl+D**
+  (**Command+D** on macOS). Move the selected copy independently.
 - Import a converted mesh from a saved OxyBrush SDF recipe, add editable
   shapes above the fixed base and preview the result while you work.
   Save the source in project v15 or export it back to an editable

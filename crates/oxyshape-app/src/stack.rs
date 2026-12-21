@@ -144,34 +144,37 @@ fn row_ui(
     name: &str,
     enabled: &mut bool,
 ) -> Rect {
-    ui.horizontal(|ui| {
-        ui.checkbox(enabled, "")
-            .on_hover_text(format!("Enable {name}"));
-        let button = egui::Button::selectable(*selected == Some(id), name)
-            .right_text("")
-            .sense(egui::Sense::click_and_drag());
-        let response = ui
-            .add_sized([ui.available_width(), 24.0], button)
-            .on_hover_cursor(egui::CursorIcon::Grab)
-            .on_hover_text(if id.1.is_some() {
-                "Drag to reorder within this group"
-            } else {
-                "Drag between rows to reorder. Drop a shape on another shape to group them."
-            });
-        if response.clicked() {
-            *selected = Some(id);
-        }
-        if response.drag_started_by(egui::PointerButton::Primary) {
-            response.dnd_set_drag_payload(id);
-        }
-        let grip = response.rect.right_center() - vec2(12.0, 0.0);
-        let color = ui.visuals().weak_text_color();
-        for y in [-4.0, 0.0, 4.0] {
-            for x in [-2.0, 2.0] {
-                ui.painter().circle_filled(grip + vec2(x, y), 1.2, color);
+    ui.push_id(("operand", id), |ui| {
+        ui.horizontal(|ui| {
+            ui.checkbox(enabled, "")
+                .on_hover_text(format!("Enable {name}"));
+            let button = egui::Button::selectable(*selected == Some(id), name)
+                .right_text("")
+                .sense(egui::Sense::click_and_drag());
+            let response = ui
+                .add_sized([ui.available_width(), 24.0], button)
+                .on_hover_cursor(egui::CursorIcon::Grab)
+                .on_hover_text(if id.1.is_some() {
+                    "Drag to reorder within this group"
+                } else {
+                    "Drag between rows to reorder. Drop a shape on another shape to group them."
+                });
+            if response.clicked() {
+                *selected = Some(id);
             }
-        }
-        response.rect
+            if response.drag_started_by(egui::PointerButton::Primary) {
+                response.dnd_set_drag_payload(id);
+            }
+            let grip = response.rect.right_center() - vec2(12.0, 0.0);
+            let color = ui.visuals().weak_text_color();
+            for y in [-4.0, 0.0, 4.0] {
+                for x in [-2.0, 2.0] {
+                    ui.painter().circle_filled(grip + vec2(x, y), 1.2, color);
+                }
+            }
+            response.rect
+        })
+        .inner
     })
     .inner
 }

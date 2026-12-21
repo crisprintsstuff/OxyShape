@@ -310,6 +310,37 @@ impl Project {
         Some((self.rows.len() - 1, None))
     }
 
+    /// Copy one complete operand. The returned stack address is the new
+    /// editor ID. Group ranges are derived from the rows when building a recipe.
+    pub fn duplicate(
+        &mut self,
+        row: usize,
+        child: Option<usize>,
+    ) -> Option<(usize, Option<usize>)> {
+        let next = match (self.rows.get_mut(row)?, child) {
+            (Row::Group { members, .. }, Some(index)) => {
+                let copy = *members.get(index)?;
+                members.insert(index + 1, copy);
+                (row, Some(index + 1))
+            }
+            (_, None) => {
+                self.rows.insert(row + 1, self.rows[row].clone());
+                (row + 1, None)
+            }
+            _ => return None,
+        };
+        // A group can consume several shape slots and multiply symmetry work.
+        if self.valid() {
+            return Some(next);
+        }
+        if let (Row::Group { members, .. }, Some(index)) = (&mut self.rows[next.0], next.1) {
+            members.remove(index);
+        } else {
+            self.rows.remove(next.0);
+        }
+        None
+    }
+
     /// Insert a wall after a stack row, or after a member within its group.
     pub fn insert_shell_after(
         &mut self,
