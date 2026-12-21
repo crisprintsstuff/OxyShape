@@ -24,3 +24,6 @@ OxyShape is a local SDF modeling companion to OxyBrush. Start with the
   Report which platforms, file round trips, and performance cases ran.
 - Update the README and changelog for user-facing changes. Keep package
   names, release notes, versions, and checksums aligned.
+- After verifying a published release, include the copy-ready Discord
+  post in your reply as described in the [release checklist](CONTRIBUTING.md#releases).
+  The maintainer posts it.
