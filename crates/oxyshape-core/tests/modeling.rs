@@ -1,4 +1,6 @@
 //! Original models shared by the CPU regressions and the opt-in viewport run.
+#[path = "modeling/duplicate.rs"]
+mod duplicate;
 #[path = "modeling/viewport.rs"]
 mod viewport;
 

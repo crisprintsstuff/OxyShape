@@ -13,6 +13,16 @@ pub struct Snapshot {
     pub spline_point: usize,
 }
 
+impl Snapshot {
+    pub fn duplicated(&self) -> Option<Self> {
+        let Selection(row, child) = self.selected?;
+        let mut next = self.clone();
+        let (row, child) = next.project.duplicate(row, child)?;
+        next.selected = Some(Selection(row, child));
+        Some(next)
+    }
+}
+
 pub struct Session {
     pub current: Snapshot,
     pub path: Option<PathBuf>,
@@ -59,6 +69,15 @@ impl Session {
             self.undo.push(before);
             self.redo.clear();
         }
+    }
+
+    pub fn duplicate(&mut self) -> bool {
+        let Some(next) = self.current.duplicated() else {
+            return false;
+        };
+        let before = std::mem::replace(&mut self.current, next);
+        self.record(before);
+        true
     }
 
     pub fn can_undo(&self) -> bool {

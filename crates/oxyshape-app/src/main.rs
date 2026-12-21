@@ -52,6 +52,7 @@ enum Action {
     Send,
     Undo,
     Redo,
+    Duplicate,
     Frame,
     ToggleAxes,
     ToggleSymmetryGuides,
@@ -104,7 +105,11 @@ const FILE_ACTIONS: &[(&str, Action)] = &[
     ("Bake mesh for OxyBrush…", Action::Bake),
     ("Send to OxyBrush", Action::Send),
 ];
-const EDIT_ACTIONS: &[(&str, Action)] = &[("Undo", Action::Undo), ("Redo", Action::Redo)];
+const EDIT_ACTIONS: &[(&str, Action)] = &[
+    ("Undo", Action::Undo),
+    ("Redo", Action::Redo),
+    ("Duplicate", Action::Duplicate),
+];
 
 #[derive(Clone, Copy)]
 enum ViewportDrag {
@@ -160,6 +165,9 @@ impl OxyShapeApp {
         match action {
             Action::Undo => self.doc.can_undo(),
             Action::Redo => self.doc.can_redo(),
+            Action::Duplicate => {
+                self.viewport_drag.is_none() && self.doc.current.duplicated().is_some()
+            }
             Action::Bake | Action::Send | Action::ExportBrush => {
                 self.bake.is_none() && !self.doc.current.project.is_empty()
             }
@@ -180,6 +188,13 @@ impl OxyShapeApp {
     }
 
     fn request(&mut self, action: Action, ctx: &egui::Context) {
+        if matches!(action, Action::Duplicate)
+            && (ctx.text_edit_focused()
+                || self.viewport_drag.is_some()
+                || egui::DragAndDrop::has_any_payload(ctx))
+        {
+            return;
+        }
         egui::DragAndDrop::clear_payload(ctx);
         self.finish_gesture();
         if matches!(
@@ -260,6 +275,16 @@ impl OxyShapeApp {
             Action::Redo => {
                 if self.doc.redo() {
                     self.preview.change();
+                }
+            }
+            Action::Duplicate => {
+                if self.doc.duplicate() {
+                    self.preview.change();
+                    self.status = Ok("Duplicated in place. Copy selected.".into());
+                    ctx.request_repaint();
+                } else if self.doc.current.selected.is_some() {
+                    self.status =
+                        Err("Cannot duplicate within the shape and symmetry limits.".into());
                 }
             }
             Action::Frame => self.preview.frame(&self.doc.current.project),
@@ -415,6 +440,7 @@ fn output_path(mut path: PathBuf, extension: &str) -> Result<PathBuf, String> {
 
 impl OxyShapeApp {
     fn stack_panel(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        let can_duplicate = self.enabled(Action::Duplicate);
         let before = self.doc.current.clone();
         let Snapshot {
             project,
@@ -463,6 +489,18 @@ impl OxyShapeApp {
                     {
                         *selected = Some(next);
                     }
+                }
+                if ui
+                    .add_enabled(can_duplicate, egui::Button::new("Duplicate"))
+                    .on_hover_text(if cfg!(target_os = "macos") {
+                        "Copy in place (⌘D)"
+                    } else {
+                        "Copy in place (Ctrl+D)"
+                    })
+                    .on_disabled_hover_text("The copy would exceed the shape or symmetry limit.")
+                    .clicked()
+                {
+                    action = Some(Action::Duplicate);
                 }
                 if ui.button("Delete").clicked() {
                     *selected = editor::remove(project, s);
@@ -579,10 +617,11 @@ impl OxyShapeApp {
             for (title, commands) in [("File", FILE_ACTIONS), ("Edit", EDIT_ACTIONS)] {
                 ui.menu_button(title, |ui| {
                     for &(label, action) in commands {
-                        if ui
-                            .add_enabled(self.enabled(action), egui::Button::new(label))
-                            .clicked()
-                        {
+                        let mut button = egui::Button::new(label);
+                        if matches!(action, Action::Duplicate) {
+                            button = button.shortcut_text("Ctrl+D");
+                        }
+                        if ui.add_enabled(self.enabled(action), button).clicked() {
                             next = Some(action);
                             ui.close();
                         }
@@ -730,6 +769,8 @@ impl OxyShapeApp {
                 (shift_command, egui::Key::S, Action::SaveAs),
                 #[cfg(not(target_os = "macos"))]
                 (command, egui::Key::S, Action::Save),
+                #[cfg(not(target_os = "macos"))]
+                (command, egui::Key::D, Action::Duplicate),
                 (shift_command, egui::Key::Z, Action::Redo),
                 (command, egui::Key::Y, Action::Redo),
                 (command, egui::Key::Z, Action::Undo),

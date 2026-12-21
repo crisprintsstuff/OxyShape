@@ -235,3 +235,102 @@ fn stroke_only_history_survives_adding_and_undoing_the_first_shape() {
     assert!(doc.redo());
     assert_eq!(doc.current.project.brush_strokes, strokes);
 }
+
+#[test]
+fn duplicate_in_place_has_one_undo_and_independent_member_controls() {
+    use oxyshape_core::{
+        Axis,
+        sdf::{BlendProfile, OperandSymmetry, SplinePoints},
+    };
+    let mut project = Project::default();
+    let controls = SplinePoints::new(&[Vec3::ZERO, Vec3::X])
+        .unwrap()
+        .with_radii(&[0.1, 0.25])
+        .unwrap();
+    let Row::Shape {
+        primitive, style, ..
+    } = &mut project.rows[1]
+    else {
+        unreachable!()
+    };
+    primitive.shape = Shape::Spline {
+        controls,
+        radius: 0.2,
+        degrees: Vec3::Y * 38.,
+    };
+    primitive.local_scale = Vec3::new(1.4, 0.6, 1.);
+    primitive.enabled = false;
+    primitive.symmetry = OperandSymmetry::Radial {
+        axis: Axis::Z,
+        repetitions: 3,
+    };
+    primitive.blend_profile = BlendProfile::Chamfer;
+    primitive.blend = 0.1;
+    style.color = Some([23, 201, 156]);
+    assert!(project.group_with_next(0));
+    let mut doc = Session::new(project.clone(), None, "Sweep".into(), false);
+    doc.current.selected = Some(Selection(0, Some(1)));
+    doc.current.spline_point = 1;
+    assert!(doc.duplicate());
+    assert_eq!(doc.current.selected, Some(Selection(0, Some(2))));
+    assert_eq!(doc.current.spline_point, 1);
+    assert!(doc.undo() && !doc.can_undo());
+    assert_eq!(doc.current.selected, Some(Selection(0, Some(1))));
+    assert_eq!(doc.current.project, project);
+    assert!(doc.redo());
+    assert_eq!(doc.current.selected, Some(Selection(0, Some(2))));
+    let Row::Group { members, .. } = &mut doc.current.project.rows[0] else {
+        unreachable!()
+    };
+    assert_eq!(members[1], members[2]);
+    let original = members[1];
+    let Shape::Spline { controls, .. } = &mut members[2].primitive.shape else {
+        unreachable!()
+    };
+    controls.as_mut_slice()[0].y = 0.33;
+    assert!(controls.set_radius(1, 0.38, 0.2));
+    members[2].style.color = None;
+    assert_eq!(members[1], original);
+    assert_ne!(members[1], members[2]);
+}
+
+#[test]
+fn duplicate_group_is_atomic_at_slot_and_nested_symmetry_limits() {
+    use oxyshape_core::{
+        Axis,
+        sdf::{MAX_SHAPES, OperandSymmetry},
+    };
+    let mut project = Project::default();
+    assert!(project.group_with_next(0));
+    let Row::Group { group, members, .. } = &mut project.rows[0] else {
+        unreachable!()
+    };
+    group.symmetry = OperandSymmetry::Radial {
+        axis: Axis::Y,
+        repetitions: 10,
+    };
+    members[1].primitive.symmetry = OperandSymmetry::Radial {
+        axis: Axis::Y,
+        repetitions: 10,
+    };
+    assert!(project.valid());
+    let mut doc = Session::new(project.clone(), None, "Budget".into(), false);
+    assert!(!doc.duplicate());
+    assert!(!doc.dirty() && !doc.can_undo());
+    assert_eq!(doc.current.project, project);
+    let Row::Group { group, .. } = &mut project.rows[0] else {
+        unreachable!()
+    };
+    group.enabled = false;
+    assert_eq!(project.duplicate(0, None), Some((1, None)));
+    assert_eq!(project.rows[0], project.rows[1]);
+    while project.shape_count() < MAX_SHAPES - 1 {
+        project.duplicate(0, Some(0)).unwrap();
+    }
+    let before = project.clone();
+    assert!(project.duplicate(1, None).is_none());
+    assert!(project.duplicate(1, Some(45)).is_none());
+    assert_eq!(project, before);
+    assert!(project.duplicate(0, Some(0)).is_some());
+    assert!(project.duplicate(0, Some(0)).is_none());
+}

@@ -111,6 +111,7 @@ impl NativeMenu {
 
 fn add(menu: &Submenu, actions: &mut Vec<(MenuItem, Action)>, label: &str, action: Action) {
     let shortcut = match action {
+        Action::Duplicate => Some((Modifiers::META, Code::KeyD)),
         Action::New => Some((Modifiers::META, Code::KeyN)),
         Action::Open => Some((Modifiers::META, Code::KeyO)),
         Action::Save => Some((Modifiers::META, Code::KeyS)),

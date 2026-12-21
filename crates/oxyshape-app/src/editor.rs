@@ -6,7 +6,8 @@ use oxyshape_core::sdf::{
 };
 use oxyshape_core::{BAKE_RESOLUTIONS, MirrorPlane, Project, Row};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Unique editor ID within a snapshot, including the parent of a member.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Selection(pub usize, pub Option<usize>);
 
 impl Selection {

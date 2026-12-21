@@ -52,6 +52,9 @@ resolution, ambient occlusion and the detail used while navigating and editing.
 insertion, drag reordering, drag grouping, and moving members back to the
 parent stack. [Stack editing decisions](rfcs/0002-stack-editing.md)
 
+[Duplicate](rfcs/0013-duplicate.md) a shape, group or member in place,
+then move the selected copy.
+
 ## Push
 
 Use [Push](../README.md#push) to keep an insert in a socket with an
