@@ -7,6 +7,10 @@
   operation labels on shapes. The stack reveals selected members and
   disables unavailable moves. Folding leaves the model and undo history
   unchanged.
+- Build stacks with up to **64 shape slots**. Each linear array still
+  supports 16 instances. Projects using 17–64 slots require native v18
+  and SDFM v28 for editable OxyBrush exchange. Smaller stacks keep
+  their previous formats.
 
 ## [0.1.0-alpha.5](docs/releases/v0.1.0-alpha.5.md)
 

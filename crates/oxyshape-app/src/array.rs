@@ -1,6 +1,6 @@
 use eframe::egui;
 use glam::Vec3;
-use oxyshape_core::{ArraySpace, LinearArray, Project, sdf::MAX_SHAPES};
+use oxyshape_core::{ArraySpace, LinearArray, Project, sdf::MAX_ARRAY_COUNT};
 
 use crate::editor::{Selection, vector};
 
@@ -45,7 +45,7 @@ pub fn controls(
         let limit = if array.enabled {
             capacity.max(usize::from(array.count))
         } else {
-            MAX_SHAPES
+            usize::from(MAX_ARRAY_COUNT)
         };
         ui.add(
             egui::DragValue::new(&mut array.count)

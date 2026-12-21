@@ -26,9 +26,22 @@ const SYMMETRY_VERSION: u32 = 14;
 const MESH_SOURCE_VERSION: u32 = 15;
 const VOLUME_STROKE_VERSION: u32 = 16;
 const ARRAY_VERSION: u32 = 17;
+const LARGE_STACK_VERSION: u32 = 18;
+const LEGACY_SLOTS: usize = 16;
 // Compact JSON for up to 250k positions and 250k indexed triangles.
 const MAX_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_PROJECT_BYTES: u64 = 128 * 1024;
+const MAX_LARGE_PROJECT_BYTES: u64 = 4 * MAX_PROJECT_BYTES;
+
+fn file_limit(project: &Project) -> u64 {
+    if project.requires_sampling() {
+        MAX_SOURCE_BYTES
+    } else if project.shape_count() > LEGACY_SLOTS {
+        MAX_LARGE_PROJECT_BYTES
+    } else {
+        MAX_PROJECT_BYTES
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 struct ProjectFile {
@@ -50,7 +63,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     if bytes.len() as u64 > MAX_PROJECT_BYTES && header.version < MESH_SOURCE_VERSION {
         return Err("The OxyShape file exceeds the project size limit.".into());
     }
-    if !(BASE_VERSION..=ARRAY_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=LARGE_STACK_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -66,7 +79,10 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     if file.version == ARRAY_VERSION && !file.project.has_arrays() {
         return Err("Missing linear array in version 17 project.".into());
     }
-    if !file.project.requires_sampling() && bytes.len() as u64 > MAX_PROJECT_BYTES {
+    if file.version == LARGE_STACK_VERSION && file.project.shape_count() <= LEGACY_SLOTS {
+        return Err("Version 18 requires more than 16 shape slots.".into());
+    }
+    if bytes.len() as u64 > file_limit(&file.project) {
         return Err("The OxyShape file exceeds the project size limit.".into());
     }
     validate(&file.project)?;
@@ -80,6 +96,9 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
 }
 
 fn project_version(project: &Project) -> u32 {
+    if project.shape_count() > LEGACY_SLOTS {
+        return LARGE_STACK_VERSION;
+    }
     if project.has_arrays() {
         return ARRAY_VERSION;
     }
@@ -197,6 +216,15 @@ pub fn save_project(project: &Project, path: &Path) -> Result<(), String> {
     temp.write_all(b"\n")
         .and_then(|()| temp.as_file().sync_all())
         .map_err(|error| error.to_string())?;
+    if temp
+        .as_file()
+        .metadata()
+        .map_err(|error| error.to_string())?
+        .len()
+        > file_limit(project)
+    {
+        return Err("The OxyShape file exceeds the project size limit.".into());
+    }
     temp.persist(path)
         .map_err(|error| error.error.to_string())?;
     Ok(())

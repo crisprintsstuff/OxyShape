@@ -18,7 +18,7 @@ and spline points and radii. Evaluate copies in normal stack order,
 including coincident operands. A copied Shell still operates on the
 preceding field and has no transform gizmo.
 
-Validate the whole candidate against both the 16-shape limit and the
+Validate the whole candidate against both the [64-slot limit](0017-large-stacks.md) and the
 192-evaluation symmetry budget. A failed copy leaves selection and
 history alone. Record the successful copy and selection together.
 Moving the copy is a separate undo step.

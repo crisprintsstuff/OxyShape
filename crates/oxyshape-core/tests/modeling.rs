@@ -439,3 +439,30 @@ fn modeling_features_survive_reopen_and_bake() {
         case.check_glb(&path);
     }
 }
+
+// The last hole exercises the last slot in both CPU and GPU buffers.
+fn large_stack() -> Case {
+    let mut case = plate("64 slots");
+    case.project.bake_resolution = 96;
+    for row in -3..=3 {
+        for col in -4..=4 {
+            let x = col as f32 * 0.21;
+            let y = row as f32 * 0.19;
+            let drill = Shape::Cylinder {
+                radius: 0.062,
+                height: 0.8,
+                degrees: Vec3::X * 90.,
+            };
+            case.project
+                .add(
+                    Primitive::new(drill, Vec3::new(x, y, 0.), Operation::Subtract),
+                    None,
+                )
+                .unwrap();
+            case.probes.push((x, y, None));
+        }
+    }
+    case.probes.push((0.105, 0., Some(0.2)));
+    assert_eq!(case.project.shape_count(), 64);
+    case
+}

@@ -73,6 +73,10 @@ labels to locate cutters and color masks.
 [Duplicate](rfcs/0013-duplicate.md) a shape, group or member in place,
 then move the selected copy.
 
+[Large stacks](rfcs/0017-large-stacks.md) support up to 64 expanded
+primitive slots. Exchange stacks above 16 slots with OxyBrush using
+SDFM v28.
+
 ## Push
 
 Use [Push](../README.md#push) to keep an insert in a socket with an

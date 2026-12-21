@@ -2,7 +2,7 @@ use glam::Vec3;
 use oxyshape_core::{
     ArraySpace::{self, Local, World},
     Axis, LinearArray, Project, Row, open_project, save_project,
-    sdf::{MAX_POSITION, MAX_SHAPES, OperandSymmetry, Operation},
+    sdf::{MAX_ARRAY_COUNT, MAX_POSITION, MAX_SHAPES, OperandSymmetry, Operation},
 };
 
 fn expanded(project: &Project) -> oxyshape_core::sdf::ExpandedStack {
@@ -98,8 +98,8 @@ fn member_and_parent_steps_compose_in_model_units_and_survive_reopening() {
     members[1].array = linear(3, Vec3::X * 0.5, Local);
     let origin = group.to_world(members[1].primitive.center);
     assert_eq!(p.shape_count(), 8);
-    assert_eq!(p.array_capacity(0, None), 4);
-    assert_eq!(p.array_capacity(0, Some(1)), 7);
+    assert_eq!(p.array_capacity(0, None), 16);
+    assert_eq!(p.array_capacity(0, Some(1)), 16);
     assert!(p.valid());
     save_project(&p, &path).unwrap();
     assert_eq!(open_project(&path).unwrap(), p);
@@ -135,7 +135,8 @@ fn disabled_array_keeps_settings_without_spending_slots_and_old_files_do_not_upg
     assert!(!String::from_utf8_lossy(&old).contains("array"));
     p = open_project(&path).unwrap();
     *p.array_mut(1, None).unwrap() = linear(16, Vec3::Z, Local);
-    assert!(!p.valid());
+    assert!(p.valid());
+    assert_eq!(p.shape_count(), 17);
     p.array_mut(1, None).unwrap().as_mut().unwrap().enabled = false;
     assert_eq!(p.shape_count(), 2);
     assert!(!p.make_independent(1, None));
@@ -159,10 +160,10 @@ fn disabled_array_keeps_settings_without_spending_slots_and_old_files_do_not_upg
 fn reject_large_or_invalid_arrays_before_expansion_and_respect_nested_symmetry() {
     let mut p = Project::default();
     p.rows.truncate(1);
-    *p.array_mut(0, None).unwrap() = linear(MAX_SHAPES as u8, Vec3::X, World);
+    *p.array_mut(0, None).unwrap() = linear(MAX_ARRAY_COUNT, Vec3::X, World);
     assert!(p.valid());
     assert_eq!(p.recipe().primitives.len(), 1);
-    assert_eq!(expanded(&p).primitives.len(), MAX_SHAPES);
+    assert_eq!(expanded(&p).primitives.len(), usize::from(MAX_ARRAY_COUNT));
     for (count, step) in [
         (0, 1.),
         (17, 0.),
@@ -207,8 +208,10 @@ fn adding_a_member_reserves_a_slot_in_every_group_instance() {
     let mut p = Project::default();
     let primitive = p.recipe().primitives[0];
     assert!(p.group_with_next(0));
-    *p.array_mut(0, None).unwrap() = linear(7, Vec3::X, World);
-    assert_eq!(p.shape_count(), 14);
+    *p.array_mut(0, Some(0)).unwrap() = linear(3, Vec3::Z, World);
+    *p.array_mut(0, None).unwrap() = linear(15, Vec3::X, World);
+    assert_eq!(p.shape_count(), 60);
+    assert_eq!(p.array_capacity(0, Some(1)), 1);
     let before = p.clone();
     assert!(p.add(primitive, Some(0)).is_none());
     assert!(p.insert_after(primitive, 0, Some(0)).is_none());
@@ -304,15 +307,139 @@ fn builder_arrays_respect_slot_limits_and_reject_invalid_export_atomically() {
     assert!(p.group_with_next(0));
     assert_eq!(p.insert_after(repeat, 0, Some(0)), Some((0, Some(1))));
     assert_eq!(p.recipe().primitives[1], repeat);
-    *p.array_mut(0, None).unwrap() = linear(2, Vec3::Y, World);
+    *p.array_mut(0, None).unwrap() = linear(10, Vec3::Y, World);
     assert!(p.valid());
     assert_eq!(p.shape_count(), MAX_SHAPES);
     let before = p.clone();
     assert!(p.add(repeat, Some(0)).is_none());
     assert_eq!(p, before);
-    p.array_mut(0, None).unwrap().as_mut().unwrap().count = 3;
+    p.array_mut(0, None).unwrap().as_mut().unwrap().count = 11;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("invalid.oxb");
     assert!(export_brush_project(&p, &path, "Invalid").is_err());
     assert!(!path.exists());
+}
+
+// OxyBrush-Beta #395. See RFC 0017 for fixture provenance.
+#[test]
+fn editable_v28_fixture_preserves_arrays_spline_and_styles_after_edits() {
+    use oxyshape_core::{export_brush_project, open_brush_recipes};
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/large-stack-v28.oxb");
+    let imported = open_brush_recipes(&fixture).unwrap().remove(0);
+    assert!(!imported.diverged);
+    let mut p = imported.project;
+    assert_eq!(p.shape_count(), 24);
+    assert_eq!(p.recipe().stack().expanded_len(), Ok(24));
+    assert_eq!(p.recipe().primitives.len(), 6);
+    assert_eq!(p.recipe().styles.shapes[5].color, Some([241, 130, 12]));
+    let Row::Group { group, array, .. } = &mut p.rows[0] else {
+        unreachable!()
+    };
+    assert_eq!(array.unwrap().count, 5);
+    group.degrees.y += 6.;
+    let Row::Shape { style, .. } = p.rows.last_mut().unwrap() else {
+        unreachable!()
+    };
+    style.color = Some([20, 220, 100]);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("model.oxyshape");
+    save_project(&p, &file).unwrap();
+    let reopened = open_project(&file).unwrap();
+    assert_eq!(reopened, p);
+    let brush = dir.path().join("model.oxb");
+    export_brush_project(&reopened, &brush, "Links").unwrap();
+    let returned = open_brush_recipes(&brush).unwrap().remove(0);
+    assert!(!returned.diverged);
+    assert_eq!(returned.project, p);
+}
+
+#[test]
+fn expanded_budget_versions_only_large_files_and_rejects_slot_65_atomically() {
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("stack.oxyshape");
+    let mut p = Project::default();
+    *p.array_mut(1, None).unwrap() = linear(15, Vec3::X * 0.1, World);
+    save_project(&p, &file).unwrap();
+    let small = fs::read(&file).unwrap();
+    let mut json: serde_json::Value = serde_json::from_slice(&small).unwrap();
+    assert_eq!(json["version"], 17);
+    json["version"] = 18.into();
+    fs::write(&file, json.to_string()).unwrap();
+    assert!(open_project(&file).is_err());
+
+    *p.array_mut(1, None).unwrap() = linear(16, Vec3::X * 0.1, World);
+    save_project(&p, &file).unwrap();
+    assert_eq!(open_project(&file).unwrap(), p);
+    let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(json["version"], 18);
+    json["version"] = 17.into();
+    fs::write(&file, json.to_string()).unwrap();
+    assert!(open_project(&file).unwrap_err().contains("version 18"));
+    p.array_mut(1, None).unwrap().as_mut().unwrap().count = 15;
+    save_project(&p, &file).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), small);
+
+    *p.array_mut(0, None).unwrap() = linear(16, Vec3::Z * 0.1, World);
+    p.array_mut(1, None).unwrap().as_mut().unwrap().count = 16;
+    assert!(p.duplicate(1, None).is_some());
+    assert!(p.duplicate(2, None).is_some());
+    assert_eq!(p.shape_count(), 64);
+    assert_eq!(p.recipe().stack().expanded_len(), Ok(64));
+    let mut full = p.independent_copy().unwrap();
+    assert_eq!(full.rows.len(), 64);
+    let Row::Shape {
+        style, primitive, ..
+    } = &mut full.rows[63]
+    else {
+        unreachable!()
+    };
+    style.color = Some([23, 45, 200]);
+    primitive.enabled = false;
+    assert_eq!(full.recipe().styles.shapes[63].color, Some([23, 45, 200]));
+    save_project(&full, &file).unwrap();
+    assert_eq!(open_project(&file).unwrap(), full);
+    let brush = dir.path().join("full.oxb");
+    full.bake_resolution = 32;
+    oxyshape_core::export_brush_project(&full, &brush, "Full").unwrap();
+    let returned = oxyshape_core::open_brush_recipes(&brush).unwrap().remove(0);
+    assert!(!returned.diverged);
+    assert_eq!(returned.project, full);
+    let original = fs::read(&file).unwrap();
+    assert!(full.duplicate(63, None).is_none());
+    full.rows.push(full.rows[63].clone());
+    assert!(!full.valid());
+    assert!(save_project(&full, &file).is_err());
+    assert_eq!(fs::read(&file).unwrap(), original);
+}
+
+#[test]
+fn full_stack_has_a_separate_symmetry_budget() {
+    let mut p = Project::default();
+    p.rows.resize(64, p.rows[0].clone());
+    for row in &mut p.rows {
+        let Row::Shape { primitive, .. } = row else {
+            unreachable!()
+        };
+        primitive.symmetry = OperandSymmetry::Radial {
+            axis: Axis::Y,
+            repetitions: 3,
+        };
+    }
+    assert!(p.valid());
+    let Row::Shape { primitive, .. } = &mut p.rows[63] else {
+        unreachable!()
+    };
+    primitive.symmetry = OperandSymmetry::Radial {
+        axis: Axis::Y,
+        repetitions: 4,
+    };
+    assert!(!p.valid());
+    let Row::Shape { primitive, .. } = &mut p.rows[63] else {
+        unreachable!()
+    };
+    primitive.enabled = false;
+    assert!(p.valid());
+    assert_eq!(p.shape_count(), 64);
 }

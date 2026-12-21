@@ -18,6 +18,12 @@ earlier cannot open projects with converted meshes (v15), volume strokes
 (v16) or linear arrays (v17). To keep arrays editable in both apps,
 use an OxyBrush build with SDFM v27 or later.
 
+The development build supports **64 shape slots**. Stacks using 17–64
+slots save as **project v18** and require **SDFM v28** for editable
+OxyBrush exchange. Alpha.5 and earlier cannot open these larger projects.
+Reducing the stack to 16 slots or fewer restores the earlier format
+appropriate for its remaining features.
+
 ## First modeling milestone
 
 1. Launch OxyShape to try a rounded box with a cylinder cut. Choose **File → New** for an empty stack.
@@ -96,7 +102,8 @@ which solid a cut or Shell affects.
    then save the OxyBrush project. Use a build that supports the recipe.
    Symmetry requires SDFM v25 or later. Editable colors and **Color only**
    masks require SDFM v26 or later. Editable [linear arrays](#linear-arrays)
-   require SDFM v27 or later.
+   require SDFM v27 or later. Stacks with more than 16 expanded shape
+   slots require SDFM v28 or later.
 3. In OxyShape, choose **File → Import OxyBrush recipe…**, open the
    saved `.oxb` and select the piece. Save the returned stack as a new
    `.oxyshape` project. If you see a warning, importing the saved recipe
@@ -124,7 +131,7 @@ need a mesh with vertex colors.
    Use **Edit → Undo** to restore the sphere or delete it to see the base alone.
 4. Save as a new `.oxyshape` project or export an editable `.oxb`.
    Both files keep the original mesh and the stack above it. The fixed
-   base uses none of the 16 shape slots. You can also bake it on its own.
+   base uses none of the 64 shape slots. You can also bake it on its own.
 
 Converted meshes without strokes or arrays use **project v15**. Alpha.4 and
 earlier cannot open them. The source can have up to 250,000 vertices and
@@ -138,7 +145,7 @@ SDF recipe cannot be imported this way.
 Import a saved OxyBrush SDF recipe and expand **Volume strokes** below
 the shapes to see the strokes in replay order. A recipe can start with
 a converted mesh, editable shapes or just an additive stroke. Press **F**
-to frame it. Strokes use none of the 16 shape slots.
+to frame it. Strokes use none of the 64 shape slots.
 
 When you move a shape, strokes stay at their original positions. OxyShape
 replays them after the whole stack, so a carve can cut a newly added
@@ -311,9 +318,12 @@ unchanged. Press **F** to frame the result.
 The stack shows one row with a multiplier. Each instance acts like a copy
 immediately after the preceding one, including its Boolean, blend, color
 and [symmetry](#symmetry). Overlaps can change the result. For a circular
-pattern, use **Symmetry → Radial**. Each linear instance uses shape slots,
-up to 16 in total. A three-member group repeated four times uses 12.
-The separate limit of 192 symmetry evaluations still applies.
+pattern, use **Symmetry → Radial**. Each array supports up to **16**
+instances including its source. The counter above the stack shows up to
+**64 shape slots** after expanding all arrays. A three-member group
+repeated four times uses 12 slots. Disabled shapes still count. A disabled
+array counts only its source. The separate limit of 192 symmetry
+evaluations still applies.
 
 - Uncheck **Linear array** to keep the settings and show only the source.
 - **Remove** discards the settings and keeps the source.
@@ -321,7 +331,7 @@ The separate limit of 192 symmetry evaluations still applies.
   rows. One undo restores the modifier. Arrays on members stay editable
   when converting the parent group.
 
-Native **project v17** and editable OxyBrush **SDFM v27** both preserve
+Native **project v17** and editable OxyBrush **SDFM v27** or later preserve
 arrays on shapes, groups and group members. **File → Export editable
 OxyBrush project…** keeps one source per operand, including disabled
 arrays and counts of one. After [editing in OxyBrush](#edit-a-stack-in-both-apps),

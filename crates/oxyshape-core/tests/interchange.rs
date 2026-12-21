@@ -126,11 +126,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":18}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":19}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 18")
+            .contains("version 19")
     );
 }
 

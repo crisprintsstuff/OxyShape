@@ -117,10 +117,12 @@ impl Project {
             (_, None) => (outer, item.slots().checked_div(outer).unwrap_or(0)),
             _ => return 0,
         };
-        used + MAX_SHAPES
-            .saturating_sub(self.shape_count())
-            .checked_div(cost)
-            .unwrap_or(0)
+        (used
+            + MAX_SHAPES
+                .saturating_sub(self.shape_count())
+                .checked_div(cost)
+                .unwrap_or(0))
+        .min(usize::from(crate::sdf::MAX_ARRAY_COUNT))
     }
 
     pub fn array_mut(
