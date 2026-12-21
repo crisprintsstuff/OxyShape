@@ -2,11 +2,12 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
+use oxy_doc::{Piece, Scene, sdf::SdfModel};
 use oxy_io::bridge;
 use oxy_mesh::sdf::{BlendProfile, OperandSymmetry, Operation, Shape, Stack};
 use serde::{Deserialize, Serialize};
 
-use crate::{Member, Project, Row};
+use crate::{Member, Project, Row, with_legacy_mirror};
 
 const BASE_VERSION: u32 = 1;
 const MIRROR_VERSION: u32 = 2;
@@ -246,6 +247,83 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
         return Err("This .oxb contains no editable primitive stacks. Converted meshes and volume brush strokes need a sampled preview.".into());
     }
     Ok(recipes)
+}
+
+/// Check before prompting for a destination. SDFM saves the editable preview
+/// resolution, which has a lower ceiling than a standalone mesh bake.
+pub fn check_brush_export(project: &Project) -> Result<(), String> {
+    validate(project)?;
+    if project.bake_resolution > oxy_mesh::sdf::MAX_RESOLUTION {
+        return Err(format!(
+            "Set Mesh bake resolution to {} or lower for an editable OxyBrush project.",
+            oxy_mesh::sdf::MAX_RESOLUTION
+        ));
+    }
+    if !project.recipe().styles.is_empty() {
+        return Err(
+            "Editable .oxb cannot store Color or Color only. Use Bake GLB for vertex colors."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+/// Create one new OxyBrush document. An imported piece is only a subset
+/// of its source scene, so never replace a file, even after a picker prompt.
+pub fn export_brush_project(project: &Project, path: &Path, name: &str) -> Result<(), String> {
+    check_brush_export(project)?;
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("oxb"))
+    {
+        return Err("Choose a .oxb file for the editable OxyBrush project.".into());
+    }
+    const EXISTS: &str =
+        "Choose a new .oxb filename. Export keeps existing OxyBrush projects intact.";
+    if path.try_exists().map_err(|e| e.to_string())? {
+        return Err(EXISTS.into());
+    }
+
+    // SDFM v25 stores symmetry on each operand. Fold in old hard mirrors
+    // before baking so the embedded surface and editable stack agree.
+    let mut recipe = project.recipe();
+    for (p, mirror) in recipe.primitives.iter_mut().zip(recipe.mirrors.shapes) {
+        p.symmetry = with_legacy_mirror(p.symmetry, mirror);
+    }
+    for (g, mirror) in recipe.groups.iter_mut().zip(recipe.mirrors.groups) {
+        g.symmetry = with_legacy_mirror(g.symmetry, mirror);
+    }
+    let mesh = oxy_vdb::model::bake_stack(
+        None,
+        recipe.stack(),
+        &[],
+        project.bake_resolution,
+        project.adaptive_detail,
+    )?
+    .ok_or_else(|| "The stack has no surface to export.".to_string())?;
+    let mut model = SdfModel::new(recipe.primitives, project.bake_resolution, &mesh);
+    model.groups = recipe.groups;
+    model.adaptive_detail = project.adaptive_detail;
+    let mut piece = Piece::new(name, mesh);
+    piece.sdf_model = Some(Box::new(model));
+    let bytes = oxy_doc::format::encode(&Scene::new(piece).to_data());
+
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    temp.write_all(&bytes)
+        .and_then(|()| temp.as_file().sync_all())
+        .map_err(|e| e.to_string())?;
+    temp.persist_noclobber(path).map_err(|e| {
+        if e.error.kind() == std::io::ErrorKind::AlreadyExists {
+            EXISTS.to_string()
+        } else {
+            e.error.to_string()
+        }
+    })?;
+    Ok(())
 }
 
 pub fn bake_glb(project: &Project, path: &Path, name: &str) -> Result<usize, String> {

@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_fields::{GroupDef, PrimitiveDef, StyleDef, style_is_default};
 
 pub use files::{
-    BrushLink, BrushRecipe, bake_brush_link, bake_glb, open_brush_recipes, open_project,
-    save_project,
+    BrushLink, BrushRecipe, bake_brush_link, bake_glb, check_brush_export, export_brush_project,
+    open_brush_recipes, open_project, save_project,
 };
 
 pub const PROJECT_EXTENSION: &str = "oxyshape";
@@ -63,9 +63,13 @@ impl MirrorPlane {
 /// Old projects keep the hard mirror beside the operand. Expose both
 /// encodings as one setting to the inspector and viewport.
 pub fn operand_symmetry(symmetry: OperandSymmetry, mirror: Option<MirrorPlane>) -> OperandSymmetry {
+    with_legacy_mirror(symmetry, mirror.map(MirrorPlane::axis))
+}
+
+fn with_legacy_mirror(symmetry: OperandSymmetry, mirror: Option<Axis>) -> OperandSymmetry {
     match (symmetry, mirror) {
-        (OperandSymmetry::None, Some(plane)) => OperandSymmetry::Mirror {
-            axis: plane.axis(),
+        (OperandSymmetry::None, Some(axis)) => OperandSymmetry::Mirror {
+            axis,
             width: 0.0,
             profile: BlendProfile::Smooth,
         },
