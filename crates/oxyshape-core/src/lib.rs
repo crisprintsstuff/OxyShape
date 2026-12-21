@@ -2,10 +2,13 @@
 
 mod files;
 mod serde_fields;
+mod source;
+
+pub use source::MeshBase;
 
 use glam::{EulerRot, Vec3};
 pub use oxy_mesh::symmetry::Axis;
-pub use oxy_mesh::{Aabb, sdf};
+pub use oxy_mesh::{Aabb, Mesh, sdf};
 use sdf::{
     BlendProfile, Group, MAX_SHAPES, OperandMirrors, OperandStyle, OperandStyles, OperandSymmetry,
     Operation, Primitive, Shape, Stack,
@@ -15,7 +18,7 @@ use serde_fields::{GroupDef, PrimitiveDef, StyleDef, style_is_default};
 
 pub use files::{
     BrushLink, BrushRecipe, bake_brush_link, bake_glb, check_brush_export, export_brush_project,
-    open_brush_recipes, open_project, save_project,
+    open_brush_recipes, open_project, sampled_preview, save_project,
 };
 
 pub const PROJECT_EXTENSION: &str = "oxyshape";
@@ -101,6 +104,8 @@ pub enum Row {
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Project {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<MeshBase>,
     pub rows: Vec<Row>,
     pub bake_resolution: u32,
     #[serde(default)]
@@ -120,6 +125,7 @@ impl Default for Project {
             degrees: Vec3::ZERO,
         };
         Self {
+            source: None,
             rows: vec![
                 Row::Shape {
                     primitive: Primitive::new(base, Vec3::ZERO, Operation::Add),
@@ -144,6 +150,7 @@ impl Default for Project {
 
 #[derive(Clone, Default)]
 pub struct Recipe {
+    pub source: Option<MeshBase>,
     pub primitives: Vec<Primitive>,
     pub groups: Vec<Group>,
     pub mirrors: OperandMirrors,
@@ -162,12 +169,16 @@ impl Recipe {
     }
 
     pub fn bounds(&self) -> Aabb {
+        let base = self
+            .source
+            .as_ref()
+            .map_or(Aabb::EMPTY, |mesh| mesh.0.bounds());
         if self.mirrors.is_empty() && self.styles.is_empty() {
-            return self.stack().bounds(Aabb::EMPTY);
+            return self.stack().bounds(base);
         }
         self.stack()
             .prepare_with_styles(Vec3::ZERO, self.mirrors, &self.styles)
-            .bounds(Aabb::EMPTY)
+            .bounds(base)
     }
 
     pub fn stack(&self) -> Stack<'_> {
@@ -179,6 +190,10 @@ impl Recipe {
 }
 
 impl Project {
+    pub fn is_empty(&self) -> bool {
+        self.source.is_none() && self.rows.is_empty()
+    }
+
     pub fn shape_count(&self) -> usize {
         self.rows
             .iter()
@@ -190,7 +205,10 @@ impl Project {
     }
 
     pub fn recipe(&self) -> Recipe {
-        let mut recipe = Recipe::default();
+        let mut recipe = Recipe {
+            source: self.source.clone(),
+            ..Recipe::default()
+        };
         for row in &self.rows {
             match row {
                 Row::Shape {

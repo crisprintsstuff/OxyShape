@@ -132,3 +132,13 @@ All 30 silhouette comparisons and the front-view probes passed. Half
 resolution took less time than Adaptive on all five models on this CPU
 adapter. Measure hardware GPU frame times and the cost of transitions on
 the target machine before extrapolating these results.
+
+## Converted mesh source
+
+With a wgpu adapter, compare the sampled surface with a reimported GLB
+at resolution 64 from front and oblique views. The front probes must
+see through the cylindrical bore and hit the block beside it.
+
+```sh
+cargo test --locked --release -p oxyshape-core --test modeling -- --ignored --nocapture converted_mesh_preview
+```

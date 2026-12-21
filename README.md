@@ -22,7 +22,7 @@ symmetry or v26 for colors and **Color only** masks.
 1. Launch OxyShape to try a rounded box with a cylinder cut. Choose **File → New** for an empty stack.
 2. Use **Add shape** for a Sphere, Box, Cylinder, Capsule, Rounded box, or Spline. Select a row to edit its dimensions, transform, Boolean operation, and blend. The stack evaluates from top to bottom. Use the checkbox to disable a shape. See [Organize the stack](#organize-the-stack) for insertion, reordering, and grouping.
 3. Drag an arrow’s shaft or tip to move along one axis, a [plane handle](#move-on-a-plane) to move along two, an arc to rotate, or an outer square to scale. Groups scale uniformly. **View → Local gizmo axes** switches move and rotation to local coordinates. Scale uses the shape’s axes. Hold **Shift** to snap during a drag or press **Escape** to cancel. Use [Local scale](#scale-by-a-number) in the inspector for precise resizing.
-4. Choose **File → Save** to keep the editable recipe in a `.oxyshape` project. To copy an existing analytic stack from OxyBrush Beta, choose **File → Import OxyBrush recipe…** and select a piece. OxyShape reads the saved stack and warns about later sculpt or vertex paint edits. Converted mesh fields and volume brush strokes require a future sampled preview.
+4. Choose **File → Save** to keep the editable recipe in a `.oxyshape` project. To copy a saved SDF recipe from OxyBrush Beta, choose **File → Import OxyBrush recipe…** and select a piece. OxyShape reads the saved stack and warns about later sculpt or vertex paint edits. See [converted meshes](#edit-a-converted-mesh) for recipes that start with a mesh.
 5. Set the resolution in **Mesh bake** and choose **Bake GLB…**. In OxyBrush, choose **File → Import mesh as piece…** and open the GLB. The `.oxyshape` project remains editable for later bakes. If OxyBrush reports scaling the GLB to match a scene with very different units, undo the scale adjustment once to keep the baked size.
 
 ### Scale by a number
@@ -87,8 +87,8 @@ which solid a cut or Shell affects.
    leaves later sculpt and vertex paint edits in OxyBrush.
 
 Each export creates a single-piece project. It cannot replace an existing
-scene. Import copies one analytic stack. Other pieces, sculpt edits,
-mesh sources and volume brush strokes stay in OxyBrush.
+scene. Import copies one saved stack, including its converted mesh
+source when present. Recipes with volume brush strokes are skipped.
 
 **Color** swatches and **Color only** masks travel with each shape,
 member and group, including disabled rows. To try it, select the starter
@@ -96,6 +96,26 @@ cylinder, choose **Color only** and pick a swatch. The cylinder paints
 the box where it used to cut a hole. After the round trip, select the
 cylinder and adjust **Color falloff**. Use **Bake GLB…** if you only
 need a mesh with vertex colors.
+
+### Edit a converted mesh
+
+1. In OxyBrush, select a closed mesh, choose **Tools → Convert mesh to
+   SDF…**, choose **Save model** and save the `.oxb` project.
+2. In OxyShape, choose **File → Import OxyBrush recipe…** and select
+   the piece marked **Converted mesh**. Press **F** to frame it.
+3. Choose **Add shape → Sphere**. The first shape starts at the top
+   center of the source bounds. Choose **Subtract** to cut a recess.
+   Use **Edit → Undo** to restore the sphere or delete it to see the base alone.
+4. Save as a new `.oxyshape` project or export an editable `.oxb`.
+   Both files keep the original mesh and the stack above it. The fixed
+   base uses none of the 16 shape slots. You can also bake it on its own.
+
+Projects with converted meshes require **project v15**. Alpha.4 and
+earlier cannot open them. The source can have up to 250,000 vertices and
+250,000 triangles. The viewport samples the result in the background
+at the selected bake resolution up to 128. A finer GLB bake can reveal
+details missing from this preview. Ordinary mesh pieces and recipes
+with volume brush strokes cannot be imported this way.
 
 ### Send to OxyBrush
 

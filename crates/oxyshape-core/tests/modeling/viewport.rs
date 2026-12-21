@@ -233,25 +233,7 @@ fn preview_and_bake() {
             mesh.triangle_count()
         );
 
-        let item = DrawItem {
-            id: index as u64 + 1,
-            active: false,
-            kind: DrawKind::Piece,
-            material: 0,
-            instances: None,
-            wireframe: false,
-            color_map: false,
-            fur_colors: None,
-            glass: None,
-        };
-        viewport.renderer.sync(
-            &viewport.device,
-            &viewport.queue,
-            item.id,
-            &mut mesh,
-            oxy_render::DEFAULT_SPLIT_ANGLE_DEG,
-            false,
-        );
+        let item = upload(&mut viewport, index as u64 + 1, &mut mesh);
         let mut front = Camera {
             orthographic: true,
             yaw: 0.0,
@@ -350,5 +332,78 @@ fn editable_color_preview_matches_the_embedded_mesh() {
                 );
             }
         }
+    }
+}
+
+fn upload(viewport: &mut Viewport, id: u64, mesh: &mut oxy_mesh::Mesh) -> DrawItem {
+    let item = DrawItem {
+        id,
+        active: false,
+        kind: DrawKind::Piece,
+        material: 0,
+        instances: None,
+        wireframe: false,
+        color_map: false,
+        fur_colors: None,
+        glass: None,
+    };
+    viewport.renderer.sync(
+        &viewport.device,
+        &viewport.queue,
+        item.id,
+        mesh,
+        oxy_render::DEFAULT_SPLIT_ANGLE_DEG,
+        false,
+    );
+    item
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn converted_mesh_preview_matches_glb() {
+    use oxyshape_core::{MeshBase, Row, sampled_preview, sdf::MeshSource};
+    let cube = oxy_mesh::primitives::cube(2, 2.);
+    let base = MeshSource::new(cube.positions.clone(), cube.triangles.clone()).unwrap();
+    let mut project = Project {
+        source: Some(MeshBase(base.into())),
+        bake_resolution: 64,
+        ..Project::default()
+    };
+    project.rows.remove(0);
+    let Row::Shape { primitive, .. } = &mut project.rows[0] else {
+        unreachable!()
+    };
+    primitive.center = Vec3::ZERO;
+    primitive.shape = oxyshape_core::sdf::Shape::Cylinder {
+        radius: 0.34,
+        height: 3.,
+        degrees: Vec3::X * 90.,
+    };
+    let case = Case {
+        name: "converted block",
+        project,
+        probes: vec![(0., 0., None), (0.68, 0., Some(1.))],
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let project = case.reopen(dir.path());
+    let glb = dir.path().join("source.glb");
+    bake_glb(&project, &glb, case.name).unwrap();
+    let mut preview = sampled_preview(&project).unwrap().unwrap();
+    let mut baked = case.check_glb(&glb);
+    let mut viewport = Viewport::new();
+    let a = upload(&mut viewport, 1, &mut preview);
+    let b = upload(&mut viewport, 2, &mut baked);
+    for (view, yaw, pitch) in [("front", 0., 0.), ("oblique", 0.58, 0.45)] {
+        let mut camera = Camera {
+            yaw,
+            pitch,
+            orthographic: yaw == 0.,
+            ..Camera::default()
+        };
+        camera.frame(project.recipe().bounds());
+        viewport.draw(&project, &camera, false, &[a]);
+        let sampled = viewport.silhouette();
+        viewport.draw(&project, &camera, false, &[b]);
+        compare(&case, &camera, view, &sampled, &viewport.silhouette());
     }
 }

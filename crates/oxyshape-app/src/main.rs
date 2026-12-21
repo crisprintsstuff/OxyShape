@@ -161,7 +161,7 @@ impl OxyShapeApp {
             Action::Undo => self.doc.can_undo(),
             Action::Redo => self.doc.can_redo(),
             Action::Bake | Action::Send | Action::ExportBrush => {
-                self.bake.is_none() && !self.doc.current.project.rows.is_empty()
+                self.bake.is_none() && !self.doc.current.project.is_empty()
             }
             _ => true,
         }
@@ -197,7 +197,7 @@ impl OxyShapeApp {
         self.doc = session;
         self.gesture = None;
         self.viewport_drag = None;
-        self.preview.frame(&self.doc.current.project);
+        self.preview.replace_document(&self.doc.current.project);
     }
 
     fn finish_gesture(&mut self) {
@@ -528,7 +528,7 @@ impl OxyShapeApp {
                 }
                 ui.heading("Mesh bake");
                 editor::bake_settings(ui, project);
-                ui.add_enabled_ui(self.bake.is_none() && !project.rows.is_empty(), |ui| {
+                ui.add_enabled_ui(self.bake.is_none() && !project.is_empty(), |ui| {
                     ui.horizontal_wrapped(|ui| {
                         if ui.button("Bake GLB…").clicked() {
                             action = Some(Action::Bake);
@@ -677,7 +677,12 @@ impl OxyShapeApp {
                     .max_height(320.0)
                     .show(ui, |ui| {
                         for (index, recipe) in self.recipes.iter().enumerate() {
-                            if ui.button(&recipe.name).clicked() {
+                            let label = if recipe.project.source.is_some() {
+                                format!("{} · Converted mesh", recipe.name)
+                            } else {
+                                recipe.name.clone()
+                            };
+                            if ui.button(label).clicked() {
                                 return Some(index);
                             }
                             if recipe.diverged {
