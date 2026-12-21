@@ -411,11 +411,24 @@ The guides stay sharp at reduced preview resolution. Use the usual gizmo
 and spline controls to edit through them. The visibility setting lasts for
 the session and leaves the project and baked mesh unchanged.
 
-### Viewport quality
+### Standard views
 
 Drag empty viewport space to orbit, use middle or right drag to pan, scroll
 to zoom, and press **F** to frame the model. Use **Edit → Undo / Redo**
 after a modeling edit.
+
+Choose **Front**, **Back**, **Left**, **Right**, **Top**, **Bottom** or
+**Isometric** from the **Free orbit** list in the top bar or from
+**View → Standard views**. The list shows the active view. Orbit freely
+again by dragging. Switching views keeps the current target and zoom.
+
+Click **Perspective** or **Orthographic** beside the list, press **O** or
+use **View → Orthographic** to switch projection. Orthographic keeps
+parallel edges parallel. The six axis views keep your projection.
+**Isometric** switches to orthographic and shows all three axes at equal
+scale. Camera changes leave the project and undo history untouched.
+
+### Viewport quality
 
 **View → Ambient occlusion** adds soft shadows in recesses such as the
 hole in the starter model. It starts on. Uncheck it to see the surface

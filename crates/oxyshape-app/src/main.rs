@@ -16,6 +16,7 @@ mod session;
 mod spline;
 mod stack;
 mod symmetry;
+mod views;
 
 use std::{path::PathBuf, sync::mpsc};
 
@@ -55,6 +56,8 @@ enum Action {
     Redo,
     Duplicate,
     Frame,
+    SetView(views::View),
+    ToggleProjection,
     ToggleAxes,
     ToggleSymmetryGuides,
     ToggleAmbientOcclusion,
@@ -178,6 +181,8 @@ impl OxyShapeApp {
 
     fn checked(&self, action: Action) -> bool {
         match action {
+            Action::SetView(view) => view.active(&self.preview.camera),
+            Action::ToggleProjection => self.preview.camera.orthographic,
             Action::ToggleAxes => self.local_axes,
             Action::ToggleSymmetryGuides => self.symmetry_guides,
             Action::ToggleAmbientOcclusion => self.preview.ambient_occlusion(),
@@ -189,6 +194,15 @@ impl OxyShapeApp {
     }
 
     fn request(&mut self, action: Action, ctx: &egui::Context) {
+        if matches!(
+            action,
+            Action::Frame | Action::SetView(_) | Action::ToggleProjection
+        ) && (self.gesture.is_some()
+            || self.viewport_drag.is_some()
+            || egui::DragAndDrop::has_any_payload(ctx))
+        {
+            return;
+        }
         if matches!(action, Action::Duplicate)
             && (ctx.text_edit_focused()
                 || self.viewport_drag.is_some()
@@ -288,7 +302,20 @@ impl OxyShapeApp {
                         Err("Cannot duplicate within the shape and symmetry limits.".into());
                 }
             }
-            Action::Frame => self.preview.frame(&self.doc.current.project),
+            Action::Frame => {
+                self.preview.frame(&self.doc.current.project);
+                ctx.request_repaint();
+            }
+            Action::SetView(view) => {
+                view.apply(&mut self.preview.camera);
+                self.preview.redraw();
+                ctx.request_repaint();
+            }
+            Action::ToggleProjection => {
+                self.preview.camera.orthographic = !self.preview.camera.orthographic;
+                self.preview.redraw();
+                ctx.request_repaint();
+            }
             Action::ToggleAxes => self.local_axes = !self.local_axes,
             Action::ToggleSymmetryGuides => {
                 self.symmetry_guides = !self.symmetry_guides;
@@ -627,6 +654,9 @@ impl OxyShapeApp {
     }
 
     fn menus(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        #[cfg(target_os = "macos")]
+        let mut next = ui.horizontal(|ui| self.document_bar(ui)).inner;
+        #[cfg(not(target_os = "macos"))]
         let mut next = None;
         #[cfg(not(target_os = "macos"))]
         egui::MenuBar::new().ui(ui, |ui| {
@@ -645,32 +675,52 @@ impl OxyShapeApp {
                 });
             }
             ui.menu_button("View", |ui| {
+                ui.menu_button("Standard views", |ui| {
+                    if let Some(command) = views::choices(ui, &self.preview.camera) {
+                        next = Some(command);
+                    }
+                });
+                if ui
+                    .add(
+                        egui::Button::selectable(self.preview.camera.orthographic, "Orthographic")
+                            .shortcut_text("O"),
+                    )
+                    .clicked()
+                {
+                    next = Some(Action::ToggleProjection);
+                    ui.close();
+                }
+                if ui
+                    .add(egui::Button::new("Frame model").shortcut_text("F"))
+                    .clicked()
+                {
+                    next = Some(Action::Frame);
+                    ui.close();
+                }
+                ui.separator();
                 for &(label, action) in VIEW_TOGGLES {
                     let mut checked = self.checked(action);
                     if ui.checkbox(&mut checked, label).changed() {
                         next = Some(action);
                     }
                 }
-                if ui.button("Frame model").clicked() {
-                    next = Some(Action::Frame);
-                    ui.close();
-                }
+                ui.separator();
                 for &(title, options) in PREVIEW_OPTIONS {
-                    ui.separator();
-                    ui.strong(title);
-                    for &(label, action) in options {
-                        if ui.radio(self.checked(action), label).clicked() {
-                            next = Some(action);
+                    ui.menu_button(title, |ui| {
+                        for &(label, action) in options {
+                            if ui.radio(self.checked(action), label).clicked() {
+                                next = Some(action);
+                                ui.close();
+                            }
                         }
-                    }
+                    });
                 }
             });
             ui.separator();
-            self.document_label(ui);
+            next = self.document_bar(ui).or(next);
         });
         #[cfg(target_os = "macos")]
         {
-            self.document_label(ui);
             let ctx = ui.ctx().clone();
             let native = self
                 .native_menu
@@ -687,12 +737,13 @@ impl OxyShapeApp {
         next
     }
 
-    fn document_label(&self, ui: &mut egui::Ui) {
-        ui.label(if self.doc.dirty() {
+    fn document_bar(&self, ui: &mut egui::Ui) -> Option<Action> {
+        let title = if self.doc.dirty() {
             format!("{} *", self.doc.name)
         } else {
             self.doc.name.clone()
-        });
+        };
+        views::toolbar(ui, &self.preview.camera, title)
     }
 }
 
@@ -794,6 +845,10 @@ impl OxyShapeApp {
             ]
             .into_iter()
             .find_map(|(mods, key, action)| input.consume_key(mods, key).then_some(action))
+        });
+        let next = next.or_else(|| {
+            ctx.input_mut(views::projection_shortcut)
+                .then_some(Action::ToggleProjection)
         });
         if let Some(action) = next {
             self.request(action, ctx);
