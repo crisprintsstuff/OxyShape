@@ -142,7 +142,8 @@ jobs:
 
   macos:
     needs: version
-    runs-on: macos-latest
+    # Match CI's Intel pool for PRs. Every run still builds and verifies both architectures.
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
       OXYSHAPE_VERSION: ${{ needs.version.outputs.version }}

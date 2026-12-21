@@ -38,7 +38,8 @@ The shared engine expands the source stack for evaluation, bounds,
 ray marching, sampled previews and baking. The editor uses the same
 placement rules for cutter outlines and **Make independent**. Check
 count, finite spacing and shape budget before evaluation. Count disabled
-rows toward the 16 shape slots and disabled arrays as one instance.
+rows toward the [64 shape slots](0017-large-stacks.md) and disabled arrays
+as one instance. Limit each individual modifier to 16 instances.
 Validate generated transforms and the 192 active symmetry evaluations
 with the shared stack validator.
 
@@ -53,7 +54,8 @@ member. A group range counts source primitives only. Style slots and
 legacy mirror flags follow the same source indices, even for disabled
 operands. The engine expands them together when evaluating the field.
 
-The writer uses SDFM v27 when any modifier is present. Keep enabled
+The writer uses SDFM v27 when any modifier is present and v28 above
+16 expanded slots. Keep enabled
 count-one, disabled and absent settings distinct. Preserve signed
 spacing even if the array is disabled. Files without arrays still use
 their earliest supported encoding. Never expand a modifier into

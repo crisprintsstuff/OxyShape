@@ -362,9 +362,18 @@ fn upload(viewport: &mut Viewport, id: u64, mesh: &mut oxy_mesh::Mesh) -> DrawIt
 #[test]
 #[ignore = "requires a wgpu adapter"]
 fn linear_array_preview_matches_glb() {
-    let case = super::array::drills();
+    compare_stack(super::array::drills());
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn large_stack_preview_matches_glb() {
+    compare_stack(super::large_stack());
+}
+
+fn compare_stack(case: Case) {
     let dir = tempfile::tempdir().unwrap();
-    let glb = dir.path().join("array.glb");
+    let glb = dir.path().join("stack.glb");
     let project = case.reopen(dir.path());
     bake_glb(&project, &glb, case.name).unwrap();
     let mut mesh = case.check_glb(&glb);
