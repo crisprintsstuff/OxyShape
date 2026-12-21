@@ -463,7 +463,10 @@ fn compare_sampled(case: Case) {
     let project = case.reopen(dir.path());
     let glb = dir.path().join("source.glb");
     bake_glb(&project, &glb, case.name).unwrap();
-    let mut preview = oxyshape_core::sampled_preview(&project).unwrap().unwrap();
+    let mut cache = oxyshape_core::SampledPreviewCache::default();
+    // The second render uses the warm field and tiled contour path.
+    cache.render(&project).unwrap().unwrap();
+    let mut preview = cache.render(&project).unwrap().unwrap();
     let mut baked = case.check_glb(&glb);
     let mut viewport = Viewport::new();
     let a = upload(&mut viewport, 1, &mut preview);

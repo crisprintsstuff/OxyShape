@@ -35,6 +35,8 @@ pub struct Quality {
     pub resolution: Resolution,
     pub motion: Motion,
     until: Option<Instant>,
+    // Camera motion changes pixel density but never the sampling grid.
+    edit_until: Option<Instant>,
 }
 
 impl Quality {
@@ -42,11 +44,22 @@ impl Quality {
         self.until = Some(now + SETTLE_TIME);
     }
 
+    fn editing(&mut self, now: Instant) {
+        self.moving(now);
+        self.edit_until = self.until;
+    }
+
     fn remaining(&mut self, now: Instant) -> Option<Duration> {
-        if self.motion == Motion::Full || self.until.is_some_and(|end| now >= end) {
-            self.until = None;
+        for deadline in [&mut self.until, &mut self.edit_until] {
+            if self.motion == Motion::Full || deadline.is_some_and(|end| now >= end) {
+                *deadline = None;
+            }
         }
-        self.until.map(|end| end - now)
+        self.until
+            .into_iter()
+            .chain(self.edit_until)
+            .min()
+            .map(|end| end - now)
     }
 
     fn target(&self, points: egui::Vec2, pixels_per_point: f32, limit: u32) -> ((u32, u32), bool) {
@@ -152,7 +165,13 @@ impl Preview {
     pub fn change(&mut self) {
         self.dirty = true;
         self.quality.until = None;
+        self.quality.edit_until = None;
         self.scene_interactive = None;
+    }
+
+    pub fn edit_motion(&mut self) {
+        self.quality.editing(Instant::now());
+        self.dirty = true;
     }
 
     pub fn motion(&mut self) {
@@ -177,7 +196,9 @@ impl Preview {
         }
         let image = self.image.as_ref().expect("preview target");
         let RenderState { device, queue, .. } = &self.state;
-        let sampled = self.sampler.update(ui.ctx(), project);
+        let resolution = sampled::resolution(project, self.quality.edit_until.is_some());
+        let dragging = self.quality.edit_until.is_some() && ui.input(|i| i.pointer.primary_down());
+        let sampled = self.sampler.update(ui.ctx(), project, resolution, dragging);
         if project.requires_sampling() {
             if let Some(result) = sampled {
                 self.renderer.retain(|_| false);
@@ -259,6 +280,8 @@ impl Preview {
         if project.requires_sampling() {
             let message = if self.sampler.busy() {
                 Some("Updating sampled preview…")
+            } else if resolution < project.sample_resolution() {
+                Some("Draft preview")
             } else {
                 self.message.as_deref()
             };
@@ -365,6 +388,27 @@ mod tests {
         quality.moving(start);
         assert_eq!(quality.remaining(start), None);
         assert_eq!(quality.target(points, 1.0, 4096), ((401, 301), false));
+    }
+
+    #[test]
+    fn camera_motion_does_not_start_or_extend_draft_sampling() {
+        let mut quality = Quality::default();
+        let start = Instant::now();
+        quality.moving(start);
+        assert!(quality.edit_until.is_none());
+        quality.editing(start);
+        let pan = start + SETTLE_TIME / 2;
+        quality.moving(pan);
+        assert_eq!(quality.remaining(pan), Some(SETTLE_TIME / 2));
+        assert_eq!(
+            quality.remaining(start + SETTLE_TIME),
+            Some(SETTLE_TIME / 2)
+        );
+        assert!(quality.edit_until.is_none());
+        quality.motion = Motion::Full;
+        quality.editing(pan);
+        assert_eq!(quality.remaining(pan), None);
+        assert!(quality.edit_until.is_none());
     }
 
     #[test]

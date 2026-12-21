@@ -50,6 +50,8 @@ or the whole stack, including group members and mirrored copies.
 
 [Viewport quality](../README.md#viewport-quality) controls the display
 resolution, ambient occlusion and the detail used while navigating and editing.
+[Sampled previews](rfcs/0015-sampled-preview.md) reuse fields for color
+edits and refine the mesh after modeling drags.
 [Preview settings](rfcs/0003-viewport-resolution.md) · [Modeling checks](MODELING_CHECKS.md)
 
 ## Stack editing

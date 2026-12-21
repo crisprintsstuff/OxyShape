@@ -42,7 +42,8 @@ to 128 cells along the longest axis, matching OxyBrush's editable
 ceiling. GLB and geometry handoff use the requested bake resolution.
 
 Keep one preview job in flight. Show the last contour while an edit
-is pending and discard results superseded by newer edits. Camera motion
+is pending. [RFC 0015](0015-sampled-preview.md) allows intermediate
+surfaces during a drag and discards superseded results after it. Camera motion
 reuses the uploaded mesh. Switching documents clears the previous
 surface. Empty contours and sampling failures clear the viewport mesh
 and display a message. Editable export saves the original source with

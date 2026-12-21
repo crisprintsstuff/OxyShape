@@ -24,6 +24,41 @@ surface positions to within 0.02 model units.
 | Smooth seam | A width of 0.4 joins the two spheres. The surface on the centerline reaches Z ≈ 0.196. |
 | Chamfer seam | The same width produces a beveled join reaching Z ≈ 0.385 on the centerline. |
 
+## Sampled preview edits
+
+Run the timing check separately on an idle machine.
+
+```sh
+cargo test --locked --release -p oxyshape-core --test sampling -- --ignored --nocapture
+```
+
+The fixtures use a converted cube with one or five cylindrical cutters
+and a separate model with subtractive and additive strokes. Move the
+last operand by 0.03 units per edit, then repeat with color changes
+alone. Compare a fresh contour with the worker's cache on the same
+sequence, at settled and draft resolutions. Each series warms up once
+and reports the median of five edits. Times include validation and CPU
+contouring. They exclude queueing, GPU upload and drawing.
+
+Example Linux run with a four-CPU quota, in milliseconds per edit.
+
+| Fixture | Edit | Fresh 128 | Cached 128 | Draft 64 |
+| --- | --- | ---: | ---: | ---: |
+| Converted cube | Move | 227.86 | 257.63 | 71.19 |
+| Converted cube | Color | 341.07 | 167.40 | 38.08 |
+| Volume strokes | Move | 91.32 | 85.09 | 21.45 |
+| Volume strokes | Color | 97.81 | 32.17 | 10.67 |
+| Five-cutter array | Move | 374.49 | 371.55 | 70.32 |
+| Five-cutter array | Color | 634.82 | 231.56 | 59.23 |
+
+Color edits reuse the field. Moving a cutter can invalidate it and cost
+more than a fresh contour at the same resolution. The draft trades fine
+detail for quicker feedback. Inspect the settled result after stopping
+and check that camera motion alone leaves the mesh intact. The normal
+workspace suite compares cached vertex positions, colors and triangle
+counts with fresh samples. The offscreen checks also compare a warm
+sampled preview with the baked mesh.
+
 ## Editable color round trip
 
 With a wgpu adapter, run the color check separately.
