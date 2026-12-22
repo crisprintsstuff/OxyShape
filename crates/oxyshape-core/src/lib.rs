@@ -2,6 +2,7 @@
 
 mod array;
 mod files;
+mod reference;
 mod serde_fields;
 mod source;
 mod strokes;
@@ -9,7 +10,9 @@ mod strokes;
 pub use array::instance_count;
 pub use oxy_mesh::sdf::{ArraySpace, LinearArray};
 pub use oxy_vdb::model::PreviewPages;
+pub use reference::{Reference, ReferenceImage, StandardView};
 pub use source::MeshBase;
+use std::collections::BTreeMap;
 pub use strokes::VolumeStrokes;
 
 use glam::{EulerRot, Vec3};
@@ -140,6 +143,12 @@ impl Row {
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Project {
+    #[serde(
+        default,
+        deserialize_with = "reference::read_views",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub references: BTreeMap<StandardView, Reference>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<MeshBase>,
     #[serde(default, skip_serializing_if = "VolumeStrokes::is_empty")]
@@ -163,6 +172,7 @@ impl Default for Project {
             degrees: Vec3::ZERO,
         };
         Self {
+            references: BTreeMap::new(),
             source: None,
             brush_strokes: VolumeStrokes::default(),
             rows: vec![
@@ -308,8 +318,14 @@ impl Project {
         recipe
     }
 
+    pub(crate) fn reference_bytes(&self) -> usize {
+        self.references.values().map(|r| r.image.bytes()).sum()
+    }
+
     pub fn valid(&self) -> bool {
-        if self.rows.len() > MAX_SHAPES
+        if self.reference_bytes() > reference::PNG_BUDGET
+            || !self.references.values().all(Reference::valid)
+            || self.rows.len() > MAX_SHAPES
             || !self.rows.iter().all(Row::arrays_on_rows_only)
             || self.shape_count() > MAX_SHAPES
         {

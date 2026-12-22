@@ -22,7 +22,9 @@ The development build supports **64 shape slots**. Stacks using 17–64
 slots save as **project v18** and require **SDFM v28** for editable
 OxyBrush exchange. Alpha.5 and earlier cannot open these larger projects.
 Reducing the stack to 16 slots or fewer restores the earlier format
-appropriate for its remaining features.
+appropriate for its remaining features. Projects with
+[reference images](#reference-images) require **project v19** regardless
+of stack size. Remove all images to save in the model's earlier format.
 
 ## First modeling milestone
 
@@ -437,6 +439,34 @@ use **View → Orthographic** to switch projection. Orthographic keeps
 parallel edges parallel. The six axis views keep your projection.
 **Isometric** switches to orthographic and shows all three axes at equal
 scale. Camera changes leave the project and undo history untouched.
+
+### Reference images
+
+1. Choose **View → Reference images**. Click a view to switch to its
+   orthographic projection, then import a PNG or JPEG. A dot marks each
+   view with an image. **File → Import reference image…** uses the
+   current standard view, or Front from free orbit.
+2. Drag the image to move it or a corner to resize around its center.
+   Press **Escape** during a drag to cancel. For precise placement,
+   edit **Right**, **Up** and **Width** in model units. Right and Up
+   measure the center from the world origin as seen in this view.
+   **Fit to view** recenters the image and preserves its proportions.
+3. Adjust **Opacity**, then check **Locked** or close the panel to use
+   the modeling gizmo. Toggle **Visible** to compare with the drawing
+   hidden. Unlock the image to edit, replace or remove it. Image edits
+   support undo and redo.
+
+Pan and zoom keep the image aligned. Orbiting or switching to perspective
+hides it. To return to a drawing after reopening, choose its view in
+the reference panel. Each standard view, including Isometric, can have
+one image.
+
+OxyShape embeds a copy in the project. You can move the project without
+the original files. GLB and OxyBrush exports exclude reference images.
+Choose images up to 16 MiB, 8192 pixels per side and 24 megapixels.
+Images over 2048 pixels on the long side are reduced to fit. All
+[embedded PNGs](docs/rfcs/0018-reference-images.md) together can use
+up to 24 MiB.
 
 ### Viewport quality
 

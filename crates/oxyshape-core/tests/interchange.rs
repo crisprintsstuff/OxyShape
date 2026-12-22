@@ -126,11 +126,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":19}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":20}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 19")
+            .contains("version 20")
     );
 }
 
@@ -174,6 +174,7 @@ fn mirrored_intersection_reopens_and_bakes_both_sides_on_each_axis() {
             ],
             bake_resolution: 64,
             source: None,
+            references: Default::default(),
             brush_strokes: Default::default(),
             adaptive_detail: false,
         };
@@ -278,6 +279,7 @@ fn tapered_cylinders_keep_their_profile_after_save_and_glb_export() {
             }],
             bake_resolution: 80,
             source: None,
+            references: Default::default(),
             brush_strokes: Default::default(),
             adaptive_detail: false,
         };
@@ -372,6 +374,7 @@ fn fillets_and_chamfers_keep_distinct_edge_profiles_after_reopening_and_baking()
             }],
             bake_resolution: 96,
             source: None,
+            references: Default::default(),
             brush_strokes: Default::default(),
             adaptive_detail: false,
         };
@@ -463,6 +466,7 @@ fn chamfer_booleans_keep_their_flat_join_after_save_and_glb_export() {
             ],
             bake_resolution: 96,
             source: None,
+            references: Default::default(),
             brush_strokes: Default::default(),
             adaptive_detail: false,
         };
@@ -522,6 +526,7 @@ fn spline_sweep_preserves_controls_and_bakes_a_continuous_solid() {
         }],
         bake_resolution: 96,
         source: None,
+        references: Default::default(),
         brush_strokes: Default::default(),
         adaptive_detail: false,
     };
@@ -568,6 +573,7 @@ fn tapered_spline_preserves_radii_in_projects_brush_recipes_and_bakes() {
         }],
         bake_resolution: 64,
         source: None,
+        references: Default::default(),
         brush_strokes: Default::default(),
         adaptive_detail: false,
     };
@@ -648,6 +654,7 @@ fn color_only_operands_keep_geometry_and_export_ordered_colors_after_reopen() {
         }],
         bake_resolution: 80,
         source: None,
+        references: Default::default(),
         brush_strokes: Default::default(),
         adaptive_detail: false,
     };
@@ -1088,6 +1095,7 @@ fn shell_preserves_the_outside_and_hollows_the_preceding_result() {
             rows: Vec::new(),
             bake_resolution: 96,
             source: None,
+            references: Default::default(),
             brush_strokes: Default::default(),
             adaptive_detail: false,
         };

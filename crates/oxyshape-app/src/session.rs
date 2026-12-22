@@ -76,6 +76,26 @@ impl Session {
         }
     }
 
+    // Only import can introduce a new allocation. Keep the usual 100-step
+    // history for ordinary edits, but cap memory after repeated replacements.
+    pub fn trim_image_history(&mut self) {
+        let mut seen = Vec::new();
+        let mut bytes = 0;
+        for (index, snapshot) in self.undo.iter().enumerate().rev() {
+            for r in snapshot.project.references.values() {
+                if !seen.iter().any(|other| r.image.same_asset(other)) {
+                    bytes += r.image.storage_bytes();
+                    seen.push(r.image.clone());
+                }
+            }
+            // Keep the immediate undo even for a full seven-view document.
+            if bytes > 160 * 1024 * 1024 && index + 1 < self.undo.len() {
+                self.undo.drain(..=index);
+                break;
+            }
+        }
+    }
+
     pub fn duplicate(&mut self) -> bool {
         let Some(next) = self.current.duplicated() else {
             return false;

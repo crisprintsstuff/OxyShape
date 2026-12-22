@@ -6,15 +6,19 @@ use oxy_render::Camera;
 
 use crate::Action;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum View {
-    Front,
-    Back,
-    Left,
-    Right,
-    Top,
-    Bottom,
-    Isometric,
+pub use oxyshape_core::StandardView as View;
+
+pub trait ViewExt {
+    fn angles(self) -> (f32, f32);
+    fn apply(self, camera: &mut Camera);
+    fn active(self, camera: &Camera) -> bool;
+}
+
+pub fn current(camera: &Camera) -> Option<View> {
+    VIEWS
+        .iter()
+        .find(|(_, view)| view.active(camera))
+        .map(|(_, view)| *view)
 }
 
 pub const VIEWS: &[(&str, View)] = &[
@@ -27,7 +31,7 @@ pub const VIEWS: &[(&str, View)] = &[
     ("Isometric", View::Isometric),
 ];
 
-impl View {
+impl ViewExt for View {
     fn angles(self) -> (f32, f32) {
         match self {
             Self::Front => (0., 0.),
@@ -41,7 +45,7 @@ impl View {
         }
     }
 
-    pub fn apply(self, camera: &mut Camera) {
+    fn apply(self, camera: &mut Camera) {
         let (yaw, pitch) = self.angles();
         camera.snap(yaw, pitch);
         camera.roll = 0.;
@@ -50,7 +54,7 @@ impl View {
         }
     }
 
-    pub fn active(self, camera: &Camera) -> bool {
+    fn active(self, camera: &Camera) -> bool {
         let (yaw, pitch) = self.angles();
         camera.roll == 0.
             && (self != Self::Isometric || camera.orthographic)
