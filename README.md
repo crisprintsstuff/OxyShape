@@ -86,6 +86,31 @@ Array spacing stays in model units. Rotating a stretched sphere or a
 sphere with a local array uses an equivalent zero-length capsule to
 store its orientation. [Transform details](docs/rfcs/0025-multi-selection.md)
 
+### Align and distribute
+
+[Select two or more rows](#edit-several-rows-together) and use **Align &
+distribute** below the stack. Each row of buttons works on one world
+axis, even when the gizmo is set to local axes.
+
+- **Min** lines up the low edges at the selection's lowest edge.
+  **Max** lines up the high edges at its highest edge.
+- **Center** moves each center to the midpoint of the selection bounds.
+- **Distribute** spaces three or more centers evenly between the two
+  outermost centers. Those two stay put. Parts of different sizes can
+  have different gaps.
+
+For example, select four mounts, click **Center** on Y to line them up
+and **Distribute** on X to space them along a rail. Each click takes
+one undo step.
+
+![Four nested mounts centered on Y and distributed on X](docs/images/align-distribute.png)
+
+OxyShape measures the source shapes before arrays, symmetry and Boolean
+operations. Copies follow their source. A group moves as one unit and
+includes its enabled shapes, cutters and color masks in its bounds.
+Deselect locked or disabled rows and individual Shell steps before
+arranging the selection. [How bounds work](docs/rfcs/0028-align-distribute.md)
+
 ### Scale by a number
 
 Select the starter cylinder. In **Local scale**, set **X** to `1.5`,
