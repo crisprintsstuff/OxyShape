@@ -99,6 +99,10 @@ labels to locate cutters and color masks.
 [Nest groups](rfcs/0024-nested-groups.md) up to three levels deep, edit
 subgroups in place and exchange them with OxyBrush through SDFM v29.
 
+[Find in stack](../README.md#find-in-stack) searches names, group paths,
+types and operations, even inside folded groups.
+[Search behavior](rfcs/0026-stack-search.md)
+
 [Rename shapes, groups and members](rfcs/0023-stack-names.md) to identify
 parts in the stack. Custom names are saved in native projects.
 

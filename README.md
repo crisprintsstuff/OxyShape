@@ -109,6 +109,23 @@ Projects with local scale factors other than 1× require version 11 or later.
 OxyShape also reads local scale from OxyBrush SDFM v22 recipes. Older
 files open with all factors at 1×.
 
+### Find in stack
+
+Choose **Find** beside **Shapes**, use **Edit → Find in stack…** or press
+**Ctrl+F** (**Command+F** on macOS). Search by row name, parent group,
+shape type or operation. Combine terms in any order. For example,
+`rear subtract` finds subtractive operands in a group named Rear.
+Try `disabled` to locate switched-off rows or `array` to find patterns.
+
+![Two matching cutters inside a folded assembly](docs/images/stack-search.png)
+
+Click a result or browse with **↑** and **↓** and press **Enter**.
+Hold **Ctrl** (**Command** on macOS) while clicking or pressing **Enter**
+to [toggle that row in the selection](#edit-several-rows-together).
+OxyShape opens the selected row's parent groups and scrolls to it.
+Press **Shift+F** to frame visible geometry. **Escape** cancels without
+changing selection or folds. Each array source appears once.
+
 ### Organize the stack
 
 - Double-click a shape, group or member in the stack to rename it.

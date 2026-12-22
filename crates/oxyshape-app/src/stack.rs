@@ -1,7 +1,9 @@
 //! Shape stack gestures. Only the release commits an edit to the document.
 
+mod find;
 mod groups;
 mod rename;
+pub use find::Find;
 pub use groups::Groups;
 pub use rename::Rename;
 
@@ -81,6 +83,10 @@ fn operation_name(operation: Operation, paint_only: bool, named: bool) -> &'stat
     }
 }
 
+fn selection_id() -> egui::Id {
+    egui::Id::unique("stack_selection")
+}
+
 pub fn list(
     ui: &mut egui::Ui,
     project: &mut Project,
@@ -100,7 +106,7 @@ pub fn list(
         ui.label("Add a shape to begin.");
         return false;
     }
-    let selection_id = ui.scope_id().with("stack_selection");
+    let selection_id = selection_id();
     let reveal = ui.data_mut(|data| {
         let previous = data.get_temp::<Option<Selection>>(selection_id);
         data.insert_temp(selection_id, selected.active());
