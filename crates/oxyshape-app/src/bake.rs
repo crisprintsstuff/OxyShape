@@ -6,10 +6,12 @@ pub enum BakeTarget {
     Glb(PathBuf),
     Editable(PathBuf),
     Brush(PathBuf),
+    Blender(PathBuf),
 }
 
 pub enum BakeOutput {
     Glb(usize),
+    Blender(usize),
     Editable(PathBuf),
     Sent { path: PathBuf, name: String },
 }
@@ -17,6 +19,9 @@ pub enum BakeOutput {
 impl BakeTarget {
     pub fn run(self, project: &Project, name: String) -> Result<BakeOutput, String> {
         match self {
+            Self::Blender(folder) => {
+                oxyshape_core::blender::send(project, &folder).map(BakeOutput::Blender)
+            }
             Self::Glb(path) => bake_glb(project, &path, &name).map(BakeOutput::Glb),
             Self::Editable(path) => {
                 export_brush_project(project, &path, &name)?;

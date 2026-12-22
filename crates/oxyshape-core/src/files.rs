@@ -485,7 +485,7 @@ pub fn sampled_preview(project: &Project) -> Result<Option<oxy_mesh::Mesh>, Stri
     .map_err(String::from)
 }
 
-fn bake_mesh(project: &Project) -> Result<oxy_mesh::Mesh, String> {
+pub(crate) fn bake_mesh(project: &Project) -> Result<oxy_mesh::Mesh, String> {
     if project.requires_sampling() {
         return sample(
             &brush_recipe(project),
@@ -560,7 +560,7 @@ pub fn bake_brush_link(project: &Project, name: &str) -> Result<BrushLink, Strin
     Ok(link)
 }
 
-fn validate(project: &Project) -> Result<(), String> {
+pub(crate) fn validate(project: &Project) -> Result<(), String> {
     project.valid().then_some(()).ok_or_else(|| {
         "One or more SDF shapes, groups, references, or bake settings are invalid.".into()
     })

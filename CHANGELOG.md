@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Exchange mesh copies in both directions with the optional
+  [Blender bridge](README.md#blender-bridge). Blender receives a new
+  object with baked point colors. OxyShape opens the evaluated Blender
+  mesh as a new project and keeps the original stack open.
+
 ## [0.1.0-alpha.6](docs/releases/v0.1.0-alpha.6.md)
 
 - Import PNG and JPEG reference images for individual standard views.

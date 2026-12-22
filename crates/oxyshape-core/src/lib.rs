@@ -1,6 +1,7 @@
 //! The editable OxyShape document and its interchange with OxyBrush.
 
 mod array;
+pub mod blender;
 mod files;
 mod reference;
 mod serde_fields;

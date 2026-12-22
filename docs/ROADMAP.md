@@ -17,6 +17,12 @@ Run the [modeling checks](MODELING_CHECKS.md) before the first package
 release. Compare interactive and settled redraws with baked meshes for
 dense stacks, thin cuts, complex blends and Shell. Record bake time separately.
 
+## Optional Blender bridge
+
+[Exchange a mesh copy](../README.md#blender-bridge) in either direction.
+Keep the original Blender object and OxyShape stack open. Use the returned
+mesh as a fixed base for new SDF edits. [Local transport and limits](rfcs/0019-blender-bridge.md)
+
 ## Transform gizmo
 
 [Move on a plane](../README.md#move-on-a-plane) using XY, XZ and YZ
