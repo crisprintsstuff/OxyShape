@@ -63,6 +63,7 @@ enum Action {
     Redo,
     Duplicate,
     Rename,
+    Find,
     Frame,
     FrameSelection,
     SetView(views::View),
@@ -129,6 +130,7 @@ const EDIT_ACTIONS: &[(&str, Action)] = &[
     ("Redo", Action::Redo),
     ("Duplicate", Action::Duplicate),
     ("Rename…", Action::Rename),
+    ("Find in stack…", Action::Find),
 ];
 
 #[derive(Clone, Copy)]
@@ -150,6 +152,7 @@ struct OxyShapeApp {
     symmetry_guides: bool,
     outlines: Outlines,
     rename: Option<stack::Rename>,
+    find: Option<stack::Find>,
     pending: Option<Action>,
     recipes: Vec<BrushRecipe>,
     blender: blender::Bridge,
@@ -178,6 +181,7 @@ impl OxyShapeApp {
             symmetry_guides: true,
             outlines: Outlines::Selected,
             rename: None,
+            find: None,
             pending: None,
             recipes: Vec::new(),
             blender: Default::default(),
@@ -197,6 +201,9 @@ impl OxyShapeApp {
                 .can_import(&self.doc.current.project, &self.preview.camera),
             Action::Rename => {
                 self.doc.current.selected.single().is_some() && self.viewport_drag.is_none()
+            }
+            Action::Find => {
+                !self.doc.current.project.rows.is_empty() && self.viewport_drag.is_none()
             }
             Action::FrameSelection => cutters::selection_bounds(&self.doc.current).is_some(),
             Action::Undo => self.doc.can_undo(),
@@ -229,9 +236,10 @@ impl OxyShapeApp {
     }
 
     fn request(&mut self, action: Action, ctx: &egui::Context) {
-        if self.rename.is_some() {
+        if self.rename.is_some() || self.find.is_some() {
             if matches!(action, Action::Close) {
                 self.rename = None;
+                self.find = None;
             } else {
                 return;
             }
@@ -239,6 +247,7 @@ impl OxyShapeApp {
         if matches!(
             action,
             Action::Frame
+                | Action::Find
                 | Action::FrameSelection
                 | Action::SetView(_)
                 | Action::ReferenceView(_)
@@ -274,6 +283,7 @@ impl OxyShapeApp {
     fn replace_document(&mut self, session: Session) {
         self.blender.disconnect();
         self.doc = session;
+        self.find = None;
         self.rename = None;
         self.hovered = None;
         self.references = Default::default();
@@ -362,6 +372,12 @@ impl OxyShapeApp {
                     self.preview.replace_document(&self.doc.current.project);
                 } else if changed {
                     self.preview.change();
+                }
+            }
+            Action::Find => {
+                if self.enabled(action) {
+                    self.find = Some(stack::Find::default());
+                    ctx.request_repaint();
                 }
             }
             Action::Rename => {
@@ -575,6 +591,7 @@ fn output_path(mut path: PathBuf, extension: &str) -> Result<PathBuf, String> {
 
 impl OxyShapeApp {
     fn stack_panel(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        let can_find = self.enabled(Action::Find);
         let can_duplicate = self.enabled(Action::Duplicate);
         let before = self.doc.current.clone();
         let Snapshot {
@@ -586,6 +603,17 @@ impl OxyShapeApp {
         let mut action = None;
         ui.horizontal(|ui| {
             ui.heading("Shapes");
+            if ui
+                .add_enabled(can_find, egui::Button::new("Find").small())
+                .on_hover_text(if cfg!(target_os = "macos") {
+                    "Find in stack (⌘F)"
+                } else {
+                    "Find in stack (Ctrl+F)"
+                })
+                .clicked()
+            {
+                action = Some(Action::Find);
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let count = project.shape_count();
                 ui.label(egui::RichText::new(format!("{count} / {MAX_SHAPES}")).weak());
@@ -804,6 +832,8 @@ impl OxyShapeApp {
                             button = button.shortcut_text("Ctrl+D");
                         } else if matches!(action, Action::Rename) {
                             button = button.shortcut_text("F2");
+                        } else if matches!(action, Action::Find) {
+                            button = button.shortcut_text("Ctrl+F");
                         }
                         if ui.add_enabled(self.enabled(action), button).clicked() {
                             next = Some(action);
@@ -897,6 +927,13 @@ impl OxyShapeApp {
 
 impl OxyShapeApp {
     fn dialogs(&mut self, ctx: &egui::Context) {
+        if let Some(find) = &mut self.find {
+            if find.show(ctx, &mut self.doc.current) {
+                self.find = None;
+                ctx.request_repaint();
+            }
+            return;
+        }
         if let Some(rename) = &mut self.rename {
             if rename.show(ctx, &mut self.doc) {
                 self.rename = None;
@@ -972,6 +1009,7 @@ impl OxyShapeApp {
     fn shortcuts(&mut self, ctx: &egui::Context) {
         if self.references.busy()
             || self.rename.is_some()
+            || self.find.is_some()
             || ctx.text_edit_focused()
             || self.pending.is_some()
             || !self.recipes.is_empty()
@@ -1001,6 +1039,8 @@ impl OxyShapeApp {
                 (command, egui::Key::S, Action::Save),
                 #[cfg(not(target_os = "macos"))]
                 (command, egui::Key::D, Action::Duplicate),
+                #[cfg(not(target_os = "macos"))]
+                (command, egui::Key::F, Action::Find),
                 (shift_command, egui::Key::Z, Action::Redo),
                 (command, egui::Key::Y, Action::Redo),
                 (command, egui::Key::Z, Action::Undo),
