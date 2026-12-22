@@ -22,21 +22,25 @@
 
 """User-initiated mesh copies via a dedicated local folder. No background sync."""
 
+from array import array
+import hashlib
+import json
 import math
 import os
 from pathlib import Path
 from struct import Struct
 import tempfile
+import uuid
 
 import bpy
 
 bl_info = {
     "name": "OxyShape Bridge",
     "author": "OxyShape Contributors",
-    "version": (1, 0, 0),
+    "version": (1, 1, 0),
     "blender": (4, 2, 0),
     "location": "3D Viewport > Sidebar > OxyShape",
-    "description": "Exchange mesh copies with OxyShape through a local folder",
+    "description": "Link a mesh and editable stack or exchange independent mesh copies",
     "category": "Import-Export",
 }
 
@@ -65,8 +69,8 @@ def check_position(p):
         raise ValueError("World coordinates must be finite and within ±10,000")
 
 
-def encode(context):
-    obj = context.active_object.evaluated_get(context.evaluated_depsgraph_get())
+def encode(context, source):
+    obj = source.evaluated_get(context.evaluated_depsgraph_get())
     mesh = obj.to_mesh()
     try:
         mesh.calc_loop_triangles()
@@ -101,9 +105,8 @@ def encode(context):
         obj.to_mesh_clear()
 
 
-def publish(directory, data):
-    path = directory / "from-blender.oxybridge"
-    tmp = tempfile.NamedTemporaryFile(dir=directory, delete=False)
+def publish(path, data):
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
     scratch = Path(tmp.name)
     try:
         with tmp:
@@ -114,7 +117,7 @@ def publish(directory, data):
             raise ValueError("Choose a dedicated bridge folder")
         if path.exists():
             with path.open("rb") as old:
-                if old.read(8) != OUTPUT:
+                if old.read(8) != data[:8]:
                     raise ValueError("The output is not a Blender bridge file")
         os.replace(scratch, path)
     finally:
@@ -126,17 +129,21 @@ def read_mesh(directory):
     if path.is_symlink() or not path.is_file():
         raise ValueError("Send a mesh from OxyShape to this folder first")
     with path.open("rb") as file:
-        header = file.read(HEADER.size)
-        if len(header) != HEADER.size:
-            raise ValueError("Incomplete OxyShape header")
-        magic, n, m, k = HEADER.unpack(header)
-        if magic != INPUT or k not in (0, n):
-            raise ValueError("Unsupported OxyShape bridge file")
-        check_counts(n, m)
-        size = VECTOR.size * (n + k) + FACE.size * m
-        data = memoryview(file.read(size + 1))
-        if len(data) != size:
-            raise ValueError("Invalid OxyShape file size")
+        return decode_mesh(file)
+
+
+def decode_mesh(file):
+    header = file.read(HEADER.size)
+    if len(header) != HEADER.size:
+        raise ValueError("Incomplete OxyShape header")
+    magic, n, m, k = HEADER.unpack(header)
+    if magic != INPUT or k not in (0, n):
+        raise ValueError("Unsupported OxyShape bridge file")
+    check_counts(n, m)
+    size = VECTOR.size * (n + k) + FACE.size * m
+    data = memoryview(file.read(size + 1))
+    if len(data) != size:
+        raise ValueError("Invalid OxyShape file size")
     split = n * VECTOR.size
     end = split + m * FACE.size
     vertices = []
@@ -154,10 +161,8 @@ def read_mesh(directory):
     return vertices, faces, colors
 
 
-def receive(context):
-    vertices, faces, colors = read_mesh(folder(context))
+def build_mesh(vertices, faces, colors):
     mesh = bpy.data.meshes.new("OxyShape")
-    obj = None
     try:
         mesh.from_pydata(vertices, [], faces)
         if mesh.validate():
@@ -166,12 +171,22 @@ def receive(context):
             attr = mesh.color_attributes.new(name="OxyShape", type='FLOAT_COLOR', domain='POINT')
             attr.data.foreach_set("color", colors)
         mesh.update()
+        return mesh
+    except Exception:
+        bpy.data.meshes.remove(mesh)
+        raise
+
+
+def new_object(context, mesh):
+    obj = None
+    try:
         obj = bpy.data.objects.new("OxyShape", mesh)
         context.scene.collection.objects.link(obj)
         for old in context.selected_objects:
             old.select_set(False)
         obj.select_set(True)
         context.view_layer.objects.active = obj
+        return obj
     except Exception:
         if obj:
             bpy.data.objects.remove(obj, do_unlink=True)
@@ -191,7 +206,7 @@ class OXYSHAPE_OT_send(bpy.types.Operator):
 
     def execute(self, context):
         try:
-            publish(folder(context), encode(context))
+            publish(folder(context) / "from-blender.oxybridge", encode(context, context.active_object))
         except (OSError, ValueError, RuntimeError, OverflowError) as error:
             self.report({'ERROR'}, str(error))
             return {'CANCELLED'}
@@ -211,11 +226,309 @@ class OXYSHAPE_OT_receive(bpy.types.Operator):
 
     def execute(self, context):
         try:
-            receive(context)
+            new_object(context, build_mesh(*read_mesh(folder(context))))
         except (OSError, ValueError, RuntimeError, OverflowError) as error:
             self.report({'ERROR'}, str(error))
             return {'CANCELLED'}
         return {'FINISHED'}
+
+
+# A link belongs to the scene. Only the two fixed filenames use the
+# user-selected directory, which stays outside the saved .blend.
+TANDEM = Struct("<8sI")
+REQUEST = b"BL2OXY\x02\0"
+REPLY = b"OXY2BL\x02\0"
+MAX_JSON = 512 * 1024
+
+
+def operands(rows):
+    if not isinstance(rows, list) or len(rows) > 64:
+        raise ValueError("Invalid OxyShape stack")
+    for index, row in enumerate(rows, 1):
+        if "group" in row:
+            yield f"{index}. Group", row["group"]
+            for member in row["members"]:
+                yield "    ", member
+        else:
+            yield f"{index}. ", row["primitive"]
+
+
+def fields(operand):
+    # Only expose known numeric fields. Keep every other setting verbatim.
+    shape = operand.get("shape", {})
+    for key in ("enabled", "center", "blend", "degrees", "scale", "pivot"):
+        if key in operand:
+            yield key, operand, key
+    for key in ("degrees", "size", "radius", "height", "length", "rounding",
+                "width", "top_radius", "bottom_radius"):
+        if key in shape:
+            yield key, shape, key
+    operation = operand["operation"]
+    if isinstance(operation, dict):
+        for settings in operation.values():
+            for key in ("thickness", "clearance", "height", "depth", "gap"):
+                if key in settings:
+                    yield "operation_" + key, settings, key
+
+
+class OXYSHAPE_PG_operand(bpy.types.PropertyGroup):
+    operation: bpy.props.EnumProperty(name="Boolean", items=[
+        ('add', "Add", ""), ('subtract', "Subtract", ""), ('intersect', "Intersect", ""),
+    ])
+
+
+class OXYSHAPE_PG_link(bpy.types.PropertyGroup):
+    link: bpy.props.StringProperty()
+    revision: bpy.props.StringProperty()
+    uses_mesh: bpy.props.BoolProperty()
+    source: bpy.props.PointerProperty(type=bpy.types.Object)
+    result: bpy.props.PointerProperty(type=bpy.types.Object)
+    signature: bpy.props.StringProperty()
+    original: bpy.props.StringProperty(default="[]")
+    submitted: bpy.props.StringProperty(default="[]")
+    controls: bpy.props.CollectionProperty(type=OXYSHAPE_PG_operand)
+    active: bpy.props.IntProperty()
+
+
+def stack_controls(rows):
+    controls = []
+    for label, operand in operands(rows):
+        if len(controls) >= 128:
+            raise ValueError("Too many OxyShape operands")
+        operation = operand["operation"]
+        label += operand.get("shape", {}).get("kind", "")
+        if isinstance(operation, dict):
+            label += " · " + next(iter(operation), "")
+        values = {name: owner[key] for name, owner, key in fields(operand)}
+        if "shape" in operand:
+            values["local_scale"] = operand.get("local_scale", [1.0] * 3)
+        for key, value in values.items():
+            if key == "enabled":
+                if type(value) is not bool:
+                    raise ValueError("Invalid enabled flag")
+                continue
+            numbers = value if isinstance(value, list) else [value]
+            length = 3 if key in ("center", "size", "pivot", "degrees", "local_scale") else 1
+            if len(numbers) != length or not all(
+                type(n) in (float, int) and math.isfinite(n) and abs(n) <= 1e10 for n in numbers
+            ):
+                raise ValueError("Invalid stack control")
+        op = operation if operation in ("add", "subtract", "intersect") else 'special'
+        controls.append((label.replace("_", " ").title(), op, values))
+    return controls
+
+
+def load_controls(state, rows, controls):
+    state.controls.clear()
+    for label, op, values in controls:
+        item = state.controls.add()
+        item.name = label
+        if op != 'special':
+            item.operation = op
+        for key, value in values.items():
+            item[key] = value
+    state.active = min(max(0, state.active), max(0, len(controls) - 1))
+    state.original = state.submitted = json.dumps(rows)
+
+
+def edited_rows(state):
+    rows = json.loads(state.original)
+    for item, (_, operand) in zip(state.controls, operands(rows), strict=True):
+        for name, owner, key in fields(operand):
+            value = item[name]
+            owner[key] = list(value) if isinstance(owner[key], list) else value
+        if "shape" in operand:
+            scale = list(item["local_scale"])
+            if scale != [1.0] * 3 or "local_scale" in operand:
+                operand["local_scale"] = scale
+        if item.is_property_set("operation"):
+            operand["operation"] = item.operation
+    return rows
+
+
+def signature(mesh):
+    # Only replace an untouched generated mesh. Object transforms, modifiers
+    # and material slots live outside this geometry and can be kept.
+    if mesh.shape_keys or mesh.uv_layers or mesh.has_custom_normals:
+        return None
+    digest = hashlib.sha256()
+    for values, key, kind, width in (
+        (mesh.vertices, "co", "f", 3), (mesh.loops, "vertex_index", "i", 1),
+        (mesh.polygons, "material_index", "i", 1),
+        (mesh.polygons, "use_smooth", "b", 1),
+    ):
+        data = array(kind, [0]) * (len(values) * width)
+        values.foreach_get(key, data)
+        digest.update(data)
+    for attr in mesh.attributes:
+        if attr.name.startswith(".select"):
+            continue
+        digest.update(attr.name.encode())
+        if attr.data_type == 'FLOAT_COLOR':
+            colors = array("f", [0]) * (4 * len(attr.data))
+            attr.data.foreach_get("color", colors)
+            digest.update(colors)
+    return digest.hexdigest()
+
+
+def submit(context, state, mode):
+    start = mode in ('MESH', 'STACK')
+    source = context.active_object if mode == 'MESH' else None
+    if not start and state.uses_mesh:
+        source = state.source
+        if not source or source.name not in context.view_layer.objects:
+            raise ValueError("Restore the linked source in this view layer or unlink")
+    if source and (source.type != 'MESH' or source == state.result):
+        raise ValueError("Choose a separate source mesh")
+    if mode == 'MESH' and not source:
+        raise ValueError("Select an active mesh first")
+    ticket = {"link": uuid.uuid4().hex if start else state.link, "revision": uuid.uuid4().hex}
+    request = {"ticket": ticket}
+    updated = []
+    if not start:
+        original = json.loads(state.original)
+        updated = edited_rows(state) if mode == 'SEND' else original
+        if original != updated:
+            request["edits"] = {"original": original, "updated": updated}
+    data = json.dumps(request, allow_nan=False, separators=(",", ":")).encode()
+    if len(data) > MAX_JSON:
+        raise ValueError("The stack exceeds the transfer limit")
+    mesh = encode(context, source) if source else b""
+    publish(folder(context) / "tandem-source.oxybridge", TANDEM.pack(REQUEST, len(data)) + data + mesh)
+    if start:
+        state.link = ticket["link"]
+        state.source = source
+        state.uses_mesh = bool(source)
+    elif mode == 'RESET':
+        load_controls(state, updated, stack_controls(updated))
+    state.revision = ticket["revision"]
+    state.submitted = json.dumps(updated)
+
+
+def update_result(context, state):
+    if edited_rows(state) != json.loads(state.submitted):
+        raise ValueError("Unsent stack changes. Send changes or discard edits first")
+    path = folder(context) / "tandem-result.oxybridge"
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Publish a tandem result in OxyShape first")
+    with path.open("rb") as file:
+        header = file.read(TANDEM.size)
+        if len(header) != TANDEM.size:
+            raise ValueError("Incomplete tandem result")
+        magic, size = TANDEM.unpack(header)
+        if magic != REPLY or size > MAX_JSON:
+            raise ValueError("Invalid tandem result header")
+        reply = json.loads(file.read(size))
+        if reply["ticket"] != {"link": state.link, "revision": state.revision}:
+            raise ValueError("Stale result or different link. Pull and publish in OxyShape")
+        controls = stack_controls(reply["rows"])
+        geometry = decode_mesh(file)
+    obj = state.result
+    if obj and (obj == state.source or obj.type != 'MESH' or obj.library
+                or obj.name not in context.scene.objects or obj.vertex_groups
+                or signature(obj.data) != state.signature):
+        raise ValueError("Result mesh changed. Keep it as a copy before updating")
+    mesh = build_mesh(*geometry)
+    mark = signature(mesh)
+    if obj:
+        old = obj.data
+        try:
+            for material in old.materials:
+                mesh.materials.append(material)
+            obj.data = mesh
+        except Exception:
+            bpy.data.meshes.remove(mesh)
+            raise
+        if old.users == 0:
+            bpy.data.meshes.remove(old)
+    else:
+        state.result = new_object(context, mesh)
+    state.signature = mark
+    load_controls(state, reply["rows"], controls)
+
+
+class OXYSHAPE_OT_tandem(bpy.types.Operator):
+    bl_idname = "oxyshape.tandem"
+    bl_label = "OxyShape Tandem"
+    bl_options = {'UNDO'}
+
+    action: bpy.props.EnumProperty(items=[
+        ('MESH', "Link active mesh", "Send the active evaluated mesh as the base"),
+        ('STACK', "Link stack only", "Keep the OxyShape project's existing base"),
+        ('SEND', "Send changes", "Send linked source and edited stack parameters"),
+        ('UPDATE', "Update result", "Refresh the generated object from OxyShape"),
+        ('RESET', "Discard stack edits", "Resend the source without Blender stack edits"),
+        ('KEEP', "Keep result as copy", "Leave this result untouched and create a fresh one next time"),
+        ('UNLINK', "Unlink", "Keep both objects and stop updating this pair"),
+    ])
+
+    @classmethod
+    def poll(cls, context):
+        return context.mode == 'OBJECT'
+
+    @classmethod
+    def description(cls, context, properties):
+        return properties.bl_rna.properties["action"].enum_items[properties.action].description
+
+    def execute(self, context):
+        state = context.scene.oxyshape_tandem
+        try:
+            starting = self.action in ('MESH', 'STACK')
+            if starting == bool(state.link):
+                raise ValueError("Check the current tandem link")
+            if self.action == 'UNLINK':
+                context.scene.property_unset("oxyshape_tandem")
+            elif self.action == 'KEEP':
+                state.result = None
+            elif self.action == 'UPDATE':
+                update_result(context, state)
+            else:
+                submit(context, state, self.action)
+                self.report({'INFO'}, "In OxyShape choose Pull changes, then Publish result")
+        except (OSError, ValueError, RuntimeError, OverflowError, KeyError, TypeError,
+                AttributeError, RecursionError) as error:
+            self.report({'ERROR'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+def tandem_panel(layout, state):
+    def button(target, action, title):
+        target.operator("oxyshape.tandem", text=title).action = action
+
+    box = layout.box()
+    box.label(text="Tandem modeling")
+    if not state.link:
+        button(box, 'MESH', "Link active mesh")
+        button(box, 'STACK', "Link stack only")
+        return
+    box.label(text=f"Link {state.link[:8]}")
+    if state.uses_mesh:
+        box.label(text=state.source.name if state.source else "Missing source", icon='MESH_DATA')
+    if state.result:
+        box.label(text=state.result.name, icon='OBJECT_DATA')
+    button(box, 'SEND', "Send changes")
+    button(box, 'UPDATE', "Update result")
+    if state.controls:
+        box.label(text="Stack · OxyShape axes")
+        box.template_list("UI_UL_list", "oxyshape", state, "controls", state, "active", rows=4)
+        item = state.controls[state.active]
+        if item.is_property_set("operation"):
+            box.prop(item, "operation", text="")
+        for key in item.keys():
+            if key in ("name", "operation"):
+                continue
+            label = key.replace("_", " ").title()
+            if key in ("center", "size", "pivot", "degrees", "local_scale"):
+                column = box.column(align=True)
+                for index, axis in enumerate("XYZ"):
+                    column.prop(item, f'["{key}"]', index=index, text=f"{label} {axis}")
+            else:
+                box.prop(item, f'["{key}"]', text=label)
+        button(box, 'RESET', "Discard stack edits")
+    if state.result:
+        button(box, 'KEEP', "Keep result as copy")
+    button(box, 'UNLINK', "Unlink")
 
 
 class OXYSHAPE_PT_bridge(bpy.types.Panel):
@@ -229,6 +542,8 @@ class OXYSHAPE_PT_bridge(bpy.types.Panel):
         layout = self.layout
         layout.label(text="Shared local folder")
         layout.prop(context.window_manager, "oxyshape_folder", text="")
+        tandem_panel(layout, context.scene.oxyshape_tandem)
+        layout.label(text="Independent copies")
         layout.operator("oxyshape.send", icon='EXPORT')
         layout.operator("oxyshape.receive", icon='IMPORT')
         if context.mode != 'OBJECT':
@@ -238,7 +553,8 @@ class OXYSHAPE_PT_bridge(bpy.types.Panel):
             layout.label(text="Receive as a new object")
 
 
-CLASSES = (OXYSHAPE_OT_send, OXYSHAPE_OT_receive, OXYSHAPE_PT_bridge)
+CLASSES = (OXYSHAPE_OT_send, OXYSHAPE_OT_receive, OXYSHAPE_PG_operand, OXYSHAPE_PG_link,
+           OXYSHAPE_OT_tandem, OXYSHAPE_PT_bridge)
 
 
 def register():
@@ -247,9 +563,11 @@ def register():
     )
     for cls in CLASSES:
         bpy.utils.register_class(cls)
+    bpy.types.Scene.oxyshape_tandem = bpy.props.PointerProperty(type=OXYSHAPE_PG_link)
 
 
 def unregister():
+    del bpy.types.Scene.oxyshape_tandem
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)
     del bpy.types.WindowManager.oxyshape_folder

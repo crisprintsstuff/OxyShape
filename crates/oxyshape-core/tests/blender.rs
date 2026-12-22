@@ -7,8 +7,13 @@ use oxyshape_core::{
 };
 
 fn run(folder: &Path, phase: &str) {
-    let script =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../integrations/blender/check_roundtrip.py");
+    blender_test(folder, "check_roundtrip.py", phase);
+}
+
+fn blender_test(folder: &Path, script: &str, phase: &str) {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../integrations/blender")
+        .join(script);
     let result = Command::new("blender")
         .env("BLENDER_USER_RESOURCES", folder.join("resources"))
         .env("BLENDER_USER_CONFIG", folder.join("config"))
@@ -100,4 +105,57 @@ fn blender_round_trips_in_both_directions() {
             .abs_diff_eq(Vec3::X * 2., 0.1)
     );
     assert_eq!(starter, Project::default());
+}
+
+#[test]
+#[ignore = "requires Blender 4.2+ on PATH"]
+fn tandem_updates_source_stack_and_one_result_across_restarts() {
+    use blender::tandem::pull;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path();
+    let check = |phase| blender_test(folder, "check_tandem.py", phase);
+    check("source");
+    let mut model = Project {
+        bake_resolution: 48,
+        ..Project::default()
+    };
+    assert!(model.group_with_next(0));
+    let (linked, first) = pull(&model, folder, None).unwrap();
+    assert_eq!(linked.rows, model.rows);
+    assert_eq!(linked.source.as_ref().unwrap().0.bounds().center().x, 2.);
+    first.publish(&linked, folder).unwrap();
+    let path = folder.join("linked.oxyshape");
+    save_project(&linked, &path).unwrap();
+    check("edit");
+    let reopened = open_project(&path).unwrap();
+    assert!(first.publish(&reopened, folder).is_err());
+    let mut conflict = reopened.clone();
+    conflict.rows.clear();
+    assert!(pull(&conflict, folder, Some(&first)).is_err());
+    let (edited, second) = pull(&reopened, folder, None).unwrap();
+    assert_eq!(edited.source.as_ref().unwrap().0.bounds().center().x, 2.5);
+    let Row::Group { group, members, .. } = &edited.rows[0] else {
+        unreachable!()
+    };
+    assert_eq!(group.center.y, 0.3);
+    assert!(matches!(
+        members[1].primitive.shape,
+        Shape::Cylinder { radius: 0.27, .. }
+    ));
+    assert_eq!(members[1].primitive.operation, Operation::Subtract);
+    second.publish(&edited, folder).unwrap();
+    check("refresh");
+    assert!(pull(&edited, folder, Some(&second)).is_err());
+    let (stack, stack_link) = pull(&Project::default(), folder, None).unwrap();
+    let stack = Project {
+        bake_resolution: 48,
+        ..stack
+    };
+    assert!(!stack_link.uses_mesh() && stack.source.is_none());
+    stack_link.publish(&stack, folder).unwrap();
+    check("stack");
+    let (modified, _) = pull(&stack, folder, Some(&stack_link)).unwrap();
+    assert!(
+        matches!(&modified.rows[1], Row::Shape {primitive, ..} if primitive.operation == Operation::Intersect)
+    );
 }

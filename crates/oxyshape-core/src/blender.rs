@@ -9,6 +9,8 @@ use std::{
 
 use glam::Vec3;
 
+pub mod tandem;
+
 use crate::{
     MeshBase, Project,
     files::{bake_mesh, validate},
@@ -23,24 +25,30 @@ const HEADER: usize = 20;
 const LIMIT: usize = HEADER + MAX_SOURCE_ELEMENTS * 24;
 
 pub fn send(project: &Project, folder: &Path) -> Result<usize, String> {
+    let (bytes, count) = encode(project)?;
+    write_slot(&folder.join(FROM_OXYSHAPE), &bytes)
+        .map_err(|e| format!("Could not send to Blender: {e}"))?;
+    Ok(count)
+}
+
+fn encode(project: &Project) -> Result<(Vec<u8>, usize), String> {
     validate(project)?;
     // Avoid recontouring an unedited Blender mesh on a simple return trip.
     if let Some(base) = &project.source
         && project.rows.is_empty()
         && project.brush_strokes.is_empty()
     {
-        return publish(folder, base.0.positions(), base.0.triangles(), &[]);
+        return encode_mesh(base.0.positions(), base.0.triangles(), &[]);
     }
     let mesh = bake_mesh(project)?;
-    publish(folder, &mesh.positions, &mesh.triangles, &mesh.color)
+    encode_mesh(&mesh.positions, &mesh.triangles, &mesh.color)
 }
 
-fn publish(
-    folder: &Path,
+fn encode_mesh(
     positions: &[Vec3],
     triangles: &[[u32; 3]],
     colors: &[Vec3],
-) -> Result<usize, String> {
+) -> Result<(Vec<u8>, usize), String> {
     let n = positions.len();
     let m = triangles.len();
     if !counts_valid(n, m) {
@@ -69,21 +77,20 @@ fn publish(
     for c in colors {
         bytes.extend(c.to_array().map(f32::to_le_bytes).as_flattened());
     }
-    write_slot(folder, &bytes).map_err(|e| format!("Could not send to Blender: {e}"))?;
-    Ok(m)
+    Ok((bytes, m))
 }
 
-fn write_slot(folder: &Path, bytes: &[u8]) -> io::Result<()> {
-    let path = folder.join(FROM_OXYSHAPE);
+fn write_slot(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let folder = path.parent().unwrap();
     let mut file = tempfile::NamedTempFile::new_in(folder)?;
     file.write_all(bytes)?;
     file.as_file().sync_all()?;
-    match fs::symlink_metadata(&path) {
+    match fs::symlink_metadata(path) {
         Ok(meta) => {
             let mut magic = [0; 8];
             if !meta.is_file()
-                || File::open(&path)?.read_exact(&mut magic).is_err()
-                || &magic != OUTPUT
+                || File::open(path)?.read_exact(&mut magic).is_err()
+                || !bytes.starts_with(&magic)
             {
                 return Err(io::Error::other(
                     "Choose a dedicated folder. The output is not an OxyShape bridge file.",
@@ -100,22 +107,25 @@ fn write_slot(folder: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 pub fn receive(folder: &Path) -> Result<Project, String> {
-    let path = folder.join(FROM_BLENDER);
-    let meta = fs::symlink_metadata(&path).map_err(|e| {
+    decode(&read_slot(&folder.join(FROM_BLENDER), LIMIT)?)
+}
+
+fn read_slot(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
+    let meta = fs::symlink_metadata(path).map_err(|e| {
         if e.kind() == io::ErrorKind::NotFound {
             "In Blender, send an active mesh to this folder first.".to_string()
         } else {
             e.to_string()
         }
     })?;
-    if !meta.is_file() || meta.len() > LIMIT as u64 {
+    if !meta.is_file() || meta.len() > limit as u64 {
         return Err("Expected a regular Blender bridge file up to 6 MB plus header.".into());
     }
     let mut bytes = Vec::new();
     File::open(path)
-        .and_then(|f| f.take(LIMIT as u64 + 1).read_to_end(&mut bytes))
+        .and_then(|f| f.take(limit as u64 + 1).read_to_end(&mut bytes))
         .map_err(|e| e.to_string())?;
-    decode(&bytes)
+    Ok(bytes)
 }
 
 fn counts_valid(n: usize, m: usize) -> bool {
@@ -275,7 +285,7 @@ mod tests {
             symlink(&file, dir.path().join(name)).unwrap();
         }
         assert!(receive(dir.path()).is_err());
-        assert!(write_slot(dir.path(), b"x").is_err());
+        assert!(write_slot(&dir.path().join(FROM_OXYSHAPE), &tetrahedron()).is_err());
         assert_eq!(fs::read(file).unwrap(), tetrahedron());
     }
 }

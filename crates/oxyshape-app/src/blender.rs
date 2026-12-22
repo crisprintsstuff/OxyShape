@@ -6,7 +6,7 @@ use std::{
 };
 
 use eframe::egui;
-use oxyshape_core::blender;
+use oxyshape_core::blender::{self, tandem};
 
 use crate::{Action, OxyShapeApp, Session, output_path};
 
@@ -16,6 +16,7 @@ const RECEIVE: &str = "--from-blender";
 #[derive(Default)]
 pub struct Bridge {
     pub open: bool,
+    pub link: Option<tandem::Link>,
     pub folder: Option<PathBuf>,
 }
 
@@ -41,6 +42,26 @@ impl OxyShapeApp {
         }
     }
 
+    fn pull_tandem(&mut self) -> Result<String, String> {
+        let folder = self
+            .blender
+            .folder
+            .as_ref()
+            .ok_or("Choose a folder first.")?;
+        let project = &self.doc.current.project;
+        let (next, link) = tandem::pull(project, folder, self.blender.link.as_ref())?;
+        let reframe = project.source != next.source;
+        self.finish_gesture();
+        self.doc.apply_tandem(next);
+        self.blender.link = Some(link);
+        if reframe {
+            self.preview.replace_document(&self.doc.current.project);
+        } else {
+            self.preview.change();
+        }
+        Ok("Linked. Edit this stack and publish the result to Blender.".into())
+    }
+
     pub fn blender_window(&mut self, ctx: &egui::Context) {
         let mut open = self.blender.open;
         egui::Window::new("Blender bridge")
@@ -49,7 +70,7 @@ impl OxyShapeApp {
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.set_width(350.0);
-                ui.label("Install the optional add-on in Blender 4.2 or later under Preferences → Add-ons → Install from Disk.");
+                ui.label("Install the Blender 4.2+ add-on under Preferences → Add-ons → Install from Disk.");
                 if ui.button("Save Blender add-on…").clicked()
                     && let Some(path) = rfd::FileDialog::new()
                         .add_filter("Blender add-on", &["py"])
@@ -63,13 +84,38 @@ impl OxyShapeApp {
                 if ui.add_enabled(self.bake.is_none(), egui::Button::new("Choose folder…")).clicked()
                     && let Some(folder) = rfd::FileDialog::new().pick_folder()
                 {
+                    self.blender.link = None;
                     self.blender.folder = Some(folder);
                 }
                 if let Some(folder) = &self.blender.folder {
                     ui.weak(folder.display().to_string());
                 }
                 ui.separator();
-                ui.label("Each send replaces your last transfer. Receive opens the latest mesh as a new object or project.");
+                ui.strong("Tandem modeling");
+                if let Some(link) = &self.blender.link {
+                    let kind = if link.uses_mesh() { "Mesh and stack" } else { "Stack only" };
+                    ui.label(format!("{kind} · {}", link.id()));
+                } else {
+                    ui.label("Start a link in Blender. Pull applies changes to this project. A linked mesh replaces its base.");
+                }
+                ui.add_enabled_ui(self.blender.folder.is_some() && self.bake.is_none(), |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Pull changes").clicked() {
+                            self.status = self.pull_tandem();
+                        }
+                        if ui.add_enabled(self.blender.link.is_some() && self.enabled(Action::PublishTandem),
+                            egui::Button::new("Publish result")).clicked() {
+                            self.request(Action::PublishTandem, ctx);
+                        }
+                        if self.blender.link.is_some() && ui.button("Disconnect").clicked() {
+                            self.blender.link = None;
+                            self.status = Ok("Disconnected. The project is unchanged.".into());
+                        }
+                    });
+                });
+                ui.separator();
+                ui.strong("Independent copies");
+                ui.label("Each send replaces your last transfer. Receive opens a new object or project.");
                 ui.horizontal(|ui| {
                     if ui.add_enabled(self.blender.folder.is_some() && self.enabled(Action::SendBlender),
                         egui::Button::new("Send to Blender")).clicked() {
@@ -81,7 +127,7 @@ impl OxyShapeApp {
                         self.status = receive_window(folder);
                     }
                 });
-                ui.weak("Closed meshes up to 250,000 vertices and triangles. Blender returns geometry only.");
+                ui.weak("Use closed meshes up to 250,000 vertices and triangles. Independent copies return geometry only.");
             });
         self.blender.open = open;
     }

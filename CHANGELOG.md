@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use [tandem modeling](README.md#tandem-modeling) with Blender add-on
+  1.1.0. Link a source mesh or just the OxyShape stack, edit parameters
+  in Blender and update the same result object. Pull changes in OxyShape
+  as one undoable edit. Conflicting stack edits stop the pull.
 - Exchange mesh copies in both directions with the optional
   [Blender bridge](README.md#blender-bridge). Blender receives a new
   object with baked point colors. OxyShape opens the evaluated Blender
