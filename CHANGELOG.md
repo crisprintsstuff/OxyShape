@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- [Align and distribute](README.md#align-and-distribute) shapes and
+  groups along world X, Y or Z. Match edges or centers, or space
+  centers evenly while keeping the two ends fixed.
 - [Isolate and lock rows](README.md#isolate-and-lock-rows). Press I
   to inspect selected shapes or groups, including individual cutters.
   Lock rows against accidental edits while you work on the rest.

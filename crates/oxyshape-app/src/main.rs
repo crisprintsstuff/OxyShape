@@ -3,6 +3,7 @@
     windows_subsystem = "windows"
 )]
 
+mod align;
 mod array;
 mod bake;
 mod blender;
@@ -679,9 +680,15 @@ impl OxyShapeApp {
         });
         ui.separator();
         groups.toolbar(ui, selected);
+        // Reserve space for the three axis rows on short windows.
+        let stack_height = if selected.multi() {
+            (ui.available_height() - 300.).clamp(77., 194.)
+        } else {
+            194.
+        };
         egui::ScrollArea::vertical()
             .id_salt("stack")
-            .max_height(194.0)
+            .max_height(stack_height)
             .show(ui, |ui| {
                 ui.set_min_height(77.0);
                 if stack::list(ui, project, selected, groups, self.hovered) {
@@ -792,13 +799,6 @@ impl OxyShapeApp {
                 }
             });
         }
-        if !blocked && selected.multi() {
-            if selected.iter().all(|id| id.has_geometry(project)) {
-                ui.weak("Drag the gizmo to move or rotate together. Square grips scale uniformly.");
-            } else {
-                ui.weak("Deselect Shell steps to transform together.");
-            }
-        }
         if !blocked && let Some(id) = selected.single() {
             ui.horizontal_wrapped(|ui| {
                 if ui
@@ -842,9 +842,19 @@ impl OxyShapeApp {
             *spline_point = 0;
         }
         ui.separator();
+        let mut arrangement = None;
         egui::ScrollArea::vertical()
             .id_salt("properties")
             .show(ui, |ui| {
+                if !blocked && selected.multi() {
+                    if selected.iter().all(|id| id.has_geometry(project)) {
+                        arrangement = align::controls(ui, selected.len());
+                        ui.weak("Drag the gizmo to move or rotate together. Square grips scale uniformly.");
+                    } else {
+                        ui.weak("Deselect Shell steps to transform together.");
+                    }
+                    ui.separator();
+                }
                 if let Some(s) = selected.single() {
                     // Some numeric controls clamp values while drawing. Inspect
                     // a copy so even a focused field cannot change a locked row.
@@ -882,6 +892,9 @@ impl OxyShapeApp {
                     });
                 });
             });
+        if let Some(command) = arrangement {
+            self.status = command.apply(&mut self.doc.current);
+        }
         self.track_change(ui.ctx(), before);
         action
     }

@@ -94,6 +94,10 @@ image while modeling. [Placement and file format](rfcs/0018-reference-images.md)
 groups, transform them together and apply stack commands in one undo
 step. [Selection and shared pivots](rfcs/0025-multi-selection.md)
 
+[Align and distribute](../README.md#align-and-distribute) selected
+shapes and groups along world axes, including members under different
+parent transforms. [Source bounds and spacing](rfcs/0028-align-distribute.md)
+
 [Organize the stack](../README.md#organize-the-stack) with selection-relative
 insertion, drag reordering, drag grouping, and moving members back to the
 parent stack. Collapse groups to see more rows and use the operation
