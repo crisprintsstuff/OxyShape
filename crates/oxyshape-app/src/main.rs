@@ -29,8 +29,7 @@ use eframe::{
 };
 use oxyshape_core::sdf::{MAX_SHAPES, Operation};
 use oxyshape_core::{
-    BrushRecipe, PROJECT_EXTENSION, Project, Row, check_brush_export, open_brush_recipes,
-    open_project,
+    BrushRecipe, PROJECT_EXTENSION, Project, check_brush_export, open_brush_recipes, open_project,
 };
 
 use bake::{BakeOutput, BakeTarget};
@@ -620,11 +619,8 @@ impl OxyShapeApp {
             });
         ui.horizontal_wrapped(|ui| {
             if let Some(s) = *selected {
-                let index = s.1.unwrap_or(s.0);
-                let len = match (&project.rows[s.0], s.1) {
-                    (Row::Group { members, .. }, Some(_)) => members.len(),
-                    _ => project.rows.len(),
-                };
+                let index = s.index();
+                let len = s.siblings(project).map_or(0, Vec::len);
                 for (text, direction) in [("Move up", -1), ("Move down", 1)] {
                     let can_move = index.checked_add_signed(direction).is_some_and(|i| i < len);
                     if ui.add_enabled(can_move, egui::Button::new(text)).clicked()
@@ -657,48 +653,41 @@ impl OxyShapeApp {
                 }
             }
         });
-        if let Some(Selection(row, child)) = *selected {
+        if let Some(id) = *selected {
             ui.horizontal_wrapped(|ui| {
-                if let Some(index) = child {
-                    if ui.button("Move out of group")
-                        .on_hover_text("Place this member after its group, keeping its world transform")
-                        .clicked()
-                    {
-                        if let Some(next) = project.move_out(row, index) {
-                            if next == row {
-                                groups.remove(project, row);
-                            }
-                            *selected = Some(Selection(next, None));
-                        } else {
-                            self.status = Err("Cannot move out. The transformed shape exceeds the standalone size or position limits.".into());
-                        }
-                    }
-                } else {
-                    let can_group = matches!(
-                        project.rows.get(row..),
-                        Some([Row::Shape { primitive, .. }, Row::Shape { .. }, ..])
-                            if !matches!(primitive.operation, Operation::Shell { .. })
-                    );
-                    if ui
-                        .add_enabled(can_group, egui::Button::new("Group with next"))
-                        .clicked()
-                        && project.group_with_next(row)
-                    {
-                        groups.insert(project, row);
+                if ui
+                    .add_enabled(id.can_group(project), egui::Button::new("Group with next"))
+                    .on_hover_text("Group this row with the next sibling")
+                    .on_disabled_hover_text("Select a row before another at the same level. Groups can be three levels deep. Shell cannot start a group.")
+                    .clicked()
+                {
+                    if id.group(project) {
+                        groups.insert(project, id);
+                    } else {
+                        self.status = Err("Grouping would exceed the stack limits.".into());
                     }
                 }
-                if ui
-                    .add_enabled(
-                        project.shape_count() < MAX_SHAPES,
-                        egui::Button::new("Add shell"),
-                    )
-                    .on_hover_text(
-                        "Hollow the result up to the selected row, keeping its outer surface.",
-                    )
+                if id.parent().is_some() && ui.button("Move out of group")
+                    .on_hover_text("Move up one level and keep the world transform")
                     .clicked()
-                    && let Some((index, member)) = project.insert_shell_after(row, child, 0.1)
                 {
-                    *selected = Some(Selection(index, member));
+                    if let Some(next) = groups.promote(project, id) {
+                        *selected = Some(next);
+                    } else {
+                        self.status = Err("Cannot move out. The transformed operand exceeds the model limits.".into());
+                    }
+                }
+                if ui.add_enabled(project.shape_count() < MAX_SHAPES, egui::Button::new("Add shell"))
+                    .on_hover_text("Hollow the result up to the selected row, keeping its outer surface.")
+                    .clicked()
+                {
+                    use oxyshape_core::sdf::{Primitive, Shape};
+                    let shell = Primitive::new(Shape::Sphere { radius: 0.5 }, glam::Vec3::ZERO, Operation::Shell { thickness: 0.1 });
+                    if let Some(next) = id.sibling(id.index() + 1).insert(project, shell.into()) {
+                        *selected = Some(next);
+                    } else {
+                        self.status = Err("The Shell would exceed the stack limits.".into());
+                    }
                 }
             });
         }
@@ -710,10 +699,10 @@ impl OxyShapeApp {
             .id_salt("properties")
             .show(ui, |ui| {
                 if let Some(s) = *selected {
-                    ui.push_id(("array", s.0, s.1), |ui| {
+                    ui.push_id(("array", s), |ui| {
                         array::controls(ui, project, s, groups);
                     });
-                    ui.push_id(("inspector", s.0, s.1), |ui| {
+                    ui.push_id(("inspector", s), |ui| {
                         let limit = symmetry::copy_limit(project, s);
                         if let Some(target) = item(project, s) {
                             editor::inspector(ui, target, spline_point, limit);
@@ -743,12 +732,12 @@ impl OxyShapeApp {
     fn track_change(&mut self, ctx: &egui::Context, before: Snapshot) {
         let dragging = ctx.input(|i| i.pointer.primary_down());
         if before.project != self.doc.current.project {
-            // Stack edits (including enabling a group) can multiply both levels of copies.
+            // Stack edits (including enabling a group) can multiply copies at every level.
             // Reject the whole edit before sending an invalid stack to the renderer.
             if !self.doc.current.project.valid() {
                 self.doc.current = before;
                 self.status = Err(format!(
-                    "Check positions and limits of {MAX_SHAPES} shapes and {} active symmetry copies.",
+                    "Check positions and limits of {MAX_SHAPES} shapes, {MAX_SHAPES} groups and {} active symmetry copies.",
                     oxyshape_core::sdf::MAX_SYMMETRY_EVALUATIONS
                 ));
                 ctx.request_repaint();
@@ -1206,7 +1195,7 @@ impl OxyShapeApp {
         {
             let hit = guide.or_else(|| self.preview.pick(&self.doc.current.project, rect, pos));
             let group = ui.input(|i| i.modifiers.shift);
-            self.hovered = hit.map(|id| if group { Selection(id.0, None) } else { id });
+            self.hovered = hit.map(|id| if group { id.parent().unwrap_or(id) } else { id });
             if let Some(target) = self.hovered {
                 cutters::highlight(
                     ui.painter(),

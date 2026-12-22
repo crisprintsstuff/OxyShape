@@ -19,39 +19,16 @@ impl Row {
         }
     }
 
-    fn names(&self) -> impl Iterator<Item = &str> {
-        let members = match self {
-            Self::Group { members, .. } => members.as_slice(),
-            Self::Shape { .. } => &[],
-        };
-        self.name()
-            .into_iter()
-            .chain(members.iter().filter_map(|m| m.name.as_deref()))
+    fn has_names(&self) -> bool {
+        self.name().is_some() || self.members().iter().any(Row::has_names)
     }
-
     pub(crate) fn valid_names(&self) -> bool {
-        self.names().all(valid)
-    }
-}
-
-impl Project {
-    pub fn has_names(&self) -> bool {
-        self.rows.iter().any(|row| row.names().next().is_some())
+        self.name().is_none_or(valid) && self.members().iter().all(Row::valid_names)
     }
 
-    /// Empty input restores the automatic type label. Invalid addresses and
-    /// invalid names leave the project untouched.
-    pub fn rename(
-        &mut self,
-        row: usize,
-        child: Option<usize>,
-        text: &str,
-    ) -> Result<(), &'static str> {
-        let missing = "Select a shape or group to rename.";
-        let slot = match (self.rows.get_mut(row).ok_or(missing)?, child) {
-            (Row::Shape { name, .. } | Row::Group { name, .. }, None) => name,
-            (Row::Group { members, .. }, Some(i)) => &mut members.get_mut(i).ok_or(missing)?.name,
-            _ => return Err(missing),
+    pub fn rename(&mut self, text: &str) -> Result<(), &'static str> {
+        let slot = match self {
+            Row::Shape { name, .. } | Row::Group { name, .. } => name,
         };
         let name = text.trim();
         if !name.is_empty() && !valid(name) {
@@ -59,5 +36,22 @@ impl Project {
         }
         *slot = (!name.is_empty()).then(|| name.to_owned());
         Ok(())
+    }
+}
+
+impl Project {
+    pub fn has_names(&self) -> bool {
+        self.rows.iter().any(Row::has_names)
+    }
+    pub fn rename(
+        &mut self,
+        row: usize,
+        child: Option<usize>,
+        text: &str,
+    ) -> Result<(), &'static str> {
+        crate::RowPath::new(row, child)
+            .get_mut(self)
+            .ok_or("Select a shape or group to rename.")?
+            .rename(text)
     }
 }

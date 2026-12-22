@@ -527,3 +527,9 @@ fn duplicate_preview_matches_glb() {
         compare(&case, &camera, view, &viewport.silhouette(), &baked);
     }
 }
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn nested_groups_preview_matches_glb() {
+    compare_stack(super::array::nested_drills());
+}

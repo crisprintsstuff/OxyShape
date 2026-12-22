@@ -1,4 +1,6 @@
 use super::*;
+use oxyshape_core::Row;
+use oxyshape_core::operand_symmetry;
 use oxyshape_core::{MirrorPlane, Project, sdf::SplinePoints};
 
 fn cutters(doc: &Snapshot, mode: Outlines) -> Vec<Guide> {
@@ -13,13 +15,13 @@ fn visibility_follows_selection_operation_and_enabled_state() {
         project: Project::default(),
         groups: Default::default(),
         spline_point: 0,
-        selected: Some(Selection(0, None)),
+        selected: Some(Selection::new(0, None)),
     };
     assert!(cutters(&doc, Outlines::Selected).is_empty());
     let all = cutters(&doc, Outlines::All);
     assert_eq!(all.len(), 1);
     assert!(!all[0].selected);
-    doc.selected = Some(Selection(1, None));
+    doc.selected = Some(Selection::new(1, None));
     assert!(cutters(&doc, Outlines::Selected)[0].selected);
     assert!(cutters(&doc, Outlines::Off).is_empty());
     for (op, enabled, paint_only, count) in [
@@ -51,7 +53,7 @@ fn grouped_cutter_uses_composed_world_transform_before_both_mirrors() {
         project: Project::default(),
         groups: Default::default(),
         spline_point: 0,
-        selected: Some(Selection(0, Some(1))),
+        selected: Some(Selection::new(0, Some(1))),
     };
     assert!(doc.project.group_with_next(0));
     let Row::Group {
@@ -67,8 +69,8 @@ fn grouped_cutter_uses_composed_world_transform_before_both_mirrors() {
     group.scale = 1.7;
     group.degrees = Vec3::new(9., 11., 23.);
     *mirror = Some(MirrorPlane::Z);
-    members[1].mirror = Some(MirrorPlane::X);
-    let p = &mut members[1].primitive;
+    *members[1].mirror_mut() = Some(MirrorPlane::X);
+    let p = members[1].primitive_mut().unwrap();
     *p.shape.degrees_mut().unwrap() = Vec3::new(7., 19., 31.);
     p.local_scale = Vec3::new(1.5, 0.8, 0.6);
     let expected = group.to_world(p.center + p.shape.rotation() * Vec3::Y * p.local_scale.y);
@@ -99,7 +101,7 @@ fn subtractive_group_exposes_its_members_without_shell_or_paint_carriers() {
         project: Project::default(),
         groups: Default::default(),
         spline_point: 0,
-        selected: Some(Selection(0, None)),
+        selected: Some(Selection::new(0, None)),
     };
     assert!(doc.project.group_with_next(0));
     doc.project.insert_shell_after(0, Some(1), 0.1).unwrap();
@@ -109,12 +111,12 @@ fn subtractive_group_exposes_its_members_without_shell_or_paint_carriers() {
     };
     group.operation = Operation::Subtract;
     assert_eq!(cutters(&doc, Outlines::Selected).len(), 2);
-    doc.selected = Some(Selection(0, Some(0)));
+    doc.selected = Some(Selection::new(0, Some(0)));
     assert_eq!(cutters(&doc, Outlines::Selected).len(), 1);
     let Row::Group { members, .. } = &mut doc.project.rows[0] else {
         unreachable!()
     };
-    members[0].style.paint_only = true;
+    members[0].style_mut().paint_only = true;
     assert!(cutters(&doc, Outlines::Selected).is_empty());
     let Row::Group { group, .. } = &mut doc.project.rows[0] else {
         unreachable!()
@@ -317,7 +319,7 @@ fn selected_array_member_outlines_follow_each_repeated_group() {
         project: Project::default(),
         groups: Default::default(),
         spline_point: 0,
-        selected: Some(Selection(0, Some(1))),
+        selected: Some(Selection::new(0, Some(1))),
     };
     assert!(doc.project.group_with_next(0));
     let array = |spacing| {
@@ -361,7 +363,7 @@ fn only_visible_guide_strokes_can_select_a_cutter_in_empty_space() {
             .project(Vec3::new(0.24, 1., 0.06), glam::vec2(720., 480.))
             .unwrap();
         let point = rect.min + eframe::egui::vec2(rim.x, rim.y);
-        assert_eq!(pick(Outlines::All, point), Some(Selection(1, None)));
+        assert_eq!(pick(Outlines::All, point), Some(Selection::new(1, None)));
         assert_eq!(
             pick(Outlines::All, point + eframe::egui::vec2(0., -6.)),
             None
@@ -370,7 +372,7 @@ fn only_visible_guide_strokes_can_select_a_cutter_in_empty_space() {
         assert_eq!(pick(Outlines::Off, point), None);
     });
     output.textures_delta.clear();
-    doc.selected = Some(Selection(1, None));
+    doc.selected = Some(Selection::new(1, None));
     let bounds = selection_bounds(&doc).unwrap();
     assert!((bounds.center() - Vec3::new(0.24, 0., 0.06)).length() < 1e-5);
     assert!((bounds.extent() - Vec3::new(0.72, 2., 0.72)).length() < 1e-5);
@@ -394,17 +396,17 @@ fn framing_a_member_includes_world_instances_but_excludes_siblings() {
     group.degrees.z = 90.;
     group.scale = 2.;
     *mirror = Some(MirrorPlane::X);
-    members[0].primitive.center.z = 8.;
-    members[1].array = Some(oxyshape_core::LinearArray {
+    members[0].primitive_mut().unwrap().center.z = 8.;
+    *members[1].array_mut() = Some(oxyshape_core::LinearArray {
         enabled: true,
         count: 2,
         spacing: Vec3::Z * 2.,
         space: oxyshape_core::ArraySpace::World,
     });
-    doc.selected = Some(Selection(0, Some(1)));
+    doc.selected = Some(Selection::new(0, Some(1)));
     let bounds = selection_bounds(&doc).unwrap();
     assert!((bounds.max.x - 7.).abs() < 1e-5 && (bounds.min.x + 7.).abs() < 1e-5);
     assert!((bounds.max.z - 2.84).abs() < 1e-5);
-    doc.selected = Some(Selection(0, None));
+    doc.selected = Some(Selection::new(0, None));
     assert!(selection_bounds(&doc).unwrap().max.z > 16.);
 }

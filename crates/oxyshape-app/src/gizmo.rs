@@ -61,22 +61,15 @@ impl Gizmo {
         if !selection.has_geometry(project) {
             return None;
         }
-        let (parent, shape, center, rotation) = match (&project.rows[selection.0], selection.1) {
-            (Row::Shape { primitive, .. }, _) => (
-                None,
-                Some(primitive.shape),
-                primitive.center,
-                primitive.shape.rotation(),
+        let parent = selection.transform(project);
+        let (shape, center, rotation) = match selection.get(project)? {
+            Row::Shape { primitive: p, .. } => (
+                Some(p.shape),
+                parent.point(p.center),
+                parent.rotation * p.shape.rotation(),
             ),
-            (Row::Group { group, .. }, None) => (None, None, group.center, group.rotation()),
-            (Row::Group { group, members, .. }, Some(index)) => {
-                let p = members[index].primitive;
-                (
-                    Some(*group),
-                    Some(p.shape),
-                    group.to_world(p.center),
-                    group.rotation() * p.shape.rotation(),
-                )
+            Row::Group { group: g, .. } => {
+                (None, parent.point(g.center), parent.rotation * g.rotation())
             }
         };
         let can_rotate = !matches!(shape, Some(Shape::Sphere { .. }));
@@ -102,7 +95,7 @@ impl Gizmo {
                         mode: Mode::Move,
                         axis,
                         direction: screen.normalized(),
-                        units: scale * 60.0 / screen.length() / parent.map_or(1.0, |g| g.scale),
+                        units: scale * 60.0 / screen.length() / parent.scale,
                     };
                     handles.push(Grip {
                         handle,
@@ -284,10 +277,7 @@ impl AxisHandle {
         local: bool,
         snap: bool,
     ) {
-        let parent = match (&project.rows[selection.0], selection.1) {
-            (Row::Group { group, .. }, Some(_)) => group.rotation(),
-            _ => Quat::IDENTITY,
-        };
+        let parent = selection.transform(project).rotation;
         let amount = drag.dot(self.direction) * self.units;
         let unit = AXES[self.axis];
         let world_axis = parent.conjugate() * unit;
@@ -331,13 +321,17 @@ impl AxisHandle {
             },
             Item::Group(g, ..) => match self.mode {
                 Mode::Move => {
-                    let axis = if local { g.rotation() * unit } else { unit };
+                    let axis = if local {
+                        g.rotation() * unit
+                    } else {
+                        world_axis
+                    };
                     g.center = (g.center + axis * snap_to(amount, 0.1))
                         .clamp(Vec3::splat(-MAX_POSITION), Vec3::splat(MAX_POSITION));
                 }
                 Mode::Rotate => rotate(
                     &mut g.degrees,
-                    unit,
+                    if local { unit } else { world_axis },
                     snap_to(amount, std::f32::consts::PI / 12.0),
                     local,
                 ),
@@ -375,13 +369,64 @@ mod tests {
     }
 
     #[test]
+    fn subgroup_world_axes_account_for_both_ancestors() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../oxyshape-core/tests/data/nested-groups-v29.oxb");
+        let mut p = oxyshape_core::open_brush_recipes(&path)
+            .unwrap()
+            .remove(0)
+            .project;
+        let root = Selection::root(0);
+        let id = root.child(0).child(1);
+        let Row::Group { group, .. } = root.get_mut(&mut p).unwrap() else {
+            unreachable!()
+        };
+        group.scale = 2.;
+        group.degrees.y = 25.;
+        let original = id.child(0).transform(&p);
+        let drag = |p: &mut Project, mode, amount| {
+            let parent = id.transform(p);
+            let units = if mode == Mode::Move {
+                1. / parent.scale
+            } else {
+                1.
+            };
+            AxisHandle {
+                mode,
+                axis: 0,
+                direction: egui::Vec2::X,
+                units,
+            }
+            .transform(p, id, egui::vec2(amount, 0.), false, false);
+        };
+        drag(&mut p, Mode::Move, 0.35);
+        drag(&mut p, Mode::Rotate, 0.2);
+        drag(&mut p, Mode::Scale, 0.25);
+        let moved = id.child(0).transform(&p);
+        assert!(
+            moved
+                .center
+                .abs_diff_eq(original.center + Vec3::X * 0.35, 1e-5)
+        );
+        assert!((moved.scale - original.scale * 1.25).abs() < 1e-5);
+        assert!(
+            moved
+                .rotation
+                .dot(Quat::from_rotation_x(0.2) * original.rotation)
+                .abs()
+                > 0.99999
+        );
+        assert!(p.valid());
+    }
+
+    #[test]
     fn arrow_shafts_are_draggable_without_stealing_other_handles() {
         let camera = Camera {
             yaw: 0.58,
             pitch: 0.45,
             ..Camera::default()
         };
-        let gizmo = gizmo(&Project::default(), Selection(0, None), &camera);
+        let gizmo = gizmo(&Project::default(), Selection::new(0, None), &camera);
         assert!(gizmo.hit(gizmo.origin).is_none());
         assert!(gizmo.hit(gizmo.origin - egui::vec2(45.0, 0.0)).is_none());
         for grip in &gizmo.handles {
@@ -411,7 +456,7 @@ mod tests {
             .project
             .insert_shell_after(0, None, 0.1)
             .unwrap();
-        let selected = Selection(row, child);
+        let selected = Selection::new(row, child);
         session.current.selected = Some(selected);
         session.record(before.clone());
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
@@ -446,15 +491,15 @@ mod tests {
         };
         group.degrees = Vec3::Y * 27.0;
         group.scale = 1.4;
-        let p = &mut members[1].primitive;
+        let p = members[1].primitive_mut().unwrap();
         *p.shape.degrees_mut().unwrap() = Vec3::Z * 15.0;
         p.local_scale = Vec3::new(1.5, 0.8, 0.6);
-        let selection = Selection(0, Some(1));
+        let selection = Selection::new(0, Some(1));
         let mut expected = project.clone();
         let Row::Group { members, .. } = &mut expected.rows[0] else {
             unreachable!()
         };
-        members[1].primitive.local_scale.z *= 1.5;
+        members[1].primitive_mut().unwrap().local_scale.z *= 1.5;
         let gizmo = gizmo(&project, selection, &Camera::default());
         let handle = gizmo
             .handles
@@ -503,7 +548,7 @@ mod tests {
             ..Camera::default()
         };
         for row in [0, 1] {
-            let selected = Selection(row, None);
+            let selected = Selection::new(row, None);
             session.current.selected = Some(selected);
             let start = session.current.project.clone();
             // Front view: X arrow, X scale square, then the Z arc near 45°.

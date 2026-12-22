@@ -16,13 +16,10 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn duplicated(&self) -> Option<Self> {
-        let Selection(row, child) = self.selected?;
+        let source = self.selected?;
         let mut next = self.clone();
-        let (copy, child) = next.project.duplicate(row, child)?;
-        if child.is_none() {
-            next.groups.copy_after(&next.project, row, 1);
-        }
-        next.selected = Some(Selection(copy, child));
+        next.selected = Some(source.duplicate(&mut next.project)?);
+        next.groups.copy_after(&next.project, source, 1);
         Some(next)
     }
 }
@@ -38,7 +35,7 @@ pub struct Session {
 
 impl Session {
     pub fn new(project: Project, path: Option<PathBuf>, name: String, dirty: bool) -> Self {
-        let selected = (!project.rows.is_empty()).then_some(Selection(0, None));
+        let selected = (!project.rows.is_empty()).then_some(Selection::new(0, None));
         Self {
             saved: (!dirty).then(|| project.clone()),
             current: Snapshot {

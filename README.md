@@ -17,17 +17,16 @@ after edits settle. Find the prerelease on the
 Alpha.7 keeps the alpha.6 project and OxyBrush formats. Blender is optional.
 Save the bridge add-on from **File → Blender bridge…** in OxyShape.
 
-**Use File → Save as… to keep a copy for older builds.** Projects with
-[custom stack names](#organize-the-stack) use v20. Clear all custom names
-before saving a copy for alpha.7 or earlier. Alpha.5 and
-earlier cannot open projects with 17–64 slots (v18) or embedded references
-(v19). Remove all references and reduce the stack to 16 slots or fewer
-to save in the older format required by the remaining features.
+**Use File → Save as… to keep a copy for older builds.** Save a copy
+before nesting groups (v21) or [naming rows](#organize-the-stack) (v20).
+For alpha.7, move subgroups out to the top level and clear custom names
+before saving. Moving a subgroup can change the Boolean result. Alpha.5
+and earlier also require 16 slots or fewer and no embedded references.
 
 [Editable OxyBrush exchange](#edit-a-stack-in-both-apps) requires SDFM
-v28 or later for stacks above 16 slots and v27 or later for smaller
-stacks with linear arrays. Reference images and custom stack names stay
-in the native project.
+v29 for nested groups, v28 for stacks above 16 slots or v27 for linear
+arrays. Use a build that supports the highest required version. Reference
+images and custom stack names stay in the native project.
 
 ## First modeling milestone
 
@@ -44,7 +43,9 @@ cylinder and marks its row in **Shapes**. Click the wall to select the
 cutter and use its gizmo. Click empty space to clear the selection.
 
 - Click a group member to reveal it in the stack. **Shift-click** selects
-  the whole group. Hovering over a folded member marks the group header.
+  its immediate group. Select an outer header in the stack to work on
+  the full assembly. Hovering marks the closest visible header if the
+  member is folded away.
 - Click a [visible cutter outline](#cutter-outlines) to select a cutter
   even where it sticks out of the model. Try **View → Cutter outlines →
   All** for hidden tools. A copy in an array, mirror or radial pattern
@@ -110,16 +111,26 @@ files open with all factors at 1×.
   directly below the original. Drag its gizmo or edit **Position** to
   move it. One undo removes the entire copy, including any children.
 - Drag a row by its name or grip. Release at the orange line to move a
-  shape, group, or Shell step. Drag members within their group. You can
+  shape, group, or Shell step within the same parent. You can
   also use **Move up** and **Move down**.
-- Drop one top-level shape on the center of another when **Group** appears.
-  The pair replaces the target and keeps its original order. For example,
-  dragging the starter cylinder onto the rounded box keeps the cylinder
-  as a cutter. **Group with next** also works for adjacent rows.
-- Select a member and choose **Move out of group** to place it immediately
-  below the group. It keeps its world transform and its own settings.
-  Group-level operations, color overrides, and mirrors stay with the group.
-  Moving the last member replaces the empty group with that member.
+- Select the first of two adjacent rows and click **Group with next**,
+  or drag one onto the center of the other when **Group** appears.
+  Both rows must share a parent. The pair keeps its original order.
+  For example, dragging the starter cylinder onto the rounded box keeps
+  the cylinder as a cutter.
+- Build up to **three group levels** including the outermost group.
+  Group two shapes, duplicate the group and move the copy. Select the
+  first group and choose **Group with next**. You can now move the pair
+  together or expand either group to adjust its cutter. A group's
+  Boolean operation applies its combined result to earlier rows at the
+  same level.
+- Select a shape or subgroup and choose **Move out of group** to move
+  up one level, immediately after its parent. It keeps its world transform
+  and its own settings. Parent operations, arrays, color overrides and
+  symmetry stay with the parent. Moving the last member replaces the
+  empty group with that member.
+
+![Two groups with independently positioned cutters inside a bracket](docs/images/nested-groups.png)
 
 Press **Escape** to cancel a drag. **Edit → Undo** reverses a completed
 move or group in one step. Changing the order or grouping can change
@@ -138,7 +149,7 @@ which solid a cut or Shell affects.
    Symmetry requires SDFM v25 or later. Editable colors and **Color only**
    masks require SDFM v26 or later. Editable [linear arrays](#linear-arrays)
    require SDFM v27 or later. Stacks with more than 16 expanded shape
-   slots require SDFM v28 or later.
+   slots require SDFM v28 or later. Nested groups require v29 or later.
 3. In OxyShape, choose **File → Import OxyBrush recipe…**, open the
    saved `.oxb` and select the piece. Save the returned stack as a new
    `.oxyshape` project. If you see a warning, importing the saved recipe
@@ -220,8 +231,8 @@ use the same optional add-on and a private local folder.
 1. In OxyShape choose **File → Blender bridge… → Save Blender add-on…**.
    Keep the filename `oxyshape_bridge.py`. In Blender go to **Edit →
    Preferences → Add-ons**, open the top-right menu, choose **Install
-   from Disk…** and enable **OxyShape Bridge**. For live sync install
-   add-on **1.2.0** from this build. If upgrading, save the script in a fresh
+   from Disk…** and enable **OxyShape Bridge**. For nested groups, install
+   add-on **1.3.0** from this build. If upgrading, save the script in a fresh
    folder and reinstall it in Blender.
 2. In Blender's 3D Viewport press **N** and open **OxyShape**. Choose the
    same private folder here and in OxyShape. Choose it again after restarting.

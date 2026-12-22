@@ -2,7 +2,7 @@ use eframe::egui;
 use glam::{Quat, Vec3, vec2};
 use oxy_render::Camera;
 use oxyshape_core::{
-    Project, Row,
+    Project,
     sdf::{MAX_SIZE, MAX_SPLINE_CONTROLS, Shape, SplineControl, SplinePoints},
 };
 
@@ -21,14 +21,8 @@ impl SplinePlacement {
         if !selection.has_geometry(project) {
             return None;
         }
-        let Selection(row, child) = selection;
-        let (primitive, parent) = match (project.rows.get(row)?, child) {
-            (Row::Shape { primitive, .. }, None) => (*primitive, None),
-            (Row::Group { group, members, .. }, Some(index)) => {
-                (members.get(index)?.primitive, Some(*group))
-            }
-            _ => return None,
-        };
+        let primitive = selection.get(project)?.primitive()?;
+        let parent = selection.transform(project);
         let Shape::Spline {
             controls, radius, ..
         } = primitive.shape
@@ -39,9 +33,9 @@ impl SplinePlacement {
         Some(Self {
             controls,
             radius,
-            center: parent.map_or(primitive.center, |group| group.to_world(primitive.center)),
-            rotation: parent.map_or(rotation, |group| group.rotation() * rotation),
-            scale: primitive.local_scale * parent.map_or(1.0, |group| group.scale),
+            center: parent.point(primitive.center),
+            rotation: parent.rotation * rotation,
+            scale: primitive.local_scale * parent.scale,
         })
     }
 

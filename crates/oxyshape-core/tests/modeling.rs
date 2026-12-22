@@ -286,7 +286,7 @@ fn mirrored_drills() -> Case {
     group.degrees.z = 90.;
     group.scale = 0.75;
     *mirror = Some(MirrorPlane::X);
-    members[0].mirror = Some(MirrorPlane::Y);
+    *members[0].mirror_mut() = Some(MirrorPlane::Y);
     // Only the outer drill repeats below the centerline. Both repeat on the left.
     for sign in [-1., 1.] {
         case.probes.extend([

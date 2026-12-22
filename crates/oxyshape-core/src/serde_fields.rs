@@ -196,6 +196,8 @@ pub(super) struct PrimitiveDef {
 #[derive(Deserialize, Serialize)]
 #[serde(remote = "Group")]
 pub(super) struct GroupDef {
+    #[serde(skip)]
+    parent: Option<usize>,
     // These indices are computed from the project rows when compiling a stack.
     #[serde(skip)]
     start: usize,

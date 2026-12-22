@@ -5,8 +5,8 @@ use eframe::egui::{Color32, Painter, Pos2, Rect, Stroke, pos2};
 use glam::{Mat3, Mat4, Quat, Vec3};
 use oxy_render::Camera;
 use oxyshape_core::{
-    Aabb, Row, operand_symmetry,
-    sdf::{EdgeProfile, OperandSymmetry, Operation, Primitive, Shape},
+    Aabb,
+    sdf::{EdgeProfile, GroupTransform, OperandSymmetry, Operation, Primitive, Shape},
 };
 
 use crate::{editor::Selection, session::Snapshot, symmetry::copies};
@@ -57,88 +57,67 @@ impl Scope {
             Self::Operand(target) => Some(target),
         };
         let cutters_only = matches!(self, Self::Cutters(_));
-        for (row, operand) in doc
-            .project
-            .rows
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| focus.is_none_or(|id| id.0 == *i))
-            .flat_map(|(i, row)| row.instances().map(move |instance| (i, instance)))
-        {
-            let header = doc.selected == Some(Selection(row, None));
-            match operand.as_ref() {
-                Row::Shape {
-                    primitive,
-                    mirror,
-                    style,
-                    ..
-                } => {
-                    if primitive.enabled
-                        && !style.paint_only
-                        && !matches!(primitive.operation, Operation::Shell { .. })
-                        && (!cutters_only || cuts(primitive.operation))
-                    {
-                        for placement in copies(
-                            operand_symmetry(primitive.symmetry, *mirror),
-                            OperandSymmetry::None,
-                        ) {
-                            draw(
-                                Selection(row, None),
-                                Guide {
-                                    primitive: *primitive,
-                                    rotation: primitive.shape.rotation(),
-                                    placement,
-                                    selected: header,
-                                },
-                            );
-                        }
-                    }
+        let recipe = doc.project.recipe();
+        let Ok((expanded, sources)) = recipe
+            .stack()
+            .expand_arrays_with_sources(recipe.mirrors, &recipe.styles)
+        else {
+            return;
+        };
+        let (leaves, headers) = doc.project.paths();
+        for (i, &p) in expanded.primitives.iter().enumerate() {
+            let id = leaves[sources.shapes[i].index];
+            if focus.is_some_and(|f| !f.contains(id))
+                || !p.enabled
+                || expanded.styles.shapes[i].paint_only
+                || matches!(p.operation, Operation::Shell { .. })
+            {
+                continue;
+            }
+            let mut world = GroupTransform::IDENTITY;
+            let mut cutter = cuts(p.operation);
+            let mut visible = true;
+            let mut parents = Vec::new();
+            for (g, group) in expanded
+                .groups
+                .iter()
+                .enumerate()
+                .filter(|(_, g)| g.range().contains(&i))
+            {
+                debug_assert!(headers[sources.groups[g].index].contains(id));
+                if !group.enabled
+                    || expanded.styles.groups[g].paint_only
+                    || matches!(group.operation, Operation::Shell { .. })
+                {
+                    visible = false;
+                    break;
                 }
-                Row::Group {
-                    group,
-                    members,
-                    mirror,
-                    style,
-                    ..
-                } => {
-                    if !group.enabled
-                        || style.paint_only
-                        || matches!(group.operation, Operation::Shell { .. })
-                    {
-                        continue;
-                    }
-                    for (child, member) in members
-                        .iter()
-                        .enumerate()
-                        .flat_map(|(i, m)| m.instances(group).map(move |instance| (i, instance)))
-                    {
-                        let selected = header || doc.selected == Some(Selection(row, Some(child)));
-                        let p = member.primitive;
-                        if focus.and_then(|id| id.1).is_some_and(|i| i != child)
-                            || !p.enabled
-                            || member.style.paint_only
-                            || matches!(p.operation, Operation::Shell { .. })
-                            || (cutters_only && !cuts(group.operation) && !cuts(p.operation))
-                        {
-                            continue;
-                        }
-                        let (primitive, rotation) = group.transform_shape(p);
-                        for placement in copies(
-                            operand_symmetry(p.symmetry, member.mirror),
-                            operand_symmetry(group.symmetry, *mirror),
-                        ) {
-                            draw(
-                                Selection(row, Some(child)),
-                                Guide {
-                                    primitive,
-                                    rotation,
-                                    placement,
-                                    selected,
-                                },
-                            );
-                        }
-                    }
-                }
+                cutter |= cuts(group.operation);
+                world = world.child(*group);
+                parents.push(group.symmetry);
+            }
+            if !visible || (cutters_only && !cutter) {
+                continue;
+            }
+            let selected = doc.selected.is_some_and(|f| f.contains(id));
+            let (primitive, rotation) = world.transform_shape(p);
+            let direct = parents.pop().unwrap_or(OperandSymmetry::None);
+            let mut placements: Vec<_> = copies(p.symmetry, direct).collect();
+            for outer in parents.into_iter().rev() {
+                placements = copies(OperandSymmetry::None, outer)
+                    .flat_map(|a| placements.iter().map(move |b| a * *b))
+                    .collect();
+            }
+            for placement in placements {
+                draw(
+                    id,
+                    Guide {
+                        primitive,
+                        rotation,
+                        placement,
+                        selected,
+                    },
+                );
             }
         }
     }

@@ -7,7 +7,7 @@ use oxy_io::bridge;
 use oxy_mesh::sdf::{BlendProfile, OperandSymmetry, Operation, Shape, Stack};
 use serde::{Deserialize, Serialize};
 
-use crate::{Member, MeshBase, Project, Recipe, Row, VolumeStrokes, with_legacy_mirror};
+use crate::{MeshBase, Project, Recipe, Row, VolumeStrokes, with_legacy_mirror};
 
 const BASE_VERSION: u32 = 1;
 const MIRROR_VERSION: u32 = 2;
@@ -29,6 +29,7 @@ const ARRAY_VERSION: u32 = 17;
 const LARGE_STACK_VERSION: u32 = 18;
 const REFERENCE_VERSION: u32 = 19;
 const NAME_VERSION: u32 = 20;
+const NESTED_VERSION: u32 = 21;
 const MAX_FILE_BYTES: u64 = MAX_SOURCE_BYTES + crate::reference::PNG_BUDGET as u64 / 3 * 4 + 4096;
 const LEGACY_SLOTS: usize = 16;
 // Compact JSON for up to 250k positions and 250k indexed triangles.
@@ -75,7 +76,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     {
         return Err("The OxyShape file exceeds the project size limit.".into());
     }
-    if !(BASE_VERSION..=NAME_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=NESTED_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -97,6 +98,9 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     if file.version == REFERENCE_VERSION && file.project.references.is_empty() {
         return Err("Version 19 requires a reference image.".into());
     }
+    if file.version == NESTED_VERSION && !file.project.nested() {
+        return Err("Version 21 requires a nested group.".into());
+    }
     if file.version == NAME_VERSION && !file.project.has_names() {
         return Err("Version 20 requires a custom stack name.".into());
     }
@@ -114,6 +118,9 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
 }
 
 fn project_version(project: &Project) -> u32 {
+    if project.nested() {
+        return NESTED_VERSION;
+    }
     if project.has_names() {
         return NAME_VERSION;
     }
@@ -280,34 +287,40 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
         }
         // Style slots follow the original flat stack, including disabled
         // operands. Only group headers have their own index space.
-        let shape = |i: usize| Row::shape(stack.primitives[i], model.styles.shapes[i]);
-        let mut rows = Vec::new();
-        let mut after = 0;
-        for (index, group) in stack.groups.iter().enumerate() {
-            rows.extend((after..group.start).map(shape));
-            let members = group
-                .range()
-                .map(|i| Member {
-                    style: model.styles.shapes[i],
-                    ..stack.primitives[i].into()
-                })
-                .collect();
-            rows.push(Row::Group {
-                name: None,
-                group: oxy_mesh::sdf::Group {
-                    start: 0,
-                    count: 0,
-                    array: None,
-                    ..*group
-                },
-                members,
-                array: group.array,
-                mirror: None,
-                style: model.styles.groups[index],
-            });
-            after = group.range().end;
+        fn level(
+            stack: Stack<'_>,
+            styles: &oxy_mesh::sdf::OperandStyles,
+            parent: Option<usize>,
+            next: &mut usize,
+        ) -> Vec<Row> {
+            let range = parent.map_or(0..stack.primitives.len(), |i| stack.groups[i].range());
+            let shape = |i: usize| Row::shape(stack.primitives[i], styles.shapes[i]);
+            let mut after = range.start;
+            let mut rows = Vec::new();
+            while let Some(group) = stack.groups.get(*next).filter(|g| g.parent == parent) {
+                let index = *next;
+                *next += 1;
+                rows.extend((after..group.start).map(shape));
+                rows.push(Row::Group {
+                    name: None,
+                    group: oxy_mesh::sdf::Group {
+                        parent: None,
+                        start: 0,
+                        count: 0,
+                        array: None,
+                        ..*group
+                    },
+                    members: level(stack, styles, Some(index), next),
+                    array: group.array,
+                    mirror: None,
+                    style: styles.groups[index],
+                });
+                after = group.range().end;
+            }
+            rows.extend((after..range.end).map(shape));
+            rows
         }
-        rows.extend((after..stack.primitives.len()).map(shape));
+        let rows = level(stack, &model.styles, None, &mut 0);
         let project = Project {
             references: Default::default(),
             source: model.source.clone().map(MeshBase),

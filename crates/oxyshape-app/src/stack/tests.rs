@@ -91,7 +91,7 @@ fn drop_edges_move_and_centers_group_in_one_undo_step() {
     assert!(!doc.dirty() && !doc.can_undo());
     drag(&ctx, &mut doc, "Rounded box", "Cylinder", 9.0, false);
     assert_eq!(doc.current.project.rows[1], original.rows[0]);
-    assert_eq!(doc.current.selected, Some(Selection(1, None)));
+    assert_eq!(doc.current.selected, Some(Selection::new(1, None)));
     assert!(doc.undo() && !doc.can_undo());
     assert_eq!(doc.current.project, original);
 
@@ -99,13 +99,13 @@ fn drop_edges_move_and_centers_group_in_one_undo_step() {
     let mut expected = original.clone();
     assert!(expected.group_with_next(0));
     assert_eq!(doc.current.project, expected);
-    assert_eq!(doc.current.selected, Some(Selection(0, None)));
+    assert_eq!(doc.current.selected, Some(Selection::new(0, None)));
     assert!(doc.undo() && !doc.can_undo());
     assert!(doc.redo());
     assert_eq!(doc.current.project, expected);
 
     drag(&ctx, &mut doc, "Cylinder", "Rounded box", -6.0, false);
-    assert_eq!(doc.current.selected, Some(Selection(0, Some(0))));
+    assert_eq!(doc.current.selected, Some(Selection::new(0, Some(0))));
     assert_eq!(
         doc.current.project.recipe().primitives[0].operation,
         Operation::Subtract
@@ -121,8 +121,8 @@ fn distant_group_drop_keeps_order_and_intervening_rows() {
         p.insert_shell_after(0, None, 0.12).unwrap();
         let shell = p.rows[1].clone();
         assert_eq!(
-            StackDrop::Group(to).apply(&mut p, &mut Groups::default(), Selection(from, None)),
-            Some(Selection(first, None))
+            StackDrop::Group(to).apply(&mut p, &mut Groups::default(), Selection::new(from, None)),
+            Some(Selection::new(first, None))
         );
         assert_eq!(p.rows[1 - first], shell);
         let mut expected = Project::default();
@@ -139,23 +139,23 @@ fn adding_after_a_selection_keeps_the_new_shape_in_the_same_stack() {
     let add =
         |project: &mut Project, selected| add_shape(project, selected, sphere, Vec3::ZERO).unwrap();
     assert_eq!(
-        add(&mut project, Some(Selection(0, None))),
-        Selection(1, None)
+        add(&mut project, Some(Selection::new(0, None))),
+        Selection::new(1, None)
     );
     assert!(project.group_with_next(0));
     assert_eq!(
-        add(&mut project, Some(Selection(0, Some(0)))),
-        Selection(0, Some(1))
+        add(&mut project, Some(Selection::new(0, Some(0)))),
+        Selection::new(0, Some(1))
     );
     assert_eq!(
-        add(&mut project, Some(Selection(0, None))),
-        Selection(0, Some(3))
+        add(&mut project, Some(Selection::new(0, None))),
+        Selection::new(0, Some(3))
     );
     assert_eq!(
         project.recipe().primitives[4].operation,
         Operation::Subtract
     );
-    assert_eq!(add(&mut project, None), Selection(2, None));
+    assert_eq!(add(&mut project, None), Selection::new(2, None));
 }
 
 #[test]
@@ -198,7 +198,7 @@ fn edits_above_a_converted_mesh_undo_to_the_source_alone() {
     assert!(!doc.dirty() && !doc.current.project.is_empty());
     assert_eq!(doc.current.project.shape_count(), 0);
     assert!(doc.redo());
-    assert_eq!(doc.current.selected, Some(Selection(0, None)));
+    assert_eq!(doc.current.selected, Some(Selection::new(0, None)));
     assert!(Arc::ptr_eq(
         &source,
         &doc.current.project.source.as_ref().unwrap().0
@@ -279,27 +279,27 @@ fn duplicate_in_place_has_one_undo_and_independent_member_controls() {
     style.color = Some([23, 201, 156]);
     assert!(project.group_with_next(0));
     let mut doc = Session::new(project.clone(), None, "Sweep".into(), false);
-    doc.current.selected = Some(Selection(0, Some(1)));
+    doc.current.selected = Some(Selection::new(0, Some(1)));
     doc.current.spline_point = 1;
     assert!(doc.duplicate());
-    assert_eq!(doc.current.selected, Some(Selection(0, Some(2))));
+    assert_eq!(doc.current.selected, Some(Selection::new(0, Some(2))));
     assert_eq!(doc.current.spline_point, 1);
     assert!(doc.undo() && !doc.can_undo());
-    assert_eq!(doc.current.selected, Some(Selection(0, Some(1))));
+    assert_eq!(doc.current.selected, Some(Selection::new(0, Some(1))));
     assert_eq!(doc.current.project, project);
     assert!(doc.redo());
-    assert_eq!(doc.current.selected, Some(Selection(0, Some(2))));
+    assert_eq!(doc.current.selected, Some(Selection::new(0, Some(2))));
     let Row::Group { members, .. } = &mut doc.current.project.rows[0] else {
         unreachable!()
     };
     assert_eq!(members[1], members[2]);
     let original = members[1].clone();
-    let Shape::Spline { controls, .. } = &mut members[2].primitive.shape else {
+    let Shape::Spline { controls, .. } = &mut members[2].primitive_mut().unwrap().shape else {
         unreachable!()
     };
     controls.as_mut_slice()[0].y = 0.33;
     assert!(controls.set_radius(1, 0.38, 0.2));
-    members[2].style.color = None;
+    members[2].style_mut().color = None;
     assert_eq!(members[1], original);
     assert_ne!(members[1], members[2]);
 }
@@ -319,7 +319,7 @@ fn duplicate_group_is_atomic_at_slot_and_nested_symmetry_limits() {
         axis: Axis::Y,
         repetitions: 10,
     };
-    members[1].primitive.symmetry = OperandSymmetry::Radial {
+    members[1].primitive_mut().unwrap().symmetry = OperandSymmetry::Radial {
         axis: Axis::Y,
         repetitions: 10,
     };
@@ -379,9 +379,9 @@ fn folding_a_selected_member_selects_the_header_without_editing_the_model() {
     }
     assert!(!visible.iter().any(|t| t == "Collapse all"));
     click(&ctx, &mut doc, "Cylinder");
-    assert_eq!(doc.current.selected, Some(Selection(0, Some(1))));
+    assert_eq!(doc.current.selected, Some(Selection::new(0, Some(1))));
     click(&ctx, &mut doc, "▼");
-    assert_eq!(doc.current.selected, Some(Selection(0, None)));
+    assert_eq!(doc.current.selected, Some(Selection::new(0, None)));
     let hidden = labels(&ctx, &mut doc);
     assert!(hidden.iter().any(|t| t == "▶"));
     assert!(!hidden.iter().any(|t| t == "Cylinder" || t == "Rounded box"));
@@ -423,7 +423,7 @@ fn duplicated_groups_fold_independently_and_bulk_actions_leave_history_intact() 
     assert!(doc.redo());
     click(&ctx, &mut doc, "Cylinder");
     click(&ctx, &mut doc, "Collapse all");
-    assert_eq!(doc.current.selected, Some(Selection(0, None)));
+    assert_eq!(doc.current.selected, Some(Selection::new(0, None)));
     assert_eq!(folded(&doc), [true, true]);
     click(&ctx, &mut doc, "Expand all");
     assert_eq!(folded(&doc), [false, false]);
@@ -458,11 +458,11 @@ fn folded_group_moves_as_a_unit_and_keeps_its_state_through_history() {
     assert!(doc.redo());
     let s = &mut doc.current;
     assert_eq!(
-        step(&mut s.project, &mut s.groups, Selection(2, None), -2),
-        Some(Selection(0, None))
+        step(&mut s.project, &mut s.groups, Selection::new(2, None), -2),
+        Some(Selection::new(0, None))
     );
     assert!(s.groups.at(&s.project, 0).get());
-    crate::editor::remove(&mut s.project, &mut s.groups, Selection(0, None));
+    crate::editor::remove(&mut s.project, &mut s.groups, Selection::new(0, None));
     assert_eq!(s.groups.iter().count(), 1);
     assert!(!s.groups.at(&s.project, 0).get());
 }
@@ -511,4 +511,96 @@ fn named_rows_remain_drag_targets_and_keep_their_details() {
     for label in ["Bracket", "2 members", "Housing", "Bore", "Subtract"] {
         assert!(labels.iter().any(|(text, _)| text == label), "{label}");
     }
+}
+
+#[test]
+fn nested_selection_reveals_ancestors_and_subtrees_edit_in_one_step() {
+    let ctx = Context::default();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../oxyshape-core/tests/data/nested-groups-v29.oxb");
+    let p = oxyshape_core::open_brush_recipes(&path)
+        .unwrap()
+        .remove(0)
+        .project;
+    let mut doc = Session::new(p.clone(), None, "Plate".into(), false);
+    let cutter = Selection::root(0).child(0).child(1);
+    click(&ctx, &mut doc, "Collapse all");
+    assert!(doc.current.groups.iter().all(|g| g.get()));
+    doc.current.selected = Some(cutter.child(0));
+    labels(&ctx, &mut doc);
+    assert!(doc.current.groups.iter().all(|g| !g.get()));
+    doc.current.selected = Some(cutter);
+    assert!(doc.duplicate());
+    let copy = cutter.sibling(2);
+    assert_eq!(doc.current.selected, Some(copy));
+    assert_eq!(copy.get(&doc.current.project), cutter.get(&p));
+    assert_eq!(doc.current.groups.iter().count(), 4);
+    assert!(doc.undo() && !doc.can_undo());
+    assert_eq!(doc.current.project, p);
+    assert!(doc.redo());
+    let s = &mut doc.current;
+    assert_eq!(step(&mut s.project, &mut s.groups, copy, -1), Some(cutter));
+    assert_eq!(
+        s.groups.promote(&mut s.project, cutter),
+        Some(Selection::root(0).child(1))
+    );
+    crate::editor::remove(
+        &mut s.project,
+        &mut s.groups,
+        Selection::root(0).child(1).child(0),
+    );
+    assert_eq!(s.groups.iter().count(), 3);
+    assert_eq!(s.project, p);
+}
+
+#[test]
+fn grouping_selected_siblings_stops_at_three_levels() {
+    let mut doc = grouped();
+    for _ in 0..2 {
+        let before = doc.current.clone();
+        let id = Selection::root(0);
+        assert!(id.child(0).group(&mut doc.current.project));
+        doc.current.groups.insert(&doc.current.project, id.child(0));
+        assert!(
+            add_shape(
+                &mut doc.current.project,
+                Some(id),
+                Shape::Sphere { radius: 0.1 },
+                Vec3::ZERO
+            )
+            .is_some()
+        );
+        doc.record(before);
+    }
+    let before = doc.current.project.clone();
+    assert!(!Selection::root(0).child(0).group(&mut doc.current.project));
+    assert_eq!(doc.current.project, before);
+    assert!(doc.undo() && doc.redo());
+    assert_eq!(doc.current.project, before);
+}
+
+#[test]
+fn drag_group_headers_preserves_both_subtrees_and_their_fold_states() {
+    let ctx = Context::default();
+    let mut doc = grouped();
+    assert!(doc.duplicate());
+    doc.current.project.rename(0, None, "Front").unwrap();
+    doc.current.project.rename(1, None, "Rear").unwrap();
+    let before = doc.current.project.clone();
+    click(&ctx, &mut doc, "Collapse all");
+    drag(&ctx, &mut doc, "Rear", "Front", 0., false);
+    assert_eq!(doc.current.project.rows[0].members(), before.rows);
+    assert_eq!(
+        doc.current
+            .groups
+            .iter()
+            .map(|g| g.get())
+            .collect::<Vec<_>>(),
+        [false, true, true]
+    );
+    assert_eq!(doc.current.selected, Some(Selection::root(0)));
+    assert!(doc.undo());
+    assert_eq!(doc.current.project, before);
+    assert!(doc.redo());
+    assert_eq!(doc.current.project.rows.len(), 1);
 }

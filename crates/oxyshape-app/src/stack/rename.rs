@@ -21,23 +21,12 @@ pub struct Rename {
 
 impl Rename {
     pub fn start(snapshot: &Snapshot) -> Option<Self> {
-        let target @ Selection(row, child) = snapshot.selected?;
-        let (automatic, name) = match snapshot.project.rows.get(row)? {
+        let target = snapshot.selected?;
+        let (automatic, name) = match target.get(&snapshot.project)? {
             Row::Shape {
                 primitive, name, ..
             } => (primitive_name(primitive), name),
-            Row::Group {
-                group,
-                name,
-                members,
-                ..
-            } => match child {
-                Some(i) => {
-                    let member = members.get(i)?;
-                    (primitive_name(&member.primitive), &member.name)
-                }
-                None => (group_label(group.operation), name),
-            },
+            Row::Group { group, name, .. } => (group_label(group.operation), name),
         };
         Some(Self {
             target,
@@ -50,8 +39,10 @@ impl Rename {
 
     fn apply(&self, doc: &mut Session) -> Result<(), &'static str> {
         let before = doc.current.clone();
-        let Selection(row, child) = self.target;
-        doc.current.project.rename(row, child, &self.draft)?;
+        self.target
+            .get_mut(&mut doc.current.project)
+            .ok_or("Select a shape or group.")?
+            .rename(&self.draft)?;
         doc.record(before);
         Ok(())
     }
@@ -116,7 +107,7 @@ mod tests {
         let mut p = Project::default();
         assert!(p.group_with_next(0));
         let mut doc = Session::new(p, None, "Test".into(), false);
-        doc.current.selected = Some(Selection(0, Some(1)));
+        doc.current.selected = Some(Selection::new(0, Some(1)));
         let mut edit = Rename::start(&doc.current).unwrap();
         assert_eq!(edit.automatic, "Cylinder");
         edit.draft = "Bore".into();
@@ -132,7 +123,7 @@ mod tests {
         edit.draft = "a\nb".into();
         assert!(edit.apply(&mut doc).is_err());
         assert!(!doc.dirty() && doc.redo());
-        assert_eq!(doc.current.selected, Some(Selection(0, Some(1))));
+        assert_eq!(doc.current.selected, Some(Selection::new(0, Some(1))));
         assert_eq!(Rename::start(&doc.current).unwrap().draft, "Bore");
         doc.current.selected = None;
         assert!(Rename::start(&doc.current).is_none());
