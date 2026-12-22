@@ -4,7 +4,7 @@ mod find;
 mod groups;
 mod rename;
 pub use find::Find;
-pub use groups::Groups;
+pub use groups::{Groups, Locks};
 pub use rename::Rename;
 
 use crate::{
@@ -20,6 +20,7 @@ use oxyshape_core::{
 
 pub fn add_shape(
     project: &mut Project,
+    groups: &mut Groups,
     selected: Option<Selection>,
     shape: Shape,
     target: Vec3,
@@ -55,7 +56,9 @@ pub fn add_shape(
         },
         None => Selection::root(project.rows.len()),
     };
-    slot.insert(project, primitive.into())
+    let id = slot.insert(project, primitive.into())?;
+    groups.insert(project, id);
+    Some(id)
 }
 
 fn array_label(name: &str, array: Option<oxyshape_core::LinearArray>) -> std::borrow::Cow<'_, str> {
@@ -87,6 +90,11 @@ fn selection_id() -> egui::Id {
     egui::Id::unique("stack_selection")
 }
 
+struct Interaction {
+    locks: Locks,
+    click: Option<(Selection, bool)>,
+}
+
 pub fn list(
     ui: &mut egui::Ui,
     project: &mut Project,
@@ -112,7 +120,10 @@ pub fn list(
         data.insert_temp(selection_id, selected.active());
         previous != Some(selected.active())
     });
-    let mut click = None;
+    let mut click = Interaction {
+        locks: groups.locks(project),
+        click: None,
+    };
     let targets = rows(ui, project, selected, groups, &mut click);
     if let Some(id) = hovered {
         // Hover never expands or scrolls a group. Mark the visible header
@@ -155,13 +166,13 @@ pub fn list(
         }
     }
     if let Some(source) = egui::DragAndDrop::payload::<Selection>(ui.ctx())
-        && let Some(drop) = drop_target(ui, project, *source, &targets)
+        && let Some(drop) = drop_target(ui, project, *source, &targets, &click.locks)
         && ui.input(|i| i.pointer.primary_released())
         && let Some(next) = drop.apply(project, groups, *source)
     {
         selected.pick(Some(next), false);
     }
-    if let Some((id, double)) = click {
+    if let Some((id, double)) = click.click {
         let mods = ui.input(|i| i.modifiers);
         if mods.shift {
             selected.range(id, targets.iter().map(|(id, _)| *id));
@@ -187,7 +198,7 @@ fn rows(
     project: &mut Project,
     selected: &mut SelectionSet,
     groups: &Groups,
-    click: &mut Option<(Selection, bool)>,
+    click: &mut Interaction,
 ) -> Vec<(Selection, Rect)> {
     let mut targets = Vec::new();
     let mut views = groups.iter();
@@ -198,7 +209,7 @@ fn rows(
         selected: &mut SelectionSet,
         views: &mut impl Iterator<Item = &'a std::cell::Cell<bool>>,
         targets: &mut Vec<(Selection, Rect)>,
-        click: &mut Option<(Selection, bool)>,
+        click: &mut Interaction,
     ) {
         for (index, row) in rows.iter_mut().enumerate() {
             let id = first.sibling(index);
@@ -327,13 +338,26 @@ fn row_ui(
     name: &str,
     detail: &str,
     enabled: &mut bool,
-    click: &mut Option<(Selection, bool)>,
+    click: &mut Interaction,
 ) -> Rect {
     ui.push_id(("operand", id), |ui| {
         ui.horizontal(|ui| {
-            ui.checkbox(enabled, "")
+            let protected = click.locks.protects(id);
+            let direct = click.locks.direct(id);
+            ui.add_enabled(!protected, egui::Checkbox::without_text(enabled))
                 .on_hover_text(format!("Enable {name}"));
-            let grip = egui::Atom::paint(vec2(10., 12.), |ui, args| {
+            let grip = egui::Atom::paint(vec2(10., 12.), move |ui, args| {
+                if protected {
+                    let center = args.rect.center();
+                    let color = if direct { crate::ACCENT } else { ui.visuals().text_color() };
+                    ui.painter().circle_stroke(center - vec2(0., 2.), 3., (1.5, color));
+                    ui.painter().rect_filled(
+                        Rect::from_center_size(center + vec2(0., 2.), vec2(9., 7.)),
+                        1.,
+                        color,
+                    );
+                    return;
+                }
                 for y in [-4.0, 0.0, 4.0] {
                     for x in [-2.0, 2.0] {
                         ui.painter().circle_filled(
@@ -355,7 +379,7 @@ fn row_ui(
                 .sense(egui::Sense::click_and_drag());
             let response = ui
                 .add_sized([ui.available_width(), ROW_HEIGHT], button)
-                .on_hover_cursor(if selected.multi() {
+                .on_hover_cursor(if protected || selected.multi() {
                     egui::CursorIcon::PointingHand
                 } else {
                     egui::CursorIcon::Grab
@@ -364,6 +388,10 @@ fn row_ui(
                     ui.strong(format!("{name}  {detail}"));
                     let toggle = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
                     ui.label(format!("{toggle}-click to toggle · Shift-click for a range"));
+                    if protected {
+                        ui.label("Locked. Select the locked row to unlock it.");
+                        return;
+                    }
                     ui.label("Double-click to rename (F2)");
                     if selected.multi() {
                         ui.label("Select one row to drag it.");
@@ -372,9 +400,9 @@ fn row_ui(
                     }
                 });
             if response.clicked() {
-                *click = Some((id, response.double_clicked()));
+                click.click = Some((id, !protected && response.double_clicked()));
             }
-            if !selected.multi() && response.drag_started_by(egui::PointerButton::Primary) {
+            if !protected && !selected.multi() && response.drag_started_by(egui::PointerButton::Primary) {
                 response.dnd_set_drag_payload(id);
             }
             response.rect
@@ -394,6 +422,7 @@ fn drop_target(
     project: &Project,
     source: Selection,
     targets: &[(Selection, Rect)],
+    locks: &Locks,
 ) -> Option<StackDrop> {
     let pointer = ui.input(|i| i.pointer.interact_pos())?;
     let clip = ui.clip_rect();
@@ -426,7 +455,8 @@ fn drop_target(
     let stroke = egui::Stroke::new(2.0, crate::ACCENT);
     let mut header = rect;
     header.set_height(ROW_HEIGHT);
-    if source.can_group_with(project, target)
+    if !locks.protects(target)
+        && source.can_group_with(project, target)
         && (pointer.y - header.center().y).abs() <= ROW_HEIGHT * 0.25
     {
         let rect = header;
@@ -472,12 +502,18 @@ impl StackDrop {
         groups: &mut Groups,
         source: Selection,
     ) -> Option<Selection> {
+        let locks = groups.locks(project);
+        if locks.protects(source) {
+            return None;
+        }
         match self {
             Self::Move(to) => {
                 groups.move_row(project, source, to)?;
                 Some(source.sibling(to))
             }
-            Self::Group(target) if target != source.index() => {
+            Self::Group(target)
+                if target != source.index() && !locks.protects(source.sibling(target)) =>
+            {
                 let row = source.index();
                 let first = target - usize::from(row < target);
                 let header = source.sibling(first);

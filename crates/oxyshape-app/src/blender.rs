@@ -68,6 +68,9 @@ impl OxyShapeApp {
             .ok_or("Choose a folder first.")?;
         let project = &self.doc.current.project;
         let (next, link) = tandem::pull(project, folder, self.blender.link.as_ref())?;
+        if self.doc.current.groups.has_locks() && next.rows != project.rows {
+            return Err("Unlock the stack before pulling Blender edits to its rows.".into());
+        }
         let reframe = project.source != next.source && frame;
         self.finish_gesture();
         self.doc.apply_tandem(next);

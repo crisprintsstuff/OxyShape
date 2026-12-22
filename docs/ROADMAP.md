@@ -75,6 +75,10 @@ surface and cutter outline hits. Hover to find the stack row, select
 a member or its whole group, and frame the selection.
 [Picking and visibility](rfcs/0022-viewport-selection.md)
 
+[Isolate and lock rows](../README.md#isolate-and-lock-rows) to inspect
+a cutter or protect a group while editing its neighbors.
+[Viewport isolation and edit locks](rfcs/0027-isolation-locks.md)
+
 [Standard views](../README.md#standard-views) align the camera with an
 axis or show an isometric view. Toggle perspective and orthographic
 projection without losing the current framing at the target.

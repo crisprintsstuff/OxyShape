@@ -9,6 +9,7 @@ mod blender;
 mod cutters;
 mod editor;
 mod gizmo;
+mod isolation;
 #[cfg(target_os = "macos")]
 mod native_menu;
 mod picking;
@@ -72,6 +73,7 @@ enum Action {
     ReferenceView(views::View),
     ImportReference,
     ToggleAxes,
+    Isolate,
     ToggleSymmetryGuides,
     ToggleAmbientOcclusion,
     SetResolution(Resolution),
@@ -81,6 +83,7 @@ enum Action {
 
 const VIEW_TOGGLES: &[(&str, Action)] = &[
     ("Reference images", Action::References),
+    ("Isolate selection", Action::Isolate),
     ("Local gizmo axes", Action::ToggleAxes),
     ("Ambient occlusion", Action::ToggleAmbientOcclusion),
     ("Symmetry guides", Action::ToggleSymmetryGuides),
@@ -149,6 +152,7 @@ struct OxyShapeApp {
     viewport_drag: Option<ViewportDrag>,
     viewport_drag_cancelled: bool,
     local_axes: bool,
+    isolate: bool,
     symmetry_guides: bool,
     outlines: Outlines,
     rename: Option<stack::Rename>,
@@ -178,6 +182,7 @@ impl OxyShapeApp {
             viewport_drag: None,
             viewport_drag_cancelled: false,
             local_axes: false,
+            isolate: false,
             symmetry_guides: true,
             outlines: Outlines::Selected,
             rename: None,
@@ -200,12 +205,22 @@ impl OxyShapeApp {
                 .references
                 .can_import(&self.doc.current.project, &self.preview.camera),
             Action::Rename => {
-                self.doc.current.selected.single().is_some() && self.viewport_drag.is_none()
+                self.doc.current.selected.single().is_some()
+                    && !self.doc.current.protected()
+                    && self.viewport_drag.is_none()
+            }
+            Action::FrameSelection => self.selection_bounds().is_some(),
+            Action::Isolate => {
+                self.isolate
+                    || self
+                        .doc
+                        .current
+                        .selected
+                        .can_isolate(&self.doc.current.project)
             }
             Action::Find => {
                 !self.doc.current.project.rows.is_empty() && self.viewport_drag.is_none()
             }
-            Action::FrameSelection => cutters::selection_bounds(&self.doc.current).is_some(),
             Action::Undo => self.doc.can_undo(),
             Action::Redo => self.doc.can_redo(),
             Action::Duplicate => {
@@ -220,11 +235,17 @@ impl OxyShapeApp {
         }
     }
 
+    fn selection_bounds(&self) -> Option<oxyshape_core::Aabb> {
+        let scene = self.doc.current.isolated(self.isolate);
+        cutters::selection_bounds(scene.as_ref().unwrap_or(&self.doc.current))
+    }
+
     fn checked(&self, action: Action) -> bool {
         match action {
             Action::SetView(view) => view.active(&self.preview.camera),
             Action::References => self.references.open,
             Action::ToggleProjection => self.preview.camera.orthographic,
+            Action::Isolate => self.isolate,
             Action::ToggleAxes => self.local_axes,
             Action::ToggleSymmetryGuides => self.symmetry_guides,
             Action::ToggleAmbientOcclusion => self.preview.ambient_occlusion(),
@@ -249,6 +270,7 @@ impl OxyShapeApp {
             Action::Frame
                 | Action::Find
                 | Action::FrameSelection
+                | Action::Isolate
                 | Action::SetView(_)
                 | Action::ReferenceView(_)
                 | Action::ToggleProjection
@@ -284,6 +306,7 @@ impl OxyShapeApp {
         self.blender.disconnect();
         self.doc = session;
         self.find = None;
+        self.isolate = false;
         self.rename = None;
         self.hovered = None;
         self.references = Default::default();
@@ -385,7 +408,9 @@ impl OxyShapeApp {
                 ctx.request_repaint();
             }
             Action::Duplicate => {
-                if self.doc.duplicate() {
+                if self.doc.current.protected() {
+                    self.status = Err("Unlock the selection before duplicating it.".into());
+                } else if self.doc.duplicate() {
                     self.preview.change();
                     self.status = Ok("Duplicated selection in place.".into());
                     ctx.request_repaint();
@@ -395,7 +420,7 @@ impl OxyShapeApp {
                 }
             }
             Action::FrameSelection => {
-                if let Some(bounds) = cutters::selection_bounds(&self.doc.current) {
+                if let Some(bounds) = self.selection_bounds() {
                     self.preview.camera.frame(bounds);
                     let rect = self.references.viewport;
                     if rect.is_positive() && rect.width() < rect.height() {
@@ -406,8 +431,16 @@ impl OxyShapeApp {
                     ctx.request_repaint();
                 }
             }
+            Action::Isolate => {
+                if self.enabled(action) {
+                    self.isolate = !self.isolate;
+                    ctx.request_repaint();
+                }
+            }
             Action::Frame => {
-                self.preview.frame(&self.doc.current.project);
+                let scene = self.doc.current.isolated(self.isolate);
+                self.preview
+                    .frame(&scene.as_ref().unwrap_or(&self.doc.current).project);
                 ctx.request_repaint();
             }
             Action::SetView(view) | Action::ReferenceView(view) => {
@@ -617,11 +650,18 @@ impl OxyShapeApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let count = project.shape_count();
                 ui.label(egui::RichText::new(format!("{count} / {MAX_SHAPES}")).weak());
-                ui.add_enabled_ui(count < MAX_SHAPES, |ui| {
+                let locks = groups.locks(project);
+                let blocked = selected.active().is_some_and(|id| {
+                    locks.inherited(id)
+                        || (locks.direct(id)
+                            && matches!(id.get(project), Some(oxyshape_core::Row::Group { .. })))
+                });
+                ui.add_enabled_ui(!blocked && count < MAX_SHAPES, |ui| {
                     ui.menu_button("Add shape", |ui| {
                         if let Some(shape) = editor::shape_menu(ui) {
                             if let Some(next) = stack::add_shape(
                                 project,
+                                groups,
                                 selected.active(),
                                 shape,
                                 self.preview.camera.target,
@@ -648,6 +688,51 @@ impl OxyShapeApp {
                     action = Some(Action::Rename);
                 }
             });
+        let locks = groups.locks(project);
+        let blocked = locks.blocks(selected);
+        if selected.active().is_some() || locks.any() || self.isolate {
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(
+                        self.isolate || selected.can_isolate(project),
+                        egui::Button::selectable(
+                            self.isolate,
+                            if self.isolate { "Show all" } else { "Isolate" },
+                        ),
+                    )
+                    .on_hover_text("Show only the current selection in the viewport (I)")
+                    .on_disabled_hover_text("Select an enabled shape or group with geometry.")
+                    .clicked()
+                {
+                    action = Some(Action::Isolate);
+                }
+                if selected.active().is_some() {
+                    let unlock = selected.iter().any(|id| locks.direct(id));
+                    if ui
+                        .add_enabled(
+                            unlock || !blocked,
+                            egui::Button::new(if unlock { "Unlock" } else { "Lock" }),
+                        )
+                        .on_hover_text("Protect selected rows from edits in this session")
+                        .clicked()
+                    {
+                        groups.set_locked(project, selected, !unlock);
+                    }
+                }
+                if locks.any() && ui.button("Unlock all").clicked() {
+                    groups.unlock_all();
+                }
+            });
+        }
+        if blocked {
+            ui.weak(if selected.iter().any(|id| locks.inherited(id)) {
+                "Locked by a parent group."
+            } else if selected.iter().any(|id| locks.direct(id)) {
+                "Selection locked."
+            } else {
+                "Group contains a locked row."
+            });
+        }
         if selected.multi() {
             ui.horizontal(|ui| {
                 ui.strong(format!("{} selected", selected.len()));
@@ -656,7 +741,7 @@ impl OxyShapeApp {
                 }
             });
         }
-        if selected.active().is_some() {
+        if !blocked && selected.active().is_some() {
             ui.horizontal_wrapped(|ui| {
                 if let Some(s) = selected.single() {
                     let index = s.index();
@@ -707,17 +792,17 @@ impl OxyShapeApp {
                 }
             });
         }
-        if selected.multi() {
+        if !blocked && selected.multi() {
             if selected.iter().all(|id| id.has_geometry(project)) {
                 ui.weak("Drag the gizmo to move or rotate together. Square grips scale uniformly.");
             } else {
                 ui.weak("Deselect Shell steps to transform together.");
             }
         }
-        if let Some(id) = selected.single() {
+        if !blocked && let Some(id) = selected.single() {
             ui.horizontal_wrapped(|ui| {
                 if ui
-                    .add_enabled(id.can_group(project), egui::Button::new("Group with next"))
+                    .add_enabled(!locks.protects(id.sibling(id.index() + 1)) && id.can_group(project), egui::Button::new("Group with next"))
                     .on_hover_text("Group this row with the next sibling")
                     .on_disabled_hover_text("Select a row before another at the same level. Groups can be three levels deep. Shell cannot start a group.")
                     .clicked()
@@ -745,6 +830,7 @@ impl OxyShapeApp {
                     use oxyshape_core::sdf::{Primitive, Shape};
                     let shell = Primitive::new(Shape::Sphere { radius: 0.5 }, glam::Vec3::ZERO, Operation::Shell { thickness: 0.1 });
                     if let Some(next) = id.sibling(id.index() + 1).insert(project, shell.into()) {
+                        groups.insert(project, next);
                         selected.pick(Some(next), false);
                     } else {
                         self.status = Err("The Shell would exceed the stack limits.".into());
@@ -760,18 +846,28 @@ impl OxyShapeApp {
             .id_salt("properties")
             .show(ui, |ui| {
                 if let Some(s) = selected.single() {
-                    ui.push_id(("array", s), |ui| {
-                        array::controls(ui, project, s, groups);
-                    });
-                    ui.push_id(("inspector", s), |ui| {
-                        let limit = symmetry::copy_limit(project, s);
-                        if let Some(target) = item(project, s) {
-                            editor::inspector(ui, target, spline_point, limit);
-                        }
+                    // Some numeric controls clamp values while drawing. Inspect
+                    // a copy so even a focused field cannot change a locked row.
+                    let locked = groups.locks(project).protects(s);
+                    let mut copy = locked.then(|| project.clone());
+                    let inspected = copy.as_mut().unwrap_or(&mut *project);
+                    ui.add_enabled_ui(!locked, |ui| {
+                        ui.push_id(("array", s), |ui| {
+                            array::controls(ui, inspected, s, groups);
+                        });
+                        ui.push_id(("inspector", s), |ui| {
+                            let limit = symmetry::copy_limit(inspected, s);
+                            if let Some(target) = item(inspected, s) {
+                                editor::inspector(ui, target, spline_point, limit);
+                            }
+                        });
                     });
                     ui.separator();
                 }
                 ui.heading("Mesh bake");
+                if self.isolate {
+                    ui.label("Saves and exports include the full stack.");
+                }
                 editor::bake_settings(ui, project);
                 ui.add_enabled_ui(self.bake.is_none() && !project.is_empty(), |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -878,7 +974,13 @@ impl OxyShapeApp {
                 ui.separator();
                 for &(label, action) in VIEW_TOGGLES {
                     let mut checked = self.checked(action);
-                    if ui.checkbox(&mut checked, label).changed() {
+                    if ui
+                        .add_enabled(
+                            self.enabled(action),
+                            egui::Checkbox::new(&mut checked, label),
+                        )
+                        .changed()
+                    {
                         next = Some(action);
                     }
                 }
@@ -1044,6 +1146,7 @@ impl OxyShapeApp {
                 (shift_command, egui::Key::Z, Action::Redo),
                 (command, egui::Key::Y, Action::Redo),
                 (command, egui::Key::Z, Action::Undo),
+                (egui::Modifiers::NONE, egui::Key::I, Action::Isolate),
                 (egui::Modifiers::NONE, egui::Key::F2, Action::Rename),
                 (egui::Modifiers::SHIFT, egui::Key::F, Action::FrameSelection),
                 (egui::Modifiers::NONE, egui::Key::F, Action::Frame),
@@ -1223,7 +1326,24 @@ impl OxyShapeApp {
         if navigated {
             self.preview.motion();
         }
-        self.preview.show(ui, rect, &self.doc.current.project);
+        let isolated = self.doc.current.isolated(self.isolate);
+        if self.isolate && isolated.is_none() {
+            self.isolate = false;
+            ui.ctx().request_repaint();
+        }
+        self.preview
+            .isolation(isolated.as_ref().map(|s| &s.selected));
+        let scene = isolated.as_ref().unwrap_or(&self.doc.current);
+        self.preview.show(ui, rect, &scene.project);
+        if self.isolate {
+            ui.painter().text(
+                rect.left_top() + egui::vec2(12., 10.),
+                egui::Align2::LEFT_TOP,
+                "Isolated · I to show all",
+                egui::FontId::proportional(14.),
+                ACCENT,
+            );
+        }
         let previous_hover = self.hovered.take();
         if self.references.paint(
             ui,
@@ -1237,7 +1357,7 @@ impl OxyShapeApp {
             return;
         }
         if self.symmetry_guides {
-            symmetry::paint(ui.painter(), rect, &self.preview.camera, &self.doc.current);
+            symmetry::paint(ui.painter(), rect, &self.preview.camera, scene);
         }
         let overlay = self
             .spline_for()
@@ -1263,26 +1383,16 @@ impl OxyShapeApp {
                 && !self.viewport_drag_cancelled
                 && rect.is_positive()
         });
-        let guide = self.outlines.paint(
-            ui.painter(),
-            rect,
-            &self.preview.camera,
-            &self.doc.current,
-            pick_at,
-        );
+        let guide = self
+            .outlines
+            .paint(ui.painter(), rect, &self.preview.camera, scene, pick_at);
         if self.doc.current.selected.multi() {
-            cutters::highlight(
-                ui.painter(),
-                rect,
-                &self.preview.camera,
-                &self.doc.current,
-                None,
-            );
+            cutters::highlight(ui.painter(), rect, &self.preview.camera, scene, None);
         }
         if let Some(pos) = pick_at
-            && (guide.is_some() || self.preview.pick_ready(&self.doc.current.project))
+            && (guide.is_some() || self.preview.pick_ready(&scene.project))
         {
-            let hit = guide.or_else(|| self.preview.pick(&self.doc.current.project, rect, pos));
+            let hit = guide.or_else(|| self.preview.pick(&scene.project, rect, pos));
             let group = ui.input(|i| i.modifiers.shift);
             self.hovered = hit.map(|id| if group { id.parent().unwrap_or(id) } else { id });
             if let Some(target) = self.hovered {
@@ -1290,7 +1400,7 @@ impl OxyShapeApp {
                     ui.painter(),
                     rect,
                     &self.preview.camera,
-                    &self.doc.current,
+                    scene,
                     Some(target),
                 );
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1354,6 +1464,9 @@ impl OxyShapeApp {
     }
 
     fn spline_for(&self) -> Option<SplinePlacement> {
+        if self.doc.current.protected() {
+            return None;
+        }
         SplinePlacement::selected(
             &self.doc.current.project,
             self.doc.current.selected.single()?,
@@ -1361,6 +1474,9 @@ impl OxyShapeApp {
     }
 
     fn gizmo_for(&self, rect: egui::Rect) -> Option<Gizmo> {
+        if self.doc.current.protected() {
+            return None;
+        }
         if self.doc.current.selected.multi() {
             return Gizmo::many(
                 &self.doc.current.project,

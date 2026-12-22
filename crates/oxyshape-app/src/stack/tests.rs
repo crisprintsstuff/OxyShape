@@ -123,8 +123,9 @@ fn distant_group_drop_keeps_order_and_intervening_rows() {
         let mut p = Project::default();
         p.insert_shell_after(0, None, 0.12).unwrap();
         let shell = p.rows[1].clone();
+        let mut views = Groups::new(&p);
         assert_eq!(
-            StackDrop::Group(to).apply(&mut p, &mut Groups::default(), Selection::new(from, None)),
+            StackDrop::Group(to).apply(&mut p, &mut views, Selection::new(from, None)),
             Some(Selection::new(first, None))
         );
         assert_eq!(p.rows[1 - first], shell);
@@ -139,8 +140,10 @@ fn distant_group_drop_keeps_order_and_intervening_rows() {
 fn adding_after_a_selection_keeps_the_new_shape_in_the_same_stack() {
     let mut project = Project::default();
     let sphere = Shape::Sphere { radius: 0.25 };
-    let add =
-        |project: &mut Project, selected| add_shape(project, selected, sphere, Vec3::ZERO).unwrap();
+    let add = |project: &mut Project, selected| {
+        let mut views = Groups::new(project);
+        add_shape(project, &mut views, selected, sphere, Vec3::ZERO).unwrap()
+    };
     assert_eq!(
         add(&mut project, Some(Selection::new(0, None))),
         Selection::new(1, None)
@@ -188,6 +191,7 @@ fn edits_above_a_converted_mesh_undo_to_the_source_alone() {
     let before = doc.current.clone();
     doc.current.selected = add_shape(
         &mut doc.current.project,
+        &mut doc.current.groups,
         None,
         Shape::Sphere { radius: 0.5 },
         Vec3::ZERO,
@@ -198,6 +202,10 @@ fn edits_above_a_converted_mesh_undo_to_the_source_alone() {
         panic!()
     };
     assert_eq!(primitive.center, Vec3::new(5., 2., 1.));
+    let isolated = doc.current.isolated(true).unwrap();
+    assert!(isolated.project.source.is_none());
+    assert!(!isolated.project.requires_sampling());
+    assert!(doc.current.project.requires_sampling());
     assert!(doc.undo());
     assert!(!doc.dirty() && !doc.current.project.is_empty());
     assert_eq!(doc.current.project.shape_count(), 0);
@@ -234,6 +242,7 @@ fn stroke_only_history_survives_adding_and_undoing_the_first_shape() {
     let before = doc.current.clone();
     doc.current.selected = add_shape(
         &mut doc.current.project,
+        &mut doc.current.groups,
         None,
         Shape::Sphere { radius: 0.5 },
         Vec3::ZERO,
@@ -426,6 +435,7 @@ fn folding_a_selected_member_selects_the_header_without_editing_the_model() {
     let before = doc.current.clone();
     doc.current.selected = add_shape(
         &mut doc.current.project,
+        &mut doc.current.groups,
         doc.current.selected.single(),
         Shape::Sphere { radius: 0.5 },
         Vec3::ZERO,
@@ -478,6 +488,7 @@ fn folded_group_moves_as_a_unit_and_keeps_its_state_through_history() {
     group.enabled = false;
     add_shape(
         &mut doc.current.project,
+        &mut doc.current.groups,
         None,
         Shape::Sphere { radius: 0.4 },
         Vec3::ZERO,
@@ -601,6 +612,7 @@ fn grouping_selected_siblings_stops_at_three_levels() {
         assert!(
             add_shape(
                 &mut doc.current.project,
+                &mut doc.current.groups,
                 Some(id),
                 Shape::Sphere { radius: 0.1 },
                 Vec3::ZERO
@@ -662,4 +674,126 @@ fn modified_clicks_and_folding_leave_other_selections_and_history_intact() {
     modified_click(&ctx, &mut doc, "Back", egui::Modifiers::COMMAND);
     assert_eq!(doc.current.selected.single(), Some(Selection::root(0)));
     assert!(!doc.dirty() && !doc.can_undo());
+}
+
+#[test]
+fn locked_member_protects_ancestors_and_blocks_mixed_edits_atomically() {
+    let mut doc = grouped();
+    let original = doc.current.project.clone();
+    let parent = Selection::root(0);
+    let cutter = parent.child(1);
+    let s = &mut doc.current;
+    s.selected = Some(cutter).into();
+    s.groups.set_locked(&s.project, &s.selected, true);
+    let locks = s.groups.locks(&s.project);
+    assert!(locks.direct(cutter) && locks.protects(parent));
+    assert!(!locks.protects(parent.child(0)));
+    assert!(Rename::start(s).is_none());
+    assert!(step(&mut s.project, &mut s.groups, cutter, -1).is_none());
+    assert!(
+        StackDrop::Group(1)
+            .apply(&mut s.project, &mut s.groups, parent.child(0))
+            .is_none()
+    );
+    s.selected.pick(Some(parent.child(0)), true);
+    assert!(!s.selected.group(&mut s.project, &mut s.groups));
+    s.selected.delete(&mut s.project, &mut s.groups);
+    assert!(!doc.duplicate());
+    doc.current.selected = Some(parent).into();
+    assert!(!doc.duplicate());
+    assert_eq!(doc.current.project, original);
+    assert!(!doc.dirty() && !doc.can_undo());
+    doc.current.groups.unlock_all();
+    assert!(doc.duplicate());
+}
+
+#[test]
+fn locked_group_still_allows_inspecting_members_without_drag_or_rename() {
+    let ctx = Context::default();
+    let mut doc = grouped();
+    let s = &doc.current;
+    s.groups.set_locked(&s.project, &s.selected, true);
+    click(&ctx, &mut doc, "Cylinder");
+    let cutter = Selection::root(0).child(1);
+    assert_eq!(doc.current.selected.single(), Some(cutter));
+    assert!(
+        doc.current
+            .groups
+            .locks(&doc.current.project)
+            .inherited(cutter)
+    );
+    assert!(Rename::start(&doc.current).is_none());
+    let start = frame(&ctx, &mut doc, vec![])
+        .into_iter()
+        .find(|(name, _)| name == "Cylinder")
+        .unwrap()
+        .1;
+    frame(
+        &ctx,
+        &mut doc,
+        vec![Event::PointerMoved(start), pointer(start, true)],
+    );
+    let end = start - vec2(0., 28.);
+    frame(&ctx, &mut doc, vec![Event::PointerMoved(end)]);
+    assert!(!egui::DragAndDrop::has_payload_of_type::<Selection>(&ctx));
+    frame(&ctx, &mut doc, vec![pointer(end, false)]);
+    assert!(!doc.dirty() && !doc.can_undo());
+}
+
+#[test]
+fn locks_follow_sources_across_copy_move_undo_and_redo() {
+    let mut doc = grouped();
+    let parent = Selection::root(0);
+    let s = &mut doc.current;
+    s.selected = Some(parent.child(0)).into();
+    assert!(doc.duplicate());
+    let s = &doc.current;
+    s.groups
+        .set_locked(&s.project, &Some(parent.child(2)).into(), true);
+    assert!(doc.undo());
+    assert!(
+        doc.current
+            .groups
+            .locks(&doc.current.project)
+            .direct(parent.child(1))
+    );
+    assert!(doc.redo());
+    let s = &mut doc.current;
+    assert!(s.groups.locks(&s.project).direct(parent.child(2)));
+    assert!(step(&mut s.project, &mut s.groups, parent.child(0), 2).is_some());
+    assert!(s.groups.locks(&s.project).direct(parent.child(1)));
+    assert!(s.groups.promote(&mut s.project, parent.child(0)).is_some());
+    assert!(s.groups.locks(&s.project).direct(parent.child(0)));
+    let reopened = Session::new(s.project.clone(), None, "Reopened".into(), false);
+    assert!(!reopened.current.groups.has_locks());
+}
+
+#[test]
+fn isolation_and_locks_track_the_last_row_at_capacity() {
+    let mut p = Project::default();
+    let count = oxyshape_core::sdf::MAX_SHAPES;
+    p.rows.resize(count, p.rows[0].clone());
+    let mut s = Session::new(p, None, "Full".into(), false).current;
+    let end = Selection::root(count - 1);
+    s.selected = Some(end).into();
+    s.groups.set_locked(&s.project, &s.selected, true);
+    let isolated = s.isolated(true).unwrap();
+    assert!(isolated.project.valid());
+    assert_eq!(
+        isolated
+            .project
+            .rows
+            .iter()
+            .filter(|row| row.enabled())
+            .count(),
+        1
+    );
+    assert!(end.get(&isolated.project).unwrap().enabled());
+    s.selected = Some(Selection::root(0)).into();
+    s.selected.delete(&mut s.project, &mut s.groups);
+    assert!(
+        s.groups
+            .locks(&s.project)
+            .direct(Selection::root(count - 2))
+    );
 }
