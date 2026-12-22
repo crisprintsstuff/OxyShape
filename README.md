@@ -176,23 +176,60 @@ the linked document.
 
 ### Blender bridge
 
-Exchange a mesh copy in either direction with Blender 4.2 or later.
-Both originals stay open. The bridge is optional and uses a local folder.
+Use [tandem modeling](#tandem-modeling) to update a linked result or
+exchange independent copies with Blender 4.2 or later. Both workflows
+use the same optional add-on and a private local folder.
 
 1. In OxyShape choose **File → Blender bridge… → Save Blender add-on…**.
    Keep the filename `oxyshape_bridge.py`. In Blender go to **Edit →
    Preferences → Add-ons**, open the top-right menu, choose **Install
-   from Disk…** and enable **OxyShape Bridge**.
+   from Disk…** and enable **OxyShape Bridge**. For tandem mode install
+   add-on **1.1.0** from this build. If upgrading, save the script in a fresh
+   folder and reinstall it in Blender.
 2. In Blender's 3D Viewport press **N** and open **OxyShape**. Choose the
    same private folder here and in OxyShape. Choose it again after restarting.
-   Each send replaces the previous transfer in that direction. Wait for
-   the send to finish before receiving. You can delete both `.oxybridge`
-   files after receiving.
-3. **From OxyShape** choose **Send to Blender**. In Blender's Object Mode
+   Use one private folder per pair. Wait for each send to finish.
+
+#### Tandem modeling
+
+1. In Blender Object Mode choose **Link active mesh** to use the active
+   mesh and its modifiers as a base. Start with **File → New** in OxyShape
+   for a clean stack. To work on the starter model or an existing OxyShape
+   project without replacing its base, choose **Link stack only** instead.
+2. In OxyShape choose **File → Blender bridge… → Pull changes**. A mesh
+   link replaces the current base and keeps the stack. Add a cutter and
+   choose **Publish result**. In Blender choose **Update result**. Hide the
+   original if it overlaps the new object.
+3. Change the original Blender mesh or select a stack row in the sidebar.
+   Try changing a cutter radius or turning it off. The numeric controls
+   use OxyShape axes and degrees. Choose **Send changes**, then **Pull
+   changes** in OxyShape. The pull is one undoable edit.
+4. Repeat **Publish result → Update result**. The same Blender object
+   updates with its name, materials and modifiers intact. Do structural
+   edits such as grouping and reordering in OxyShape. You can publish
+   those changes directly.
+
+Keep mesh edits on the original Blender source. **Keep result as copy**
+detaches the generated object for separate editing. The next update makes
+a fresh result. If both stacks change, the pull stops. Save a copy before
+choosing **Discard stack edits** in Blender to keep OxyShape's version.
+
+Save both files. The `.blend` stores the source and result links, and the
+`.oxyshape` project embeds the base and editable recipe. After reopening,
+choose the same folder, send changes and pull again. **Disconnect** in
+OxyShape and **Unlink** in Blender leave the model and objects intact.
+[Link behavior and limits](docs/rfcs/0020-blender-tandem.md)
+
+#### Independent copies
+
+Each send replaces the previous copy in that direction. You can remove
+`from-blender.oxybridge` and `from-oxyshape.oxybridge` after receiving.
+
+1. **From OxyShape** choose **Send to Blender**. In Blender's Object Mode
    choose **Receive from OxyShape**. A new active object appears at the
    same world position. Baked colors are available as an **OxyShape**
    point color attribute. Hide overlapping originals to inspect the result.
-4. **From Blender** select a closed mesh in Object Mode and choose **Send
+2. **From Blender** select a closed mesh in Object Mode and choose **Send
    to OxyShape**. In OxyShape choose **Receive from Blender**. A new window
    opens with the evaluated mesh as a [fixed base](#edit-a-converted-mesh).
    Add a cutter, save a new `.oxyshape` project and send back to Blender.
@@ -201,7 +238,7 @@ Both originals stay open. The bridge is optional and uses a local folder.
 Use up to 250,000 vertices and 250,000 triangles. Reduce **Mesh bake →
 Resolution** or Blender modifier detail as needed. One Blender unit equals
 one OxyShape unit. World transforms and modifiers are baked into geometry.
-Blender sends geometry only. Keep the original for UVs, materials, rigging
+Independent copies from Blender carry geometry only. Keep the original for UVs, materials, rigging
 and modifiers. Keep the original OxyShape project for its SDF stack.
 [Bridge format and checks](docs/rfcs/0019-blender-bridge.md)
 

@@ -19,6 +19,10 @@ dense stacks, thin cuts, complex blends and Shell. Record bake time separately.
 
 ## Optional Blender bridge
 
+[Link a source and result](../README.md#tandem-modeling) for repeated
+updates. Edit existing shape, cutter and group parameters in Blender.
+Keep the full recipe in OxyShape. [Tandem modeling](rfcs/0020-blender-tandem.md)
+
 [Exchange a mesh copy](../README.md#blender-bridge) in either direction.
 Keep the original Blender object and OxyShape stack open. Use the returned
 mesh as a fixed base for new SDF edits. [Local transport and limits](rfcs/0019-blender-bridge.md)

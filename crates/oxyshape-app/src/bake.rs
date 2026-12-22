@@ -7,11 +7,13 @@ pub enum BakeTarget {
     Editable(PathBuf),
     Brush(PathBuf),
     Blender(PathBuf),
+    Tandem(PathBuf, oxyshape_core::blender::tandem::Link),
 }
 
 pub enum BakeOutput {
     Glb(usize),
     Blender(usize),
+    Tandem(usize),
     Editable(PathBuf),
     Sent { path: PathBuf, name: String },
 }
@@ -19,6 +21,7 @@ pub enum BakeOutput {
 impl BakeTarget {
     pub fn run(self, project: &Project, name: String) -> Result<BakeOutput, String> {
         match self {
+            Self::Tandem(folder, link) => link.publish(project, &folder).map(BakeOutput::Tandem),
             Self::Blender(folder) => {
                 oxyshape_core::blender::send(project, &folder).map(BakeOutput::Blender)
             }

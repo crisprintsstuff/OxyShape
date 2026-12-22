@@ -79,7 +79,7 @@ pub fn list(
 ) {
     if let Some(base) = &project.source {
         ui.strong("Converted mesh")
-            .on_hover_text("Fixed source from OxyBrush. Add shapes below to edit the result.");
+            .on_hover_text("Fixed mesh base. Add shapes below to edit the result.");
         ui.weak(format!(
             "{} triangles · Sampled preview at {}",
             base.0.triangles().len(),

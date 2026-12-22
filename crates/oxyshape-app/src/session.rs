@@ -76,12 +76,36 @@ impl Session {
         }
     }
 
-    // Only import can introduce a new allocation. Keep the usual 100-step
+    pub fn apply_tandem(&mut self, project: Project) {
+        if self.current.project == project {
+            return;
+        }
+        let before = self.current.clone();
+        if before.project.rows != project.rows {
+            self.current.groups = Groups::new(&project);
+            self.current.selected = None;
+            self.current.spline_point = 0;
+        }
+        self.current.project = project;
+        self.record(before);
+        self.trim_asset_history();
+    }
+
+    // Imports and tandem pulls can introduce new allocations. Keep the usual 100-step
     // history for ordinary edits, but cap memory after repeated replacements.
-    pub fn trim_image_history(&mut self) {
+    pub fn trim_asset_history(&mut self) {
         let mut seen = Vec::new();
+        let mut bases = Vec::new();
         let mut bytes = 0;
         for (index, snapshot) in self.undo.iter().enumerate().rev() {
+            if let Some(base) = &snapshot.project.source
+                && !bases
+                    .iter()
+                    .any(|other| std::sync::Arc::ptr_eq(other, &base.0))
+            {
+                bytes += base.0.bytes();
+                bases.push(base.0.clone());
+            }
             for r in snapshot.project.references.values() {
                 if !seen.iter().any(|other| r.image.same_asset(other)) {
                     bytes += r.image.storage_bytes();
@@ -135,4 +159,36 @@ pub fn file_name(path: &Path) -> String {
         .unwrap_or(path.as_os_str())
         .to_string_lossy()
         .into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec3;
+    use oxyshape_core::{MeshBase, sdf::MeshSource};
+
+    #[test]
+    fn tandem_pull_is_one_undoable_edit_and_retains_document_identity() {
+        let initial = Project::default();
+        let path = PathBuf::from("part.oxyshape");
+        let mut doc = Session::new(initial.clone(), Some(path.clone()), "part".into(), false);
+        let mut edited = initial.clone();
+        edited.source = Some(MeshBase(std::sync::Arc::new(
+            MeshSource::new(
+                vec![Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z],
+                vec![[0, 2, 1], [0, 1, 3], [1, 2, 3], [0, 3, 2]],
+            )
+            .unwrap(),
+        )));
+        assert!(edited.group_with_next(0));
+        doc.apply_tandem(edited.clone());
+        doc.apply_tandem(edited.clone());
+        assert!(doc.dirty() && doc.current.selected.is_none());
+        assert!(doc.undo());
+        assert!(!doc.dirty() && !doc.can_undo());
+        assert_eq!(doc.current.project, initial);
+        assert!(doc.redo());
+        assert_eq!(doc.current.project, edited);
+        assert_eq!(doc.path, Some(path));
+    }
 }

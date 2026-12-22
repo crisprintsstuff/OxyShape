@@ -268,7 +268,7 @@ impl OxyShapeApp {
             return;
         }
         self.doc.record(before);
-        self.doc.trim_image_history();
+        self.doc.trim_asset_history();
         self.preview.camera = camera;
         self.preview.redraw();
         self.references.open = true;

@@ -57,6 +57,7 @@ enum Action {
     Send,
     Blender,
     SendBlender,
+    PublishTandem,
     Undo,
     Redo,
     Duplicate,
@@ -191,9 +192,11 @@ impl OxyShapeApp {
             Action::Duplicate => {
                 self.viewport_drag.is_none() && self.doc.current.duplicated().is_some()
             }
-            Action::Bake | Action::Send | Action::SendBlender | Action::ExportBrush => {
-                self.bake.is_none() && !self.doc.current.project.is_empty()
-            }
+            Action::Bake
+            | Action::Send
+            | Action::SendBlender
+            | Action::PublishTandem
+            | Action::ExportBrush => self.bake.is_none() && !self.doc.current.project.is_empty(),
             _ => true,
         }
     }
@@ -249,6 +252,7 @@ impl OxyShapeApp {
     }
 
     fn replace_document(&mut self, session: Session) {
+        self.blender.link = None;
         self.doc = session;
         self.references = Default::default();
         self.gesture = None;
@@ -317,16 +321,21 @@ impl OxyShapeApp {
             Action::Save | Action::SaveAs => {
                 self.save(matches!(action, Action::SaveAs));
             }
-            Action::Bake | Action::Send | Action::SendBlender | Action::ExportBrush => {
-                self.bake(ctx, action)
-            }
-            Action::Undo => {
-                if self.doc.undo() {
-                    self.preview.change();
-                }
-            }
-            Action::Redo => {
-                if self.doc.redo() {
+            Action::Bake
+            | Action::Send
+            | Action::SendBlender
+            | Action::PublishTandem
+            | Action::ExportBrush => self.bake(ctx, action),
+            Action::Undo | Action::Redo => {
+                let sampled = self.doc.current.project.requires_sampling();
+                let changed = if matches!(action, Action::Undo) {
+                    self.doc.undo()
+                } else {
+                    self.doc.redo()
+                };
+                if sampled != self.doc.current.project.requires_sampling() {
+                    self.preview.replace_document(&self.doc.current.project);
+                } else if changed {
                     self.preview.change();
                 }
             }
@@ -404,7 +413,12 @@ impl OxyShapeApp {
             return;
         }
         let project = self.doc.current.project.clone();
-        let target = if matches!(action, Action::SendBlender) {
+        let target = if matches!(action, Action::PublishTandem) {
+            let (Some(folder), Some(link)) = (&self.blender.folder, &self.blender.link) else {
+                return;
+            };
+            Ok(BakeTarget::Tandem(folder.clone(), link.clone()))
+        } else if matches!(action, Action::SendBlender) {
             let Some(folder) = self.blender.folder.clone() else {
                 return;
             };
@@ -470,6 +484,9 @@ impl OxyShapeApp {
             match bake.try_recv() {
                 Ok(result) => {
                     self.status = result.map(|output| match output {
+                        BakeOutput::Tandem(count) => format!(
+                            "Published {count} triangles. In Blender, choose Update result."
+                        ),
                         BakeOutput::Blender(count) => format!(
                             "Sent {count} triangles. In Blender’s OxyShape sidebar, choose Receive from OxyShape."
                         ),
