@@ -13,11 +13,11 @@ pub fn controls(
     if !selected.has_geometry(project) {
         return;
     }
-    let Selection(row, child) = selected;
-    let capacity = project.array_capacity(row, child);
-    let Some(slot) = project.array_mut(row, child) else {
+    let capacity = selected.array_capacity(project);
+    let Some(row) = selected.get_mut(project) else {
         return;
     };
+    let slot = row.array_mut();
     let Some(array) = slot else {
         if ui
             .add_enabled(capacity >= 2, egui::Button::new("Add linear array"))
@@ -86,8 +86,8 @@ pub fn controls(
         *slot = None;
     } else if convert {
         let copies = usize::from(array.count);
-        if project.make_independent(row, child) && child.is_none() {
-            groups.copy_after(project, row, copies - 1);
+        if selected.make_independent(project) {
+            groups.copy_after(project, selected, copies - 1);
         }
     }
     ui.separator();
@@ -108,7 +108,7 @@ mod tests {
             space: ArraySpace::World,
         });
         let mut doc = Session::new(p.clone(), None, "Array".into(), false);
-        doc.current.selected = Some(Selection(1, None));
+        doc.current.selected = Some(Selection::new(1, None));
         let before = doc.current.clone();
         assert!(doc.current.project.make_independent(1, None));
         doc.record(before);
@@ -117,7 +117,7 @@ mod tests {
         assert_eq!(doc.current.project, p);
         assert!(!doc.dirty());
         assert!(doc.redo());
-        assert_eq!(doc.current.selected, Some(Selection(1, None)));
+        assert_eq!(doc.current.selected, Some(Selection::new(1, None)));
         assert_eq!(doc.current.project, p.independent_copy().unwrap());
     }
 }

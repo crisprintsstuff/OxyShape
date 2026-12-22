@@ -1,4 +1,5 @@
 use super::*;
+use oxyshape_core::Row;
 
 #[test]
 fn inspector_inserts_on_the_bend_and_extends_only_at_the_end() {
@@ -64,7 +65,7 @@ fn scaled_group_member_supports_drag_insertion_and_undo() {
     };
     group.degrees = Vec3::Z * 20.0;
     group.scale = 1.2;
-    let p = &mut members[0].primitive;
+    let p = members[0].primitive_mut().unwrap();
     let control = Vec3::new(0.35, 0.2, 0.1);
     p.shape = Shape::Spline {
         controls: SplinePoints::new(&[control, -control]).unwrap(),
@@ -73,7 +74,7 @@ fn scaled_group_member_supports_drag_insertion_and_undo() {
     };
     p.local_scale = Vec3::new(1.5, 0.8, 0.6);
     let expected = group.to_world(p.center + p.shape.rotation() * (p.local_scale * control));
-    let selection = Selection(0, Some(0));
+    let selection = Selection::new(0, Some(0));
     let before = SplinePlacement::selected(&project, selection).unwrap();
     assert!(before.world(control).abs_diff_eq(expected, 1e-5));
     let camera = Camera::default();

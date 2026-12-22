@@ -84,9 +84,9 @@ fn grouped_labels_follow_disabled_copies_and_promoted_members() {
         let Row::Group { members, .. } = &p.rows[index] else {
             unreachable!()
         };
-        assert_eq!(members[0].name.as_deref(), Some("Housing"));
-        assert_eq!(members[1].name.as_deref(), Some(cutter));
-        assert!(!members[1].primitive.enabled);
+        assert_eq!(members[0].name(), Some("Housing"));
+        assert_eq!(members[1].name(), Some(cutter));
+        assert!(!members[1].primitive().unwrap().enabled);
     }
     assert_eq!(p.move_out(0, 1), Some(1));
     assert_eq!(p.rows[1].name(), Some("Bore"));

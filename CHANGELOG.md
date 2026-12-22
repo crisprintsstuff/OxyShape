@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- [Nest groups up to three levels deep](README.md#organize-the-stack).
+  Group adjacent shapes or groups, edit their children and move a
+  subtree up one level. Nested projects use v21 and editable OxyBrush
+  exchange requires SDFM v29. Reinstall Blender add-on 1.3.0 for
+  nested tandem edits.
 - [Rename shapes, groups and members](README.md#organize-the-stack)
   with F2 or a double-click. Projects with custom names use v20.
   Clear the names to save a copy for alpha.7. OxyBrush and GLB

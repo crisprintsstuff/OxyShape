@@ -69,8 +69,9 @@ elif phase == "refresh":
     execute("STACK")
 else:
     execute("UPDATE")
-    assert not state.source and len(state.controls) == 2
-    state.controls[1].operation = 'intersect'
+    assert not state.source and len(state.controls) == 7
+    state.controls[1]["scale"] = 1.25
+    state.controls[4].operation = 'intersect'
     execute("SEND")
 
 assert bpy.ops.wm.save_as_mainfile(filepath=path) == {'FINISHED'}

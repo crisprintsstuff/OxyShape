@@ -39,7 +39,7 @@ import bpy
 bl_info = {
     "name": "OxyShape Bridge",
     "author": "OxyShape Contributors",
-    "version": (1, 2, 0),
+    "version": (1, 3, 0),
     "blender": (4, 2, 0),
     "location": "3D Viewport > Sidebar > OxyShape",
     "description": "Link a mesh and editable stack or exchange independent mesh copies",
@@ -243,16 +243,18 @@ REPLY = b"OXY2BL\x02\0"
 MAX_JSON = 512 * 1024
 
 
-def operands(rows):
+def operands(rows, depth=0):
     if not isinstance(rows, list) or len(rows) > 64:
         raise ValueError("Invalid OxyShape stack")
     for index, row in enumerate(rows, 1):
+        prefix = "    " * depth + f"{index}. "
         if "group" in row:
-            yield f"{index}. Group", row["group"]
-            for member in row["members"]:
-                yield "    ", member
+            if depth >= 3:
+                raise ValueError("OxyShape supports up to three group levels")
+            yield prefix + "Group", row["group"]
+            yield from operands(row["members"], depth + 1)
         else:
-            yield f"{index}. ", row["primitive"]
+            yield prefix, row if depth else row["primitive"]
 
 
 def fields(operand):

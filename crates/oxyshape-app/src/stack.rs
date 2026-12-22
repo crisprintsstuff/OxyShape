@@ -19,12 +19,15 @@ pub fn add_shape(
     shape: Shape,
     target: Vec3,
 ) -> Option<Selection> {
-    let group = selected.and_then(|Selection(row, _)| match project.rows.get(row)? {
-        Row::Group { group, .. } => Some((row, group.pivot)),
-        Row::Shape { .. } => None,
+    let group = selected.and_then(|id| match id.get(project)? {
+        Row::Group { group, .. } => Some(group),
+        _ => match id.parent()?.get(project)? {
+            Row::Group { group, .. } => Some(group),
+            _ => None,
+        },
     });
     let center = match group {
-        Some((_, pivot)) => pivot,
+        Some(g) => g.pivot,
         None if project.rows.is_empty() => {
             // A volume can start with a mesh or just a path of additive strokes.
             let bounds = project.recipe().bounds();
@@ -40,13 +43,14 @@ pub fn add_shape(
         None => target + Vec3::new(0.70, 0.20, 0.30),
     };
     let primitive = Primitive::new(shape, center, Operation::Add);
-    let (row, child) = match (selected, group) {
-        // A selected header still adds to the end of that group.
-        (Some(Selection(_, None)), Some((row, _))) => project.add(primitive, Some(row)),
-        (Some(Selection(row, child)), _) => project.insert_after(primitive, row, child),
-        (None, _) => project.add(primitive, None),
-    }?;
-    Some(Selection(row, child))
+    let slot = match selected {
+        Some(id) => match id.get(project)? {
+            Row::Group { members, .. } => id.child(members.len()),
+            _ => id.sibling(id.index() + 1),
+        },
+        None => Selection::root(project.rows.len()),
+    };
+    slot.insert(project, primitive.into())
 }
 
 fn array_label(name: &str, array: Option<oxyshape_core::LinearArray>) -> std::borrow::Cow<'_, str> {
@@ -105,7 +109,7 @@ pub fn list(
         // Hover never expands or scrolls a group. Mark the visible header
         // when the targeted member is folded away.
         let find = |s| targets.iter().find(|(target, _)| *target == s);
-        if let Some((_, rect)) = find(id).or_else(|| find(Selection(id.0, None))) {
+        if let Some((_, rect)) = find(id).or_else(|| id.ancestors().find_map(find)) {
             let mut highlight = *rect;
             highlight.set_height(ROW_HEIGHT);
             ui.painter().rect_stroke(
@@ -162,26 +166,30 @@ fn rows(
     groups: &Groups,
     rename: &mut bool,
 ) -> Vec<(Selection, Rect)> {
-    // Adding a member or restoring a selection can reveal a folded group.
-    if let Some(Selection(row, Some(_))) = *selected {
-        groups.at(project, row).set(false);
-    }
     let mut targets = Vec::new();
     let mut views = groups.iter();
-    for (index, row) in project.rows.iter_mut().enumerate() {
-        let parent = Selection(index, None);
-        match row {
-            Row::Shape {
-                primitive,
-                name,
-                array,
-                style,
-                ..
-            } => {
-                let rect = row_ui(
+    fn level<'a>(
+        ui: &mut egui::Ui,
+        rows: &mut [Row],
+        first: Selection,
+        selected: &mut Option<Selection>,
+        views: &mut impl Iterator<Item = &'a std::cell::Cell<bool>>,
+        targets: &mut Vec<(Selection, Rect)>,
+        rename: &mut bool,
+    ) {
+        for (index, row) in rows.iter_mut().enumerate() {
+            let id = first.sibling(index);
+            let rect = match row {
+                Row::Shape {
+                    primitive,
+                    name,
+                    array,
+                    style,
+                    ..
+                } => row_ui(
                     ui,
                     selected,
-                    parent,
+                    id,
                     &array_label(
                         name.as_deref().unwrap_or_else(|| primitive_name(primitive)),
                         *array,
@@ -189,85 +197,84 @@ fn rows(
                     operation_name(primitive.operation, style.paint_only, name.is_some()),
                     &mut primitive.enabled,
                     rename,
-                );
-                targets.push((parent, rect));
-            }
-            Row::Group {
-                group,
-                name,
-                members,
-                array,
-                ..
-            } => {
-                let label = name
-                    .as_deref()
-                    .unwrap_or_else(|| group_label(group.operation));
-                let collapsed = views.next().expect("group view");
-                let count = members.len();
-                let summary =
-                    if name.is_some() && matches!(group.operation, Operation::Shell { .. }) {
-                        format!("Shell · {count}")
-                    } else if count == 1 {
-                        "1 member".to_owned()
-                    } else {
-                        format!("{count} members")
-                    };
-                let header = ui
-                    .horizontal(|ui| {
-                        if groups::disclosure(ui, collapsed)
-                            && matches!(*selected, Some(Selection(row, Some(_))) if row == index)
-                        {
-                            *selected = Some(parent);
-                        }
-                        row_ui(
-                            ui,
-                            selected,
-                            parent,
-                            &array_label(label, *array),
-                            &summary,
-                            &mut group.enabled,
-                            rename,
-                        )
-                    })
-                    .response
-                    .rect;
-                if collapsed.get() {
-                    targets.push((parent, header));
-                    continue;
-                }
-                let children = ui.scope(|ui| {
-                    ui.spacing_mut().indent = 36.;
-                    ui.indent(("members", index), |ui| {
-                        for (child, member) in members.iter_mut().enumerate() {
-                            let id = Selection(index, Some(child));
-                            let rect = row_ui(
+                ),
+                Row::Group {
+                    group,
+                    name,
+                    members,
+                    array,
+                    ..
+                } => {
+                    let label = name
+                        .as_deref()
+                        .unwrap_or_else(|| group_label(group.operation));
+                    let collapsed = views.next().expect("group view");
+                    let contains = selected.is_some_and(|s| s != id && id.contains(s));
+                    if contains {
+                        collapsed.set(false);
+                    }
+                    let count = members.len();
+                    let summary =
+                        if name.is_some() && matches!(group.operation, Operation::Shell { .. }) {
+                            format!("Shell · {count}")
+                        } else if count == 1 {
+                            "1 member".to_owned()
+                        } else {
+                            format!("{count} members")
+                        };
+                    let header = ui
+                        .horizontal(|ui| {
+                            if groups::disclosure(ui, collapsed) && contains {
+                                *selected = Some(id);
+                            }
+                            row_ui(
                                 ui,
                                 selected,
                                 id,
-                                &array_label(
-                                    member
-                                        .name
-                                        .as_deref()
-                                        .unwrap_or_else(|| primitive_name(&member.primitive)),
-                                    member.array,
-                                ),
-                                operation_name(
-                                    member.primitive.operation,
-                                    member.style.paint_only,
-                                    member.name.is_some(),
-                                ),
-                                &mut member.primitive.enabled,
+                                &array_label(label, *array),
+                                &summary,
+                                &mut group.enabled,
                                 rename,
-                            );
-                            targets.push((id, rect));
+                            )
+                        })
+                        .response
+                        .rect;
+                    if collapsed.get() {
+                        fn skip(rows: &[Row]) -> usize {
+                            rows.iter()
+                                .map(|r| match r {
+                                    Row::Shape { .. } => 0,
+                                    Row::Group { members, .. } => 1 + skip(members),
+                                })
+                                .sum()
                         }
-                    });
-                });
-                // A group and its children occupy one slot in the parent stack.
-                targets.push((parent, header.union(children.response.rect)));
-            }
+                        for _ in 0..skip(members) {
+                            views.next();
+                        }
+                        header
+                    } else {
+                        let children = ui.scope(|ui| {
+                            ui.spacing_mut().indent = if id.parent().is_some() { 14. } else { 22. };
+                            ui.indent(("members", id), |ui| {
+                                level(ui, members, id.child(0), selected, views, targets, rename)
+                            });
+                        });
+                        header.union(children.response.rect)
+                    }
+                }
+            };
+            targets.push((id, rect));
         }
     }
+    level(
+        ui,
+        &mut project.rows,
+        Selection::root(0),
+        selected,
+        &mut views,
+        &mut targets,
+        rename,
+    );
     targets
 }
 
@@ -329,11 +336,7 @@ fn row_ui(
                 .on_hover_ui(|ui| {
                     ui.strong(format!("{name}  {detail}"));
                     ui.label("Double-click to rename (F2)");
-                    ui.label(if id.1.is_some() {
-                        "Drag to reorder within this group"
-                    } else {
-                        "Drag between rows to reorder. Drop a shape on another shape to group them."
-                    });
+                    ui.label("Drag between siblings to reorder. Drop on a sibling header to group the pair.");
                 });
             if response.clicked() {
                 *selected = Some(id);
@@ -379,11 +382,7 @@ fn drop_target(
         }
     }
     let &(target, rect) = targets.iter().find(|(id, rect)| {
-        let same_stack = match (source.1, id.1) {
-            (None, None) => true,
-            (Some(_), Some(_)) => source.0 == id.0,
-            _ => false,
-        };
+        let same_stack = source.parent() == id.parent();
         same_stack
             && rect
                 .expand2(vec2(0.0, ui.spacing().item_spacing.y * 0.5))
@@ -393,15 +392,12 @@ fn drop_target(
         return None;
     }
     let stroke = egui::Stroke::new(2.0, crate::ACCENT);
-    let operand = |row| {
-        matches!(project.rows.get(row), Some(Row::Shape { primitive, .. })
-        if !matches!(primitive.operation, Operation::Shell { .. }))
-    };
-    if source.1.is_none()
-        && operand(source.0)
-        && operand(target.0)
-        && (pointer.y - rect.center().y).abs() <= rect.height() * 0.25
+    let mut header = rect;
+    header.set_height(ROW_HEIGHT);
+    if source.can_group_with(project, target)
+        && (pointer.y - header.center().y).abs() <= ROW_HEIGHT * 0.25
     {
+        let rect = header;
         ui.painter()
             .rect_stroke(rect, 4, stroke, egui::StrokeKind::Inside);
         ui.painter().text(
@@ -411,11 +407,11 @@ fn drop_target(
             egui::FontId::proportional(12.0),
             crate::ACCENT,
         );
-        return Some(StackDrop::Group(target.0));
+        return Some(StackDrop::Group(target.index()));
     }
     let after = pointer.y >= rect.center().y;
-    let from = source.1.unwrap_or(source.0);
-    let slot = target.1.unwrap_or(target.0) + usize::from(after);
+    let from = source.index();
+    let slot = target.index() + usize::from(after);
     let to = slot - usize::from(from < slot);
     if from == to {
         return None;
@@ -433,7 +429,7 @@ pub fn step(
     source: Selection,
     direction: isize,
 ) -> Option<Selection> {
-    let index = source.1.unwrap_or(source.0);
+    let index = source.index();
     StackDrop::Move(index.checked_add_signed(direction)?).apply(project, groups, source)
 }
 
@@ -444,35 +440,29 @@ impl StackDrop {
         groups: &mut Groups,
         source: Selection,
     ) -> Option<Selection> {
-        let Selection(row, child) = source;
-        match (self, child) {
-            (Self::Move(to), None) => {
-                groups.move_row(project, row, to)?;
-                Some(Selection(to, None))
+        match self {
+            Self::Move(to) => {
+                groups.move_row(project, source, to)?;
+                Some(source.sibling(to))
             }
-            (Self::Move(to), Some(index)) => {
-                let Row::Group { members, .. } = project.rows.get_mut(row)? else {
-                    return None;
-                };
-                move_to(members, index, to)?;
-                Some(Selection(row, Some(to)))
-            }
-            (Self::Group(target), None) if target != row => {
-                // Keep the pair's original Boolean order, even when the first
-                // shape was dragged down onto its cutter.
+            Self::Group(target) if target != source.index() => {
+                let row = source.index();
                 let first = target - usize::from(row < target);
+                let header = source.sibling(first);
                 let mut grouped = project.clone();
-                move_to(
-                    &mut grouped.rows,
-                    row,
+                let mut views = groups.clone();
+                views.move_row(
+                    &mut grouped,
+                    source,
                     if row < target { first } else { first + 1 },
                 )?;
-                if !grouped.group_with_next(first) {
+                if !header.group(&mut grouped) {
                     return None;
                 }
                 *project = grouped;
-                groups.insert(project, first);
-                Some(Selection(first, None))
+                views.insert(project, header);
+                *groups = views;
+                Some(header)
             }
             _ => None,
         }

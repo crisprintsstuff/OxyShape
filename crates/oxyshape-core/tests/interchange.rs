@@ -17,7 +17,7 @@ fn grouped_project() -> Project {
     group.center = Vec3::new(1.8, -0.3, 0.45);
     group.degrees = Vec3::new(10.0, 20.0, -30.0);
     group.scale = 1.25;
-    members[1].primitive.blend = 0.06;
+    members[1].primitive_mut().unwrap().blend = 0.06;
     project
         .add(
             Primitive::new(
@@ -126,11 +126,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":21}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":22}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 21")
+            .contains("version 22")
     );
 }
 
@@ -227,17 +227,17 @@ fn mirror_of_a_transformed_group_preserves_the_cut_in_both_copies() {
     *mirror = Some(MirrorPlane::X);
     // A disabled child keeps its authoring settings through the file round trip.
     let cutter = members[1].clone();
-    members.push(oxyshape_core::Member {
+    members.push(Row::Shape {
         name: None,
         primitive: Primitive {
             enabled: false,
-            ..cutter.primitive
+            ..*cutter.primitive().unwrap()
         },
         array: None,
         mirror: Some(MirrorPlane::Z),
         style: Default::default(),
     });
-    let hole = group.to_world(cutter.primitive.center);
+    let hole = group.to_world(cutter.primitive().unwrap().center);
     let wall = group.to_world(Vec3::new(-0.52, 0.0, 0.0));
     save_project(&project, &path).unwrap();
     let reopened = open_project(&path).unwrap();
@@ -621,8 +621,8 @@ fn tapered_spline_preserves_radii_in_projects_brush_recipes_and_bakes() {
         unreachable!()
     };
     group.operation = Operation::RetainedPush { gap: 0.1 };
-    members[0].primitive.enabled = false;
-    members[0].primitive.local_scale.y = 1.5;
+    members[0].primitive_mut().unwrap().enabled = false;
+    members[0].primitive_mut().unwrap().local_scale.y = 1.5;
     save_project(&project, &file).unwrap();
     assert_eq!(open_project(&file).unwrap(), project);
     let mut saved: serde_json::Value =
@@ -826,7 +826,7 @@ fn relief_round_trips_and_caps_the_exported_surface() {
         unreachable!()
     };
     assert_eq!(group.operation, stamp.operation);
-    assert_eq!(members[0].primitive.operation, Operation::Add);
+    assert_eq!(members[0].primitive().unwrap().operation, Operation::Add);
     group.scale = 0.8;
     group.degrees.y = 25.0;
     group.blend = 0.04;
@@ -999,7 +999,7 @@ fn retained_push_preserves_old_cuts_in_mixed_project_and_brush_recipes() {
         unreachable!()
     };
     group.operation = Operation::RetainedPush { gap: 0.12 };
-    members[0].primitive.local_scale.y = 1.5;
+    members[0].primitive_mut().unwrap().local_scale.y = 1.5;
 
     save_project(&project, &path).unwrap();
     let reopened = open_project(&path).unwrap();
@@ -1194,8 +1194,11 @@ fn disabled_shell_member_still_requires_version_ten() {
     let Row::Group { members, .. } = &mut project.rows[0] else {
         unreachable!()
     };
-    members[1].primitive.enabled = false;
-    assert_eq!(members[2].primitive.operation, Operation::Subtract);
+    members[1].primitive_mut().unwrap().enabled = false;
+    assert_eq!(
+        members[2].primitive().unwrap().operation,
+        Operation::Subtract
+    );
     save_project(&project, &path).unwrap();
     assert_eq!(open_project(&path).unwrap(), project);
     let mut json: serde_json::Value =
@@ -1244,13 +1247,13 @@ fn promoted_cutter_keeps_world_transform_and_style_after_reopening() {
         panic!()
     };
     let cutter = &mut members[1];
-    *cutter.primitive.shape.degrees_mut().unwrap() = Vec3::new(12.0, 27.0, -4.0);
-    cutter.primitive.operation = Operation::Push { clearance: 0.08 };
-    cutter.primitive.blend_profile = BlendProfile::Chamfer;
-    cutter.style.color = Some([188, 80, 132]);
-    cutter.mirror = Some(MirrorPlane::X);
-    let (world, orientation) = group.transform_shape(cutter.primitive);
-    let original = cutter.clone();
+    *cutter.primitive_mut().unwrap().shape.degrees_mut().unwrap() = Vec3::new(12.0, 27.0, -4.0);
+    cutter.primitive_mut().unwrap().operation = Operation::Push { clearance: 0.08 };
+    cutter.primitive_mut().unwrap().blend_profile = BlendProfile::Chamfer;
+    cutter.style_mut().color = Some([188, 80, 132]);
+    *cutter.mirror_mut() = Some(MirrorPlane::X);
+    let (world, orientation) = group.transform_shape(*cutter.primitive().unwrap());
+    let mut original = cutter.clone();
     let trailing = project.rows[1].clone();
     assert_eq!(project.move_out(0, 1), Some(1));
     assert_eq!(project.rows[2], trailing);
@@ -1263,8 +1266,8 @@ fn promoted_cutter_keeps_world_transform_and_style_after_reopening() {
     else {
         panic!()
     };
-    assert_eq!(*style, original.style);
-    assert_eq!(*mirror, original.mirror);
+    assert_eq!(*style, *original.style_mut());
+    assert_eq!(*mirror, *original.mirror_mut());
     assert_eq!(primitive.center, world.center);
     assert_eq!(primitive.operation, world.operation);
     assert_eq!(primitive.blend, world.blend);
@@ -1287,7 +1290,7 @@ fn move_out_is_atomic_and_removes_the_final_empty_group() {
         panic!()
     };
     group.scale = 2.0;
-    members[1].primitive.shape = Shape::Sphere { radius: 800.0 };
+    members[1].primitive_mut().unwrap().shape = Shape::Sphere { radius: 800.0 };
     let saved = project.clone();
     assert_eq!(project.move_out(0, 1), None);
     assert_eq!(project, saved);
@@ -1301,7 +1304,7 @@ fn move_out_is_atomic_and_removes_the_final_empty_group() {
         panic!()
     };
     members.pop();
-    members[0].primitive.enabled = false;
+    members[0].primitive_mut().unwrap().enabled = false;
     assert_eq!(project.move_out(0, 0), Some(0));
     assert!(project.recipe().groups.is_empty());
     assert!(!project.recipe().primitives[0].enabled);
@@ -1405,7 +1408,7 @@ fn moving_an_ellipsoid_out_retains_its_oriented_axes() {
     group.scale = 1.25;
     let p = Primitive::new(Shape::Sphere { radius: 0.4 }, Vec3::X, Operation::Add)
         .with_local_scale(Vec3::new(1.5, 0.8, 0.6));
-    members[0].primitive = p;
+    *members[0].primitive_mut().unwrap() = p;
     let expected = group.to_world(p.center + Vec3::X * 0.6);
     assert_eq!(project.move_out(0, 0), Some(1));
     let Row::Shape { primitive, .. } = project.rows[1] else {
@@ -1445,7 +1448,7 @@ fn operand_symmetry_reopens_and_imports_from_brush() {
     group.center.x = 1.7;
     group.degrees.y = 18.;
     group.scale = 0.8;
-    let cutter = &mut members[1].primitive;
+    let cutter = members[1].primitive_mut().unwrap();
     cutter.local_scale.x = 0.85;
     cutter.blend = 0.02;
     cutter.symmetry = OperandSymmetry::Mirror {
@@ -1550,7 +1553,7 @@ fn editable_export_survives_brush_edit_save_and_return() {
         unreachable!()
     };
     style.color = Some([95, 40, 220]);
-    members[1].style.color = Some([28, 110, 65]);
+    members[1].style_mut().color = Some([28, 110, 65]);
     export_brush_project(&project, &file, "Cut • 01").unwrap();
     let mut scene = Scene::from_data(oxy_doc::format::load(&file).unwrap()).unwrap();
     assert_eq!(scene.pieces.len(), 1);
@@ -1597,7 +1600,7 @@ fn editable_export_survives_brush_edit_save_and_return() {
         unreachable!()
     };
     style.color = Some([220, 45, 70]);
-    members[1].primitive.center.x += 0.1;
+    members[1].primitive_mut().unwrap().center.x += 0.1;
     assert_eq!(returned.project, expected);
     let native = temp.path().join("returned.oxyshape");
     save_project(&returned.project, &native).unwrap();
@@ -1635,7 +1638,7 @@ fn editable_export_folds_in_legacy_mirrors_without_editing_the_project() {
         unreachable!()
     };
     *mirror = Some(MirrorPlane::X);
-    members[1].mirror = Some(MirrorPlane::Z);
+    *members[1].mirror_mut() = Some(MirrorPlane::Z);
     let Row::Shape {
         primitive, mirror, ..
     } = &mut project.rows[1]
@@ -1724,9 +1727,9 @@ fn editable_masks_preserve_surface_and_style_slots_across_disabled_rows() {
         mirror: None,
         style: mask(Some([0, 0, 0])),
     });
-    let mut inactive = oxyshape_core::Member::from(sphere(3.));
-    inactive.primitive.enabled = false;
-    inactive.style = mask(None);
+    let mut inactive = oxyshape_core::Row::from(sphere(3.));
+    inactive.primitive_mut().unwrap().enabled = false;
+    *inactive.style_mut() = mask(None);
     project.rows.push(Row::Group {
         name: None,
         group: Group::new(0, 0, Vec3::ZERO),

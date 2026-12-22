@@ -3,7 +3,10 @@ use crate::{
     editor::{Item, item},
     session::Session,
 };
-use oxyshape_core::{Project, sdf::Operation};
+use oxyshape_core::{
+    Project,
+    sdf::{Group, Operation},
+};
 
 fn grouped() -> Snapshot {
     let mut project = Project::default();
@@ -22,10 +25,10 @@ fn grouped() -> Snapshot {
     group.scale = 1.75;
     group.degrees = Vec3::new(13., 28., -41.);
     *mirror = Some(MirrorPlane::Z);
-    members[1].mirror = Some(MirrorPlane::X);
+    *members[1].mirror_mut() = Some(MirrorPlane::X);
     Snapshot {
         project,
-        selected: Some(Selection(0, Some(1))),
+        selected: Some(Selection::new(0, Some(1))),
         groups: Default::default(),
         spline_point: 0,
     }
@@ -39,12 +42,15 @@ fn grouped_mirrors_use_world_planes_and_show_each_once() {
     let Row::Group { group, members, .. } = &mut doc.project.rows[0] else {
         unreachable!()
     };
-    assert_eq!(guides.pivot, group.to_world(members[1].primitive.center));
-    members[1].mirror = Some(MirrorPlane::Z);
+    assert_eq!(
+        guides.pivot,
+        group.to_world(members[1].primitive().unwrap().center)
+    );
+    *members[1].mirror_mut() = Some(MirrorPlane::Z);
     assert!(Guides::selected(&doc).unwrap().axes().eq([2]));
-    doc.selected = Some(Selection(0, Some(0)));
+    doc.selected = Some(Selection::new(0, Some(0)));
     assert!(Guides::selected(&doc).unwrap().axes().eq([2]));
-    doc.selected = Some(Selection(0, None));
+    doc.selected = Some(Selection::new(0, None));
     let header = Guides::selected(&doc).unwrap();
     assert_eq!(header.pivot, Vec3::new(0.72, -0.8, 0.5));
     assert!(header.axes().eq([2]));
@@ -62,8 +68,8 @@ fn hidden_operands_and_shells_have_no_guide() {
             unreachable!()
         };
         group.enabled = parent;
-        members[1].primitive.enabled = child;
-        members[1].primitive.operation = op;
+        members[1].primitive_mut().unwrap().enabled = child;
+        members[1].primitive_mut().unwrap().operation = op;
         assert!(Guides::selected(&doc).is_none());
     }
     doc.selected = None;
@@ -110,7 +116,10 @@ fn center_preserves_world_tangents_and_refuses_out_of_range_members() {
     let mut group = Group::new(0, 1, Vec3::ZERO);
     group.center.x = MAX_POSITION;
     group.scale = 0.5;
-    assert_eq!(centered(Vec3::ZERO, Some(&group), 0), None);
+    assert_eq!(
+        centered(Vec3::ZERO, Some(GroupTransform::IDENTITY.child(group)), 0),
+        None
+    );
 }
 
 fn radial(axis: Axis, repetitions: u8) -> OperandSymmetry {
@@ -151,15 +160,15 @@ fn limit_includes_legacy_mirrors_and_excludes_disabled_copies() {
     };
     *mirror = None;
     group.symmetry = radial(Axis::Z, 12);
-    members[0].primitive.symmetry = radial(Axis::Y, 12);
+    members[0].primitive_mut().unwrap().symmetry = radial(Axis::Y, 12);
     let mut extra = members[1].clone();
-    extra.primitive.enabled = false;
+    extra.primitive_mut().unwrap().enabled = false;
     members.push(extra);
     // 12 x (12 + two legacy copies) leaves room for two additional copies.
-    assert_eq!(copy_limit(&doc.project, Selection(0, Some(1))), 4);
-    assert_eq!(copy_limit(&doc.project, Selection(0, Some(2))), 12);
+    assert_eq!(copy_limit(&doc.project, Selection::new(0, Some(1))), 4);
+    assert_eq!(copy_limit(&doc.project, Selection::new(0, Some(2))), 12);
     let before = doc.clone();
-    let Some(Item::Shape(p, m, ..)) = item(&mut doc.project, Selection(0, Some(1))) else {
+    let Some(Item::Shape(p, m, ..)) = item(&mut doc.project, Selection::new(0, Some(1))) else {
         unreachable!()
     };
     *m = None;
@@ -169,9 +178,9 @@ fn limit_includes_legacy_mirrors_and_excludes_disabled_copies() {
     let Row::Group { members, .. } = &mut doc.project.rows[0] else {
         unreachable!()
     };
-    members[2].primitive.enabled = true;
+    members[2].primitive_mut().unwrap().enabled = true;
     assert!(!doc.project.valid());
-    assert_eq!(copy_limit(&doc.project, Selection(0, None)), 10);
+    assert_eq!(copy_limit(&doc.project, Selection::new(0, None)), 10);
     assert!(before.project.valid());
 }
 
@@ -192,7 +201,7 @@ fn switching_to_radial_and_back_is_undoable() {
     assert_eq!(session.current.project, before.project);
     assert!(session.redo());
     let guides = Guides::selected(&session.current).unwrap();
-    assert_eq!(guides.own, radial(Axis::X, 5));
+    assert_eq!(guides.symmetries[0], radial(Axis::X, 5));
     assert!(guides.axes().eq([2]));
 }
 
@@ -223,9 +232,9 @@ fn radial_limit_counts_linear_repetitions_at_both_levels() {
         repetitions: 4,
     };
     *array = repeat(4);
-    members[1].array = repeat(3);
+    *members[1].array_mut() = repeat(3);
     // Four groups repeated four times cost 16 evaluations for the seed,
     // plus 48 for each radial repetition of the second member.
-    assert_eq!(copy_limit(&p, Selection(0, Some(1))), 3);
-    assert_eq!(copy_limit(&p, Selection(0, None)), 12);
+    assert_eq!(copy_limit(&p, Selection::new(0, Some(1))), 3);
+    assert_eq!(copy_limit(&p, Selection::new(0, None)), 12);
 }

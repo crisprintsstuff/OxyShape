@@ -3,63 +3,81 @@
 //! for a surviving group so undoing a model edit doesn't undo a later fold.
 use std::{cell::Cell, rc::Rc};
 
-use super::{Project, Row, Selection, egui, move_to};
+use super::{Project, Selection, egui, move_to};
 
 #[derive(Clone, Default)]
 pub struct Groups(Vec<Rc<Cell<bool>>>);
 
-fn index(project: &Project, row: usize) -> usize {
-    project.rows[..row]
+fn range(project: &Project, id: Selection) -> std::ops::Range<usize> {
+    let groups = project.paths().1;
+    let start = groups.iter().position(|&g| g == id).unwrap_or(groups.len());
+    let size = groups[start..]
         .iter()
-        .filter(|r| matches!(r, Row::Group { .. }))
-        .count()
+        .take_while(|&&g| id.contains(g))
+        .count();
+    start..start + size
 }
 
 impl Groups {
     pub fn new(project: &Project) -> Self {
-        Self(
-            (0..index(project, project.rows.len()))
-                .map(|_| Rc::default())
-                .collect(),
-        )
+        Self(project.paths().1.iter().map(|_| Rc::default()).collect())
     }
-
-    pub fn insert(&mut self, project: &Project, row: usize) {
-        self.0.insert(index(project, row), Rc::default());
+    pub fn insert(&mut self, project: &Project, id: Selection) {
+        self.0.insert(range(project, id).start, Rc::default());
     }
-
-    pub fn copy_after(&mut self, project: &Project, row: usize, copies: usize) {
-        if matches!(project.rows[row], Row::Group { .. }) {
-            let i = index(project, row);
-            let collapsed = self.0[i].get();
+    pub fn copy_after(&mut self, project: &Project, id: Selection, copies: usize) {
+        let span = range(project, id);
+        if span.is_empty() {
+            return;
+        }
+        let end = span.end;
+        let state: Vec<_> = self.0[span].iter().map(|g| g.get()).collect();
+        if !state.is_empty() {
             self.0.splice(
-                i + 1..i + 1,
-                (0..copies).map(|_| Rc::new(Cell::new(collapsed))),
+                end..end,
+                (0..copies).flat_map(|_| state.iter().map(|&v| Rc::new(Cell::new(v)))),
             );
         }
     }
-
-    pub fn remove(&mut self, project: &Project, row: usize) {
-        self.0.remove(index(project, row));
+    pub fn promote(&mut self, p: &mut Project, id: Selection) -> Option<Selection> {
+        let parent = id.parent()?;
+        let end = range(p, parent).end;
+        let span = range(p, id);
+        let next = id.promote(p)?;
+        if next == parent {
+            self.0.remove(end - span.len() - 1);
+        } else if !span.is_empty() {
+            self.0[span.start..end].rotate_left(span.len());
+        }
+        Some(next)
+    }
+    pub fn remove(&mut self, project: &Project, id: Selection) {
+        self.0.drain(range(project, id));
     }
 
-    pub(super) fn move_row(&mut self, project: &mut Project, from: usize, to: usize) -> Option<()> {
-        project.rows.get(to)?;
-        if matches!(project.rows.get(from)?, Row::Group { .. }) {
-            // Moving down crosses the destination row as well.
-            let end = to + usize::from(from < to);
-            let next = index(project, end) - usize::from(from < to);
-            move_to(&mut self.0, index(project, from), next)?;
+    pub(super) fn move_row(
+        &mut self,
+        project: &mut Project,
+        from: Selection,
+        to: usize,
+    ) -> Option<()> {
+        let span = range(project, from);
+        move_to(from.siblings_mut(project)?, from.index(), to)?;
+        if !span.is_empty() {
+            let moved: Vec<_> = self.0.drain(span).collect();
+            let start = range(project, from.sibling(to)).start;
+            self.0.splice(start..start, moved);
         }
-        move_to(&mut project.rows, from, to)
+        Some(())
     }
 
     pub(super) fn iter(&self) -> impl Iterator<Item = &Cell<bool>> {
         self.0.iter().map(Rc::as_ref)
     }
 
+    #[cfg(test)]
     pub(super) fn at(&self, project: &Project, row: usize) -> &Cell<bool> {
-        &self.0[index(project, row)]
+        &self.0[range(project, Selection::root(row)).start]
     }
 
     pub fn toolbar(&self, ui: &mut egui::Ui, selected: &mut Option<Selection>) {
@@ -78,7 +96,7 @@ impl Groups {
                     group.set(true);
                 }
                 if let Some(s) = selected {
-                    s.1 = None;
+                    *s = Selection::root(s.top());
                 }
             }
             if ui

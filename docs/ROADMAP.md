@@ -6,7 +6,7 @@ package rehearsal. [Contributing](../CONTRIBUTING.md)
 ## First modeling milestone
 
 OxyShape shares Beta’s analytic evaluator, bake engine, and adaptive
-ray-marched preview. The editor supports primitive stacks, one level of
+ray-marched preview. The editor supports primitive stacks, three levels of
 groups, gizmo and numeric transforms, undo and redo, and versioned
 `.oxyshape` projects. [Exchange editable stacks](rfcs/0010-editable-brush-project.md)
 through `.oxb`, including editable swatches and color-only masks in
@@ -91,6 +91,9 @@ insertion, drag reordering, drag grouping, and moving members back to the
 parent stack. Collapse groups to see more rows and use the operation
 labels to locate cutters and color masks.
 [Stack editing decisions](rfcs/0002-stack-editing.md)
+
+[Nest groups](rfcs/0024-nested-groups.md) up to three levels deep, edit
+subgroups in place and exchange them with OxyBrush through SDFM v29.
 
 [Rename shapes, groups and members](rfcs/0023-stack-names.md) to identify
 parts in the stack. Custom names are saved in native projects.

@@ -141,16 +141,28 @@ fn tandem_updates_source_stack_and_one_result_across_restarts() {
     };
     assert_eq!(group.center.y, 0.3);
     assert_eq!(edited.rows[0].name(), Some("Housing"));
-    assert_eq!(members[1].name.as_deref(), Some("Bore"));
+    assert_eq!(members[1].name(), Some("Bore"));
     assert!(matches!(
-        members[1].primitive.shape,
+        members[1].primitive().unwrap().shape,
         Shape::Cylinder { radius: 0.27, .. }
     ));
-    assert_eq!(members[1].primitive.operation, Operation::Subtract);
+    assert_eq!(
+        members[1].primitive().unwrap().operation,
+        Operation::Subtract
+    );
     second.publish(&edited, folder).unwrap();
     check("refresh");
     assert!(pull(&edited, folder, Some(&second)).is_err());
-    let (stack, stack_link) = pull(&Project::default(), folder, None).unwrap();
+    for _ in 0..2 {
+        model
+            .add(
+                Primitive::new(Shape::Sphere { radius: 0.2 }, Vec3::X, Operation::Add),
+                None,
+            )
+            .unwrap();
+        assert!(model.group_with_next(0));
+    }
+    let (stack, stack_link) = pull(&model, folder, None).unwrap();
     let stack = Project {
         bake_resolution: 48,
         ..stack
@@ -159,8 +171,13 @@ fn tandem_updates_source_stack_and_one_result_across_restarts() {
     stack_link.publish(&stack, folder).unwrap();
     check("stack");
     let (modified, _) = pull(&stack, folder, Some(&stack_link)).unwrap();
-    assert!(
-        matches!(&modified.rows[1], Row::Shape {primitive, ..} if primitive.operation == Operation::Intersect)
+    let recipe = modified.recipe();
+    assert_eq!(recipe.groups[1].scale, 1.25);
+    assert_eq!(recipe.groups[2].parent, Some(1));
+    assert_eq!(recipe.primitives[1].operation, Operation::Intersect);
+    assert_eq!(
+        modified.rows[0].members()[0].members()[0].members()[1].name(),
+        Some("Bore")
     );
 }
 

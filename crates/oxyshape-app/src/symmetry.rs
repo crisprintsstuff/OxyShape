@@ -5,7 +5,7 @@ use oxy_render::Camera;
 use oxyshape_core::{
     Axis, MirrorPlane, Project, Row, instance_count, operand_symmetry,
     sdf::{
-        BlendProfile, Group, MAX_POSITION, MAX_RADIAL_REPETITIONS, MAX_SIZE,
+        BlendProfile, GroupTransform, MAX_POSITION, MAX_RADIAL_REPETITIONS, MAX_SIZE,
         MAX_SYMMETRY_EVALUATIONS, OperandSymmetry,
     },
 };
@@ -16,16 +16,16 @@ const PLANES: [MirrorPlane; 3] = [MirrorPlane::X, MirrorPlane::Y, MirrorPlane::Z
 const LABELS: [&str; 3] = ["X", "Y", "Z"];
 
 /// Move only along the plane normal. A member stores its center in group space.
-fn centered(center: Vec3, parent: Option<&Group>, axis: usize) -> Option<Vec3> {
+fn centered(center: Vec3, parent: Option<GroupTransform>, axis: usize) -> Option<Vec3> {
     let mut next = center;
     if let Some(group) = parent {
-        let distance = group.to_world(center)[axis];
+        let distance = group.point(center)[axis];
         // A round trip through the parent rotation can leave a tiny residual.
         if distance.abs() <= 4.0 * f32::EPSILON * group.center[axis].abs().max(1.0) {
             return None;
         }
         let offset = Vec3::AXES[axis] * distance;
-        next -= group.rotation().conjugate() * offset / group.scale;
+        next -= group.rotation.conjugate() * offset / group.scale;
     } else {
         next[axis] = 0.0;
     }
@@ -37,50 +37,23 @@ fn centered(center: Vec3, parent: Option<&Group>, axis: usize) -> Option<Vec3> {
 pub fn copy_limit(project: &Project, selection: Selection) -> u8 {
     let mut fixed = 0;
     let mut per_copy = 0;
-    for (row, operand) in project.rows.iter().enumerate() {
-        let outer_instances = instance_count(operand.array());
-        let mut count = |child, copies, parent_copies, instances| {
-            let factor = outer_instances * instances;
-            if selection == Selection(row, child) {
-                per_copy += parent_copies * factor;
-            } else if selection == Selection(row, None) {
-                per_copy += copies * factor;
-            } else {
-                fixed += copies * parent_copies * factor;
+    for leaf in project.paths().0 {
+        let mut cost = 1;
+        for id in std::iter::once(leaf).chain(leaf.ancestors()) {
+            let operand = id.get(project).unwrap();
+            if !operand.enabled() {
+                cost = 0;
+                break;
             }
-        };
-        match operand {
-            Row::Shape {
-                primitive, mirror, ..
-            } if primitive.enabled => {
-                count(
-                    None,
-                    usize::from(operand_symmetry(primitive.symmetry, *mirror).copies()),
-                    1,
-                    1,
-                );
+            cost *= instance_count(operand.array());
+            if id != selection {
+                cost *= usize::from(operand.symmetry().copies());
             }
-            Row::Group {
-                group,
-                members,
-                mirror,
-                ..
-            } if group.enabled => {
-                let outer = usize::from(operand_symmetry(group.symmetry, *mirror).copies());
-                for (index, m) in members
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, m)| m.primitive.enabled)
-                {
-                    count(
-                        Some(index),
-                        usize::from(operand_symmetry(m.primitive.symmetry, m.mirror).copies()),
-                        outer,
-                        instance_count(m.array),
-                    );
-                }
-            }
-            _ => {}
+        }
+        if selection.contains(leaf) {
+            per_copy += cost
+        } else {
+            fixed += cost
         }
     }
     MAX_SYMMETRY_EVALUATIONS
@@ -95,7 +68,7 @@ pub fn controls(
     legacy: &mut Option<MirrorPlane>,
     symmetry: &mut OperandSymmetry,
     center: &mut Vec3,
-    parent: Option<&Group>,
+    parent: Option<GroupTransform>,
     limit: u8,
 ) {
     use OperandSymmetry::{Mirror, Radial};
@@ -255,53 +228,39 @@ pub fn copies(member: OperandSymmetry, group: OperandSymmetry) -> impl Iterator<
 
 struct Guides {
     pivot: Vec3,
-    own: OperandSymmetry,
-    inherited: OperandSymmetry,
+    symmetries: Vec<OperandSymmetry>,
 }
 
 impl Guides {
     fn selected(doc: &Snapshot) -> Option<Self> {
-        let selection @ Selection(row, child) = doc.selected?;
-        if !selection.has_geometry(&doc.project) {
+        let id = doc.selected?;
+        let p = &doc.project;
+        if !id.has_geometry(p) {
             return None;
         }
-        match doc.project.rows.get(row)? {
-            Row::Shape {
-                primitive, mirror, ..
-            } if primitive.enabled => Some(Self {
-                pivot: primitive.center,
-                own: operand_symmetry(primitive.symmetry, *mirror),
-                inherited: OperandSymmetry::None,
-            }),
-            Row::Group {
-                group,
-                members,
-                mirror,
-                ..
-            } if group.enabled => {
-                if let Some(index) = child {
-                    let member = members.get(index)?;
-                    member.primitive.enabled.then(|| Self {
-                        pivot: group.to_world(member.primitive.center),
-                        own: operand_symmetry(member.primitive.symmetry, member.mirror),
-                        inherited: operand_symmetry(group.symmetry, *mirror),
-                    })
-                } else {
-                    Some(Self {
-                        pivot: group.center,
-                        own: operand_symmetry(group.symmetry, *mirror),
-                        inherited: OperandSymmetry::None,
-                    })
-                }
+        let mut symmetries = Vec::new();
+        for source in std::iter::once(id).chain(id.ancestors()) {
+            let row = source.get(p)?;
+            if !row.enabled() {
+                return None;
             }
-            _ => None,
+            symmetries.push(row.symmetry());
         }
+        let center = match id.get(p)? {
+            Row::Group { group, .. } => group.center,
+            Row::Shape { primitive, .. } => primitive.center,
+        };
+        Some(Self {
+            pivot: id.transform(p).point(center),
+            symmetries,
+        })
     }
 
     fn axes(&self) -> impl Iterator<Item = usize> {
         PLANES.into_iter().enumerate().filter_map(|(axis, plane)| {
-            [self.own, self.inherited]
-                .into_iter()
+            self.symmetries
+                .iter()
+                .copied()
                 .any(|sym| matches!(sym, OperandSymmetry::Mirror {axis: a,..} if a == plane.axis()))
                 .then_some(axis)
         })
@@ -322,7 +281,7 @@ pub fn paint(painter: &Painter, rect: Rect, camera: &Camera, doc: &Snapshot) {
             .filter(|p| p.is_finite())
             .map(|p| rect.min + egui::vec2(p.x, p.y))
     };
-    for sym in [guides.own, guides.inherited] {
+    for sym in guides.symmetries.iter().copied() {
         if let OperandSymmetry::Radial { axis, repetitions } = sym {
             draw_orbit(&painter, project, guides.pivot, axis, repetitions);
         }

@@ -1,6 +1,7 @@
 use super::*;
 use glam::{Vec2, vec3};
 use oxy_render::Camera;
+use oxyshape_core::Row;
 use oxyshape_core::{
     ArraySpace, Axis, LinearArray, MirrorPlane,
     sdf::{Primitive, Shape, SplinePoints},
@@ -49,11 +50,11 @@ fn nearest_visible_surface_wins_without_mutating_roles_or_swatches() {
     let scene = Scene::new(&p);
     assert_eq!(
         scene.trace(Vec3::Z * 6., -Vec3::Z, 0.01),
-        Some(Selection(0, None))
+        Some(Selection::new(0, None))
     );
     assert_eq!(
         scene.trace(-Vec3::Z * 6., Vec3::Z, 0.01),
-        Some(Selection(1, None))
+        Some(Selection::new(1, None))
     );
     assert_eq!(scene.trace(vec3(0.45, 0.45, 6.), -Vec3::Z, 0.01), None);
     assert_eq!(before, p);
@@ -67,7 +68,7 @@ fn camera_ray_distinguishes_the_rim_hole_and_cut_wall() {
     assert_eq!(scene.trace(top, -Vec3::Y, 0.002), None);
     assert_eq!(
         scene.trace(top - 0.6 * Vec3::X, -Vec3::Y, 0.002),
-        Some(Selection(0, None))
+        Some(Selection::new(0, None))
     );
     for orthographic in [true, false] {
         let camera = Camera {
@@ -80,7 +81,7 @@ fn camera_ray_distinguishes_the_rim_hole_and_cut_wall() {
         };
         let size = Vec2::new(880., 600.);
         let (eye, dir) = camera.ray(0.5 * size, size);
-        assert_eq!(scene.trace(eye, dir, 0.002), Some(Selection(1, None)));
+        assert_eq!(scene.trace(eye, dir, 0.002), Some(Selection::new(1, None)));
     }
 }
 
@@ -106,14 +107,14 @@ fn transformed_group_member_and_its_array_and_symmetry_copies_share_an_id() {
     group.center = Vec3::X * 3.;
     group.scale = 1.5;
     group.degrees.z = 90.;
-    members[0].primitive.enabled = false;
-    members[1].array = Some(linear(2, Vec3::Y * 3.));
+    members[0].primitive_mut().unwrap().enabled = false;
+    *members[1].array_mut() = Some(linear(2, Vec3::Y * 3.));
     let scene = Scene::new(&p);
     for x in [3., 9., -3., -9.] {
         for y in [1.5, 4.5] {
             assert_eq!(
                 scene.trace(vec3(x, y + 0.8, 6.), -Vec3::Z, 0.002),
-                Some(Selection(1, Some(1)))
+                Some(Selection::new(1, Some(1)))
             );
             assert_eq!(scene.trace(vec3(x + 0.6, y, 6.), -Vec3::Z, 0.002), None);
         }
@@ -144,9 +145,9 @@ fn a_boolean_group_with_internal_cut_picks_the_correct_surface() {
     assert!(p.group_with_next(1));
     let scene = Scene::new(&p);
     for (x, id) in [
-        (1., Selection(0, None)),
-        (0.4, Selection(1, Some(0))),
-        (0., Selection(0, None)),
+        (1., Selection::new(0, None)),
+        (0.4, Selection::new(1, Some(0))),
+        (0., Selection::new(0, None)),
     ] {
         assert_eq!(scene.trace(vec3(x, 0., 5.), -Vec3::Z, 0.001), Some(id));
     }
@@ -154,7 +155,7 @@ fn a_boolean_group_with_internal_cut_picks_the_correct_surface() {
     // recess toward the vertical wall of the smaller inner sphere.
     assert_eq!(
         scene.trace(vec3(0.35, 0., 1.9), -Vec3::X, 0.001),
-        Some(Selection(1, Some(1)))
+        Some(Selection::new(1, Some(1)))
     );
 }
 
@@ -163,11 +164,11 @@ fn sampled_surface_is_only_claimed_near_an_editable_boundary() {
     let scene = Scene::new(&Project::default());
     assert_eq!(
         scene.on_mesh(vec3(0.6, 0., 0.06), 128),
-        Some(Selection(1, None))
+        Some(Selection::new(1, None))
     );
     assert_eq!(
         scene.on_mesh(vec3(0., 0., 0.825), 128),
-        Some(Selection(0, None))
+        Some(Selection::new(0, None))
     );
     assert_eq!(scene.on_mesh(vec3(1.8, 0., 0.), 128), None);
 }
@@ -199,16 +200,16 @@ fn radial_tapered_spline_and_shell_keep_the_sweep_as_owner() {
     let scene = Scene::new(&p);
     assert_eq!(
         scene.trace(vec3(-2.3, 1., 5.), -Vec3::Z, 0.002),
-        Some(Selection(0, None))
+        Some(Selection::new(0, None))
     );
     assert_eq!(scene.trace(vec3(-2.3, 0., 5.), -Vec3::Z, 0.002), None);
     assert_eq!(
         scene.trace(vec3(-2., 1., 0.), Vec3::Z, 0.002),
-        Some(Selection(0, None))
+        Some(Selection::new(0, None))
     );
     assert_eq!(
         scene.trace(Vec3::Z * 6., -Vec3::Z, 0.002),
-        Some(Selection(0, None))
+        Some(Selection::new(0, None))
     );
 }
 
@@ -225,14 +226,14 @@ fn last_slot_in_a_full_stack_points_to_its_source() {
     assert_eq!(scene.stack.shapes.len(), 64);
     assert_eq!(
         scene.trace(vec3(126., 0., 4.), -Vec3::Z, 0.001),
-        Some(Selection(3, None))
+        Some(Selection::new(3, None))
     );
 }
 
 #[test]
 fn blends_relief_caps_and_clearance_have_stable_owners() {
-    let box_id = Some(Selection(0, None));
-    let tool_id = Some(Selection(1, None));
+    let box_id = Some(Selection::new(0, None));
+    let tool_id = Some(Selection::new(1, None));
     let box_field = Field {
         d: 0.,
         owner: box_id,
@@ -278,8 +279,8 @@ fn picking_agrees_with_the_shared_contour_on_a_rotated_group() {
     };
     group.degrees = vec3(8., 20., 7.);
     group.scale = 1.3;
-    members[1].primitive.local_scale = vec3(1.3, 1., 0.75);
-    members[1].primitive.blend = 0.06;
+    members[1].primitive_mut().unwrap().local_scale = vec3(1.3, 1., 0.75);
+    members[1].primitive_mut().unwrap().blend = 0.06;
     let mesh = oxyshape_core::sampled_preview(&p).unwrap().unwrap();
     let scene = Scene::new(&p);
     let mut camera = Camera {
@@ -301,7 +302,7 @@ fn picking_agrees_with_the_shared_contour_on_a_rotated_group() {
                 total += 1;
             }
             if let (Some(hit), Some(id)) = (actual, picked) {
-                hits[id.1.unwrap()] += 1;
+                hits[id.index()] += 1;
                 if scene.on_mesh(hit.point, p.sample_resolution()) == Some(id) {
                     matches += 1;
                 }
@@ -310,4 +311,38 @@ fn picking_agrees_with_the_shared_contour_on_a_rotated_group() {
     }
     assert!(hits[0] > 100 && hits[1] > 3, "{hits:?}");
     assert!(matches * 100 >= total * 94, "{matches}/{total}");
+}
+
+#[test]
+fn nested_brush_array_picks_one_source_on_both_cutter_walls() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../oxyshape-core/tests/data/nested-groups-v29.oxb");
+    let p = oxyshape_core::open_brush_recipes(&path)
+        .unwrap()
+        .remove(0)
+        .project;
+    let scene = Scene::new(&p);
+    let leaf = Selection::root(0).child(0).child(1).child(0);
+    let recipe = p.recipe();
+    let (expanded, sources) = recipe
+        .stack()
+        .expand_arrays_with_sources(recipe.mirrors, &recipe.styles)
+        .unwrap();
+    let mut picked = 0;
+    for (i, g) in sources
+        .groups
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| g.index == 2)
+    {
+        let world = expanded.stack().group_transform(i).unwrap();
+        assert_eq!(g.copies[2], picked);
+        assert_eq!(
+            scene.trace(world.point(Vec3::ZERO), world.rotation * Vec3::X, 0.001),
+            Some(leaf)
+        );
+        picked += 1;
+    }
+    assert_eq!(picked, 2);
+    assert_eq!(scene.stack.styles[0].color, Some([15, 118, 218]));
 }

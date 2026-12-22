@@ -6,74 +6,39 @@ use oxyshape_core::sdf::{
 };
 use oxyshape_core::{BAKE_RESOLUTIONS, MirrorPlane, Project, Row};
 
-/// Unique editor ID within a snapshot, including the parent of a member.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Selection(pub usize, pub Option<usize>);
-
-impl Selection {
-    /// Shell only modifies the preceding field. Its carrier has no viewport handles.
-    pub fn has_geometry(self, project: &Project) -> bool {
-        let is_shell = |op| matches!(op, Operation::Shell { .. });
-        match project.rows.get(self.0) {
-            Some(Row::Shape { primitive, .. }) => !is_shell(primitive.operation),
-            Some(Row::Group { group, members, .. }) => {
-                !is_shell(group.operation)
-                    && self.1.is_none_or(|index| {
-                        members
-                            .get(index)
-                            .is_some_and(|m| !is_shell(m.primitive.operation))
-                    })
-            }
-            None => false,
-        }
-    }
-}
-
+pub use oxyshape_core::RowPath as Selection;
+use oxyshape_core::sdf::GroupTransform;
 pub enum Item<'a> {
     Shape(
         &'a mut Primitive,
         &'a mut Option<MirrorPlane>,
         &'a mut OperandStyle,
-        Option<&'a Group>,
+        Option<GroupTransform>,
     ),
     Group(
         &'a mut Group,
         &'a mut Option<MirrorPlane>,
         &'a mut OperandStyle,
+        Option<GroupTransform>,
     ),
 }
 
 pub fn item(project: &mut Project, selection: Selection) -> Option<Item<'_>> {
-    match (project.rows.get_mut(selection.0)?, selection.1) {
-        (
-            Row::Shape {
-                primitive,
-                mirror,
-                style,
-                ..
-            },
-            None,
-        ) => Some(Item::Shape(primitive, mirror, style, None)),
-        (
-            Row::Group {
-                group,
-                mirror,
-                style,
-                ..
-            },
-            None,
-        ) => Some(Item::Group(group, mirror, style)),
-        (Row::Group { group, members, .. }, Some(index)) => {
-            let member = members.get_mut(index)?;
-            Some(Item::Shape(
-                &mut member.primitive,
-                &mut member.mirror,
-                &mut member.style,
-                Some(group),
-            ))
-        }
-        _ => None,
-    }
+    let parent = selection.parent().map(|_| selection.transform(project));
+    Some(match selection.get_mut(project)? {
+        Row::Shape {
+            primitive,
+            mirror,
+            style,
+            ..
+        } => Item::Shape(primitive, mirror, style, parent),
+        Row::Group {
+            group,
+            mirror,
+            style,
+            ..
+        } => Item::Group(group, mirror, style, parent),
+    })
 }
 
 pub(super) fn primitive_name(primitive: &Primitive) -> &'static str {
@@ -152,19 +117,17 @@ pub fn remove(
     groups: &mut crate::stack::Groups,
     selected: Selection,
 ) -> Option<Selection> {
-    let Selection(row, child) = selected;
-    if let Some(index) = child
-        && let Row::Group { members, .. } = &mut project.rows[row]
-        && members.len() > 1
-    {
-        members.remove(index);
-        return Some(Selection(row, Some(index.min(members.len() - 1))));
+    let mut id = selected;
+    while let Some(parent) = id.parent() {
+        if id.siblings(project)?.len() > 1 {
+            break;
+        }
+        id = parent;
     }
-    if matches!(project.rows[row], Row::Group { .. }) {
-        groups.remove(project, row);
-    }
-    project.rows.remove(row);
-    (!project.rows.is_empty()).then(|| Selection(row.min(project.rows.len() - 1), None))
+    groups.remove(project, id);
+    let rows = id.siblings_mut(project)?;
+    rows.remove(id.index());
+    (!rows.is_empty()).then(|| id.sibling(id.index().min(rows.len() - 1)))
 }
 
 pub fn inspector(
@@ -208,7 +171,7 @@ pub fn inspector(
             crate::scale::controls(ui, p);
             dimensions(ui, &mut p.shape, selected_point);
         }
-        Item::Group(g, mirror, style) => {
+        Item::Group(g, mirror, style, parent) => {
             ui.heading("Group");
             operation_controls(
                 ui,
@@ -217,7 +180,14 @@ pub fn inspector(
                 &mut g.blend_profile,
                 style,
             );
-            crate::symmetry::controls(ui, mirror, &mut g.symmetry, &mut g.center, None, copy_limit);
+            crate::symmetry::controls(
+                ui,
+                mirror,
+                &mut g.symmetry,
+                &mut g.center,
+                parent,
+                copy_limit,
+            );
             position(ui, &mut g.center);
             vector(ui, "Rotation", &mut g.degrees, -180.0..=180.0, 0.45);
             crate::scale::group_control(ui, &mut g.scale);

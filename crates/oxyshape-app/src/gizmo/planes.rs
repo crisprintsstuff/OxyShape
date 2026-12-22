@@ -2,7 +2,7 @@
 use eframe::egui::{self, Pos2, Rect};
 use glam::{Quat, Vec3, vec2};
 use oxy_render::Camera;
-use oxyshape_core::{Project, Row, sdf::MAX_POSITION};
+use oxyshape_core::{Project, sdf::MAX_POSITION};
 
 use super::{AXES, COLORS, Item, Selection, item};
 
@@ -131,21 +131,17 @@ impl PlaneDrag {
         let Some(hit) = self.frame.intersect(self.normal, self.press + delta) else {
             return false;
         };
-        let parent = match (&project.rows[selection.0], selection.1) {
-            (Row::Group { group, .. }, Some(_)) => Some(*group),
-            _ => None,
-        };
+        let parent = selection.transform(project);
         // Snap in the two active axes, in the same units as a single-axis
         // drag. The parent scale converts world distances to member units.
         let basis = self.frame.rotation;
-        let mut movement =
-            basis.conjugate() * (hit - self.anchor) / parent.map_or(1.0, |g| g.scale);
+        let mut movement = basis.conjugate() * (hit - self.anchor) / parent.scale;
         movement[self.normal] = 0.0;
         if snap {
             movement = (movement * 10.0).round() * 0.1;
         }
         let movement = basis * movement;
-        let movement = parent.map_or(movement, |g| g.rotation().conjugate() * movement);
+        let movement = parent.rotation.conjugate() * movement;
         let center = match item(project, selection) {
             Some(Item::Shape(p, ..)) => &mut p.center,
             Some(Item::Group(g, ..)) => &mut g.center,
@@ -166,6 +162,7 @@ mod tests {
     use super::*;
     use crate::gizmo::{Gizmo, Handle};
     use crate::session::Session;
+    use oxyshape_core::Row;
     use oxyshape_core::sdf::{Operation, Primitive, Shape};
 
     fn view() -> Camera {
@@ -202,7 +199,7 @@ mod tests {
     #[test]
     fn all_planes_follow_the_pointer_and_keep_the_third_coordinate() {
         let p = Project::default();
-        let s = Selection(1, None);
+        let s = Selection::new(1, None);
         for camera in [
             view(),
             Camera {
@@ -248,7 +245,7 @@ mod tests {
         group.scale = 1.8;
         group.degrees = Vec3::new(12., -20., 17.);
         let before_group = *group;
-        let s = Selection(1, None);
+        let s = Selection::new(1, None);
         let mut doc = Session::new(p, None, "Plane".into(), false);
         doc.current.selected = Some(s);
         let before = doc.current.clone();
@@ -281,11 +278,11 @@ mod tests {
         };
         group.scale = 1.7;
         group.degrees = Vec3::new(15., -18., 8.);
-        let member = &mut members[1].primitive;
+        let member = members[1].primitive_mut().unwrap();
         *member.shape.degrees_mut().unwrap() = Vec3::new(5., 10., -11.);
         let start = group.to_world(member.center);
         let local_frame = group.rotation() * member.shape.rotation();
-        let s = Selection(0, Some(1));
+        let s = Selection::new(0, Some(1));
         for local in [true, false] {
             let frame = if local { local_frame } else { Quat::IDENTITY };
             let drag = pick(&make(&p, s, &view(), local), 2);
@@ -297,17 +294,20 @@ mod tests {
             };
             assert!(
                 group
-                    .to_world(members[1].primitive.center)
+                    .to_world(members[1].primitive().unwrap().center)
                     .abs_diff_eq(start + offset, 1e-4)
             );
-            assert_eq!(members[1].primitive.operation, Operation::Subtract);
+            assert_eq!(
+                members[1].primitive().unwrap().operation,
+                Operation::Subtract
+            );
         }
     }
 
     #[test]
     fn edge_on_planes_are_omitted_and_invalid_drags_leave_the_project_intact() {
         let mut p = Project::default();
-        let s = Selection(0, None);
+        let s = Selection::new(0, None);
         let camera = Camera {
             yaw: 0.,
             pitch: 0.,

@@ -8,6 +8,8 @@ mod reference;
 mod serde_fields;
 mod source;
 mod strokes;
+mod tree;
+pub use tree::RowPath;
 
 pub use array::instance_count;
 pub use names::MAX_NAME_CHARS;
@@ -37,7 +39,7 @@ pub const PROJECT_EXTENSION: &str = "oxyshape";
 pub const BAKE_RESOLUTIONS: [u32; 6] = [32, 64, 128, 256, 384, 512];
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-pub struct Member {
+struct FlatMember {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(flatten, with = "PrimitiveDef")]
@@ -54,15 +56,9 @@ pub struct Member {
     pub style: OperandStyle,
 }
 
-impl From<Primitive> for Member {
-    fn from(mut primitive: Primitive) -> Self {
-        Self {
-            name: None,
-            array: primitive.array.take(),
-            primitive,
-            mirror: None,
-            style: OperandStyle::default(),
-        }
+impl From<Primitive> for Row {
+    fn from(primitive: Primitive) -> Self {
+        Self::shape(primitive, OperandStyle::default())
     }
 }
 
@@ -126,7 +122,8 @@ pub enum Row {
         name: Option<String>,
         #[serde(with = "GroupDef")]
         group: Group,
-        members: Vec<Member>,
+        #[serde(with = "tree::children")]
+        members: Vec<Row>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
@@ -223,6 +220,43 @@ pub struct Recipe {
 }
 
 impl Recipe {
+    fn compile(&mut self, rows: &[Row], parent: Option<usize>) {
+        for row in rows {
+            match row {
+                Row::Shape {
+                    primitive,
+                    mirror,
+                    style,
+                    array,
+                    ..
+                } => self.push(*primitive, *array, *mirror, *style),
+                Row::Group {
+                    group,
+                    members,
+                    mirror,
+                    style,
+                    array,
+                    ..
+                } => {
+                    let index = self.groups.len();
+                    if index < MAX_SHAPES {
+                        self.mirrors.groups[index] = mirror.map(MirrorPlane::axis);
+                        self.styles.groups[index] = *style;
+                    }
+                    let start = self.primitives.len();
+                    self.groups.push(Group {
+                        parent,
+                        start,
+                        array: *array,
+                        ..*group
+                    });
+                    self.compile(members, Some(index));
+                    self.groups[index].count = self.primitives.len() - start;
+                }
+            }
+        }
+    }
+
     fn push(
         &mut self,
         mut primitive: Primitive,
@@ -293,43 +327,7 @@ impl Project {
             brush_strokes: self.brush_strokes.clone(),
             ..Recipe::default()
         };
-        for row in &self.rows {
-            match row {
-                Row::Shape {
-                    primitive,
-                    mirror,
-                    style,
-                    array,
-                    ..
-                } => {
-                    recipe.push(*primitive, *array, *mirror, *style);
-                }
-                Row::Group {
-                    group,
-                    members,
-                    mirror,
-                    style,
-                    array,
-                    ..
-                } => {
-                    if let Some(slot) = recipe.mirrors.groups.get_mut(recipe.groups.len()) {
-                        *slot = mirror.map(MirrorPlane::axis);
-                    }
-                    if let Some(slot) = recipe.styles.groups.get_mut(recipe.groups.len()) {
-                        *slot = *style;
-                    }
-                    recipe.groups.push(Group {
-                        start: recipe.primitives.len(),
-                        count: members.len(),
-                        array: *array,
-                        ..*group
-                    });
-                    for member in members {
-                        recipe.push(member.primitive, member.array, member.mirror, member.style);
-                    }
-                }
-            }
-        }
+        recipe.compile(&self.rows, None);
         recipe
     }
 
@@ -342,14 +340,18 @@ impl Project {
             || !self.references.values().all(Reference::valid)
             || self.rows.len() > MAX_SHAPES
             || !self.rows.iter().all(Row::valid_names)
-            || !self.rows.iter().all(Row::arrays_on_rows_only)
+            || !self.rows.iter().all(|row| row.valid_tree(0))
             || self.shape_count() > MAX_SHAPES
         {
             return false;
         }
         let recipe = self.recipe();
         (BAKE_RESOLUTIONS[0]..=oxy_vdb::model::MAX_BAKE_RESOLUTION).contains(&self.bake_resolution)
-            && recipe.stack().valid_with_mirrors(&recipe.mirrors)
+            && if recipe.mirrors.is_empty() {
+                recipe.stack().expanded_len().is_ok()
+            } else {
+                recipe.stack().valid_with_mirrors(&recipe.mirrors)
+            }
             && recipe
                 .primitives
                 .iter()
@@ -370,20 +372,7 @@ impl Project {
         row: usize,
         child: Option<usize>,
     ) -> Option<(usize, Option<usize>)> {
-        let mut next = self.clone();
-        if let Some(index) = child {
-            let Row::Group { members, .. } = next.rows.get_mut(row)? else {
-                return None;
-            };
-            members.insert(index, primitive.into());
-        } else {
-            next.rows
-                .insert(row, Row::shape(primitive, OperandStyle::default()));
-        }
-        if !next.valid() {
-            return None;
-        }
-        *self = next;
+        RowPath::new(row, child).insert(self, primitive.into())?;
         Some((row, child))
     }
 
@@ -407,28 +396,8 @@ impl Project {
         row: usize,
         child: Option<usize>,
     ) -> Option<(usize, Option<usize>)> {
-        let next = match (self.rows.get_mut(row)?, child) {
-            (Row::Group { members, .. }, Some(index)) => {
-                let copy = members.get(index)?.clone();
-                members.insert(index + 1, copy);
-                (row, Some(index + 1))
-            }
-            (_, None) => {
-                self.rows.insert(row + 1, self.rows[row].clone());
-                (row + 1, None)
-            }
-            _ => return None,
-        };
-        // A group can consume several shape slots and multiply symmetry work.
-        if self.valid() {
-            return Some(next);
-        }
-        if let (Row::Group { members, .. }, Some(index)) = (&mut self.rows[next.0], next.1) {
-            members.remove(index);
-        } else {
-            self.rows.remove(next.0);
-        }
-        None
+        let next = RowPath::new(row, child).duplicate(self)?;
+        Some((next.top(), child.map(|_| next.index())))
     }
 
     /// Insert a wall after a stack row, or after a member within its group.
@@ -468,124 +437,10 @@ impl Project {
     /// Promote a member immediately after its group. A standalone primitive must
     /// be able to represent the transformed geometry without clamping it.
     pub fn move_out(&mut self, row: usize, child: usize) -> Option<usize> {
-        let Row::Group { group, members, .. } = self.rows.get_mut(row)? else {
-            return None;
-        };
-        let member = members.get(child)?;
-        let (mut primitive, rotation) = group.transform_shape(member.primitive);
-        if matches!(primitive.operation, Operation::Shell { .. }) {
-            // Only thickness is meaningful for a Shell carrier.
-            primitive = Primitive {
-                operation: primitive.operation,
-                ..member.primitive
-            };
-        } else if group.degrees != Vec3::ZERO {
-            // A sphere has no rotation field. A zero-length capsule represents
-            // the same scaled sphere and can retain its parent's orientation.
-            if let Shape::Sphere { radius } = primitive.shape
-                && (primitive.local_scale.min_element() != primitive.local_scale.max_element()
-                    || member.array.is_some_and(|a| a.space == ArraySpace::Local))
-            {
-                primitive.shape = Shape::Capsule {
-                    radius,
-                    length: 0.0,
-                    degrees: group.degrees,
-                };
-            } else if let Some(degrees) = primitive.shape.degrees_mut() {
-                let (z, y, x) = rotation.to_euler(EulerRot::ZYX);
-                *degrees = Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees())
-                    .clamp(Vec3::splat(-180.0), Vec3::splat(180.0));
-            }
-        }
-        if !primitive.valid() {
-            return None;
-        }
-        let member = members.remove(child);
-        let promoted = Row::Shape {
-            name: member.name,
-            primitive,
-            array: member.array,
-            mirror: member.mirror,
-            style: member.style,
-        };
-        if members.is_empty() {
-            self.rows[row] = promoted;
-            Some(row)
-        } else {
-            self.rows.insert(row + 1, promoted);
-            Some(row + 1)
-        }
+        Some(RowPath::new(row, Some(child)).promote(self)?.top())
     }
 
-    /// The first shape supplies the operation of the group and seeds its field.
     pub fn group_with_next(&mut self, index: usize) -> bool {
-        let [
-            Row::Shape {
-                name: first_name,
-                primitive: first,
-                array: first_array,
-                mirror: first_mirror,
-                style: first_style,
-            },
-            Row::Shape {
-                name: second_name,
-                primitive: second,
-                array: second_array,
-                mirror: second_mirror,
-                style: second_style,
-            },
-            ..,
-        ] = self.rows.get(index..).unwrap_or_default()
-        else {
-            return false;
-        };
-        // A unary shell has no solid of its own to seed the group.
-        if matches!(first.operation, Operation::Shell { .. }) {
-            return false;
-        }
-        let mut seed = *first;
-        seed.operation = Operation::Add;
-        seed.blend = 0.0;
-        seed.blend_profile = BlendProfile::Smooth;
-        let group = Group {
-            operation: first.operation,
-            blend: first.blend,
-            blend_profile: first.blend_profile,
-            ..Group::new(0, 0, first.center)
-        };
-        let members = vec![
-            Member {
-                primitive: seed,
-                name: first_name.clone(),
-                array: *first_array,
-                mirror: *first_mirror,
-                style: OperandStyle {
-                    paint_only: false,
-                    ..*first_style
-                },
-            },
-            Member {
-                primitive: *second,
-                name: second_name.clone(),
-                array: *second_array,
-                mirror: *second_mirror,
-                style: *second_style,
-            },
-        ];
-        self.rows.splice(
-            index..index + 2,
-            [Row::Group {
-                name: None,
-                group,
-                members,
-                array: None,
-                mirror: None,
-                style: OperandStyle {
-                    paint_only: first_style.paint_only,
-                    color: None,
-                },
-            }],
-        );
-        true
+        RowPath::root(index).group(self)
     }
 }

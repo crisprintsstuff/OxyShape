@@ -5,38 +5,14 @@ mod distance;
 use crate::editor::Selection;
 use glam::Vec3;
 use oxyshape_core::{
-    Aabb, Project, Row,
+    Aabb, Project,
     sdf::{BlendProfile, OperandSymmetry, Operation, PreparedStack},
 };
 
 pub struct Scene {
     stack: PreparedStack,
+    sources: Vec<Selection>,
     bounds: Aabb,
-}
-
-// A scratch style travels with its primitive through disabled-row filtering,
-// group seed trimming and both levels of array expansion. The 64-slot limit
-// leaves ample room for the row and member indices. Keep paint flags intact.
-fn tagged_stack(project: &Project) -> PreparedStack {
-    let mut recipe = project.recipe();
-    let mut styles = recipe.styles.shapes.iter_mut();
-    for (row, item) in project.rows.iter().enumerate() {
-        let count = match item {
-            Row::Shape { .. } => 1,
-            Row::Group { members, .. } => members.len(),
-        };
-        for (child, style) in styles.by_ref().take(count).enumerate() {
-            let member = if matches!(item, Row::Group { .. }) {
-                child + 1
-            } else {
-                0
-            };
-            style.color = Some([row as u8, member as u8, 0]);
-        }
-    }
-    recipe
-        .stack()
-        .prepare_with_styles(Vec3::ZERO, recipe.mirrors, &recipe.styles)
 }
 
 #[derive(Clone, Copy)]
@@ -133,13 +109,21 @@ fn symmetric(point: Vec3, symmetry: OperandSymmetry, sample: impl Fn(Vec3) -> Fi
 
 impl Scene {
     pub fn new(project: &Project) -> Self {
-        let stack = tagged_stack(project);
+        let recipe = project.recipe();
+        let stack = recipe
+            .stack()
+            .prepare_with_styles(Vec3::ZERO, recipe.mirrors, &recipe.styles);
+        let sources = project.paths().0;
         let bounds = if project.requires_sampling() {
-            project.recipe().bounds()
+            recipe.bounds()
         } else {
             stack.bounds(Aabb::EMPTY)
         };
-        Self { stack, bounds }
+        Self {
+            stack,
+            sources,
+            bounds,
+        }
     }
 
     fn span(&self, mut field: Field, range: std::ops::Range<usize>, point: Vec3) -> Field {
@@ -149,8 +133,7 @@ impl Scene {
                 continue;
             }
             let p = &self.stack.shapes[index].0;
-            let [row, member, _] = style.color.expect("tagged shape");
-            let owner = Some(Selection(row.into(), usize::from(member).checked_sub(1)));
+            let owner = Some(self.sources[self.stack.sources.shapes[index].index]);
             let operand = symmetric(point, p.symmetry, |sample| Field {
                 d: distance::distance(&self.stack, index, sample),
                 owner,
@@ -161,20 +144,43 @@ impl Scene {
     }
 
     fn sample(&self, point: Vec3, base: Field) -> Field {
-        let mut field = base;
-        let mut next = 0;
-        for group in &self.stack.groups {
+        self.level(
+            point,
+            base,
+            0..self.stack.shapes.len(),
+            0..self.stack.groups.len(),
+        )
+    }
+
+    fn level(
+        &self,
+        point: Vec3,
+        mut field: Field,
+        shapes: std::ops::Range<usize>,
+        groups: std::ops::Range<usize>,
+    ) -> Field {
+        let mut next = shapes.start;
+        let mut i = groups.start;
+        while i < groups.end {
+            let group = &self.stack.groups[i];
+            let children = i + 1..self.stack.subtree_end(i);
+            i = children.end;
             field = self.span(field, next..group.start, point);
             next = group.end;
             if group.style.paint_only {
                 continue;
             }
             let operand = symmetric(point, group.symmetry, |sample| {
-                self.span(Field::EMPTY, group.start..group.end, sample)
+                self.level(
+                    sample,
+                    Field::EMPTY,
+                    group.start..group.end,
+                    children.clone(),
+                )
             });
             field = field.apply(operand, group.operation, group.blend, group.blend_profile);
         }
-        self.span(field, next..self.stack.shapes.len(), point)
+        self.span(field, next..shapes.end, point)
     }
 
     pub fn trace(&self, origin: Vec3, direction: Vec3, pixel: f32) -> Option<Selection> {

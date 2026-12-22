@@ -94,9 +94,14 @@ fn member_and_parent_steps_compose_in_model_units_and_survive_reopening() {
     group.pivot = Vec3::new(0.1, 0.2, 0.3);
     group.center = Vec3::new(2., -1., 0.);
     *array = linear(2, Vec3::X, World);
-    *members[1].primitive.shape.degrees_mut().unwrap() = Vec3::Z * 90.;
-    members[1].array = linear(3, Vec3::X * 0.5, Local);
-    let origin = group.to_world(members[1].primitive.center);
+    *members[1]
+        .primitive_mut()
+        .unwrap()
+        .shape
+        .degrees_mut()
+        .unwrap() = Vec3::Z * 90.;
+    *members[1].array_mut() = linear(3, Vec3::X * 0.5, Local);
+    let origin = group.to_world(members[1].primitive().unwrap().center);
     assert_eq!(p.shape_count(), 8);
     assert_eq!(p.array_capacity(0, None), 16);
     assert_eq!(p.array_capacity(0, Some(1)), 16);
@@ -196,8 +201,11 @@ fn reject_large_or_invalid_arrays_before_expansion_and_respect_nested_symmetry()
         repetitions: 10,
     };
     group.symmetry = radial;
-    members[1].primitive.symmetry = radial;
-    assert_eq!(members[1].primitive.operation, Operation::Subtract);
+    members[1].primitive_mut().unwrap().symmetry = radial;
+    assert_eq!(
+        members[1].primitive().unwrap().operation,
+        Operation::Subtract
+    );
     *array = linear(2, Vec3::X, World);
     assert_eq!(p.shape_count(), 4);
     assert!(!p.valid());

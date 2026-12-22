@@ -85,6 +85,65 @@ fn linear_group_reopens_bakes_and_exports_without_expansion() {
     let Row::Group { members, .. } = &mut p.rows[2] else {
         unreachable!()
     };
-    members[0].primitive.enabled = false;
+    members[0].primitive_mut().unwrap().enabled = false;
     assert_eq!(p.rows[1], before);
+}
+
+pub(super) fn nested_drills() -> Case {
+    let mut case = drills();
+    case.name = "Nested cutters";
+    let p = &mut case.project;
+    // Two wrappers cancel one another's transforms. The original three
+    // holes and the intervening plate should still hit the same probes.
+    for _ in 0..2 {
+        let mut spare = Primitive::new(Shape::Sphere { radius: 0.1 }, Vec3::ZERO, Operation::Add);
+        spare.enabled = false;
+        p.add(spare, None).unwrap();
+        assert!(p.group_with_next(1));
+    }
+    let Row::Group {
+        group: outer,
+        members,
+        ..
+    } = &mut p.rows[1]
+    else {
+        unreachable!()
+    };
+    outer.scale = 2.;
+    outer.degrees.z = 90.;
+    let Row::Group { group: middle, .. } = &mut members[0] else {
+        unreachable!()
+    };
+    middle.scale = 0.5;
+    middle.degrees.z = -90.;
+    case
+}
+
+#[test]
+fn nested_cutters_round_trip_with_array_transforms_colors_and_disabled_siblings() {
+    let dir = tempfile::tempdir().unwrap();
+    let case = nested_drills();
+    let project = case.reopen(dir.path());
+    let recipe = project.recipe();
+    assert_eq!(
+        recipe
+            .groups
+            .iter()
+            .map(|g| (g.parent, g.range()))
+            .collect::<Vec<_>>(),
+        [(None, 1..5), (Some(0), 1..4), (Some(1), 1..3)]
+    );
+    assert_eq!(recipe.stack().expanded_len(), Ok(9));
+    let path = dir.path().join("nested.oxb");
+    export_brush_project(&project, &path, "Nested cutters").unwrap();
+    let returned = open_brush_recipes(&path).unwrap().remove(0);
+    assert!(!returned.diverged);
+    assert_eq!(returned.project, project);
+    let glb = dir.path().join("cut.glb");
+    bake_glb(&returned.project, &glb, case.name).unwrap();
+    case.check_glb(&glb);
+    let explicit = project.independent_copy().unwrap();
+    let copies = dir.path().join("copies.glb");
+    bake_glb(&explicit, &copies, case.name).unwrap();
+    assert!(std::fs::read(glb).unwrap() == std::fs::read(copies).unwrap());
 }
