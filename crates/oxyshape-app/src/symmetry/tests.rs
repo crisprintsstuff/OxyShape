@@ -152,7 +152,7 @@ fn limit_includes_legacy_mirrors_and_excludes_disabled_copies() {
     *mirror = None;
     group.symmetry = radial(Axis::Z, 12);
     members[0].primitive.symmetry = radial(Axis::Y, 12);
-    let mut extra = members[1];
+    let mut extra = members[1].clone();
     extra.primitive.enabled = false;
     members.push(extra);
     // 12 x (12 + two legacy copies) leaves room for two additional copies.

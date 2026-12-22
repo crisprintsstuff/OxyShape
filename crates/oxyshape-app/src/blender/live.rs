@@ -93,6 +93,7 @@ impl OxyShapeApp {
             || self.gesture.is_some()
             || self.viewport_drag.is_some()
             || self.bake.is_some()
+            || self.rename.is_some()
             || self.pending.is_some()
             || !self.recipes.is_empty()
             || self.references.busy()

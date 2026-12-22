@@ -3,12 +3,14 @@
 mod array;
 pub mod blender;
 mod files;
+mod names;
 mod reference;
 mod serde_fields;
 mod source;
 mod strokes;
 
 pub use array::instance_count;
+pub use names::MAX_NAME_CHARS;
 pub use oxy_mesh::sdf::{ArraySpace, LinearArray};
 pub use oxy_vdb::model::PreviewPages;
 pub use reference::{Reference, ReferenceImage, StandardView};
@@ -34,8 +36,10 @@ pub use files::{
 pub const PROJECT_EXTENSION: &str = "oxyshape";
 pub const BAKE_RESOLUTIONS: [u32; 6] = [32, 64, 128, 256, 384, 512];
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Member {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     #[serde(flatten, with = "PrimitiveDef")]
     pub primitive: Primitive,
     #[serde(
@@ -53,6 +57,7 @@ pub struct Member {
 impl From<Primitive> for Member {
     fn from(mut primitive: Primitive) -> Self {
         Self {
+            name: None,
             array: primitive.array.take(),
             primitive,
             mirror: None,
@@ -101,6 +106,8 @@ fn with_legacy_mirror(symmetry: OperandSymmetry, mirror: Option<Axis>) -> Operan
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Row {
     Shape {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
         #[serde(with = "PrimitiveDef")]
         primitive: Primitive,
         #[serde(
@@ -115,6 +122,8 @@ pub enum Row {
         style: OperandStyle,
     },
     Group {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
         #[serde(with = "GroupDef")]
         group: Group,
         members: Vec<Member>,
@@ -134,6 +143,7 @@ pub enum Row {
 impl Row {
     fn shape(mut primitive: Primitive, style: OperandStyle) -> Self {
         Self::Shape {
+            name: None,
             array: primitive.array.take(),
             primitive,
             mirror: None,
@@ -178,12 +188,14 @@ impl Default for Project {
             brush_strokes: VolumeStrokes::default(),
             rows: vec![
                 Row::Shape {
+                    name: None,
                     primitive: Primitive::new(base, Vec3::ZERO, Operation::Add),
                     array: None,
                     mirror: None,
                     style: OperandStyle::default(),
                 },
                 Row::Shape {
+                    name: None,
                     primitive: Primitive::new(
                         cutter,
                         Vec3::new(0.24, 0.0, 0.06),
@@ -288,6 +300,7 @@ impl Project {
                     mirror,
                     style,
                     array,
+                    ..
                 } => {
                     recipe.push(*primitive, *array, *mirror, *style);
                 }
@@ -297,6 +310,7 @@ impl Project {
                     mirror,
                     style,
                     array,
+                    ..
                 } => {
                     if let Some(slot) = recipe.mirrors.groups.get_mut(recipe.groups.len()) {
                         *slot = mirror.map(MirrorPlane::axis);
@@ -327,6 +341,7 @@ impl Project {
         if self.reference_bytes() > reference::PNG_BUDGET
             || !self.references.values().all(Reference::valid)
             || self.rows.len() > MAX_SHAPES
+            || !self.rows.iter().all(Row::valid_names)
             || !self.rows.iter().all(Row::arrays_on_rows_only)
             || self.shape_count() > MAX_SHAPES
         {
@@ -394,7 +409,7 @@ impl Project {
     ) -> Option<(usize, Option<usize>)> {
         let next = match (self.rows.get_mut(row)?, child) {
             (Row::Group { members, .. }, Some(index)) => {
-                let copy = *members.get(index)?;
+                let copy = members.get(index)?.clone();
                 members.insert(index + 1, copy);
                 (row, Some(index + 1))
             }
@@ -456,7 +471,7 @@ impl Project {
         let Row::Group { group, members, .. } = self.rows.get_mut(row)? else {
             return None;
         };
-        let member = *members.get(child)?;
+        let member = members.get(child)?;
         let (mut primitive, rotation) = group.transform_shape(member.primitive);
         if matches!(primitive.operation, Operation::Shell { .. }) {
             // Only thickness is meaningful for a Shell carrier.
@@ -485,13 +500,14 @@ impl Project {
         if !primitive.valid() {
             return None;
         }
+        let member = members.remove(child);
         let promoted = Row::Shape {
+            name: member.name,
             primitive,
             array: member.array,
             mirror: member.mirror,
             style: member.style,
         };
-        members.remove(child);
         if members.is_empty() {
             self.rows[row] = promoted;
             Some(row)
@@ -505,12 +521,14 @@ impl Project {
     pub fn group_with_next(&mut self, index: usize) -> bool {
         let [
             Row::Shape {
+                name: first_name,
                 primitive: first,
                 array: first_array,
                 mirror: first_mirror,
                 style: first_style,
             },
             Row::Shape {
+                name: second_name,
                 primitive: second,
                 array: second_array,
                 mirror: second_mirror,
@@ -538,6 +556,7 @@ impl Project {
         let members = vec![
             Member {
                 primitive: seed,
+                name: first_name.clone(),
                 array: *first_array,
                 mirror: *first_mirror,
                 style: OperandStyle {
@@ -547,6 +566,7 @@ impl Project {
             },
             Member {
                 primitive: *second,
+                name: second_name.clone(),
                 array: *second_array,
                 mirror: *second_mirror,
                 style: *second_style,
@@ -555,6 +575,7 @@ impl Project {
         self.rows.splice(
             index..index + 2,
             [Row::Group {
+                name: None,
                 group,
                 members,
                 array: None,

@@ -1,7 +1,9 @@
 //! Shape stack gestures. Only the release commits an edit to the document.
 
 mod groups;
+mod rename;
 pub use groups::Groups;
+pub use rename::Rename;
 
 use crate::editor::{Selection, primitive_name};
 use eframe::egui::{self, Rect, pos2, vec2};
@@ -55,7 +57,7 @@ fn array_label(name: &str, array: Option<oxyshape_core::LinearArray>) -> std::bo
     }
 }
 
-fn operation_name(operation: Operation, paint_only: bool) -> &'static str {
+fn operation_name(operation: Operation, paint_only: bool, named: bool) -> &'static str {
     if paint_only {
         return "Color only";
     }
@@ -67,6 +69,7 @@ fn operation_name(operation: Operation, paint_only: bool) -> &'static str {
         Operation::RetainedPush { .. } => "Push",
         Operation::Emboss { .. } => "Emboss",
         Operation::Engrave { .. } => "Engrave",
+        Operation::Shell { .. } if named => "Shell",
         Operation::Shell { .. } => "",
     }
 }
@@ -77,7 +80,7 @@ pub fn list(
     selected: &mut Option<Selection>,
     groups: &mut Groups,
     hovered: Option<Selection>,
-) {
+) -> bool {
     if let Some(base) = &project.source {
         ui.strong("Converted mesh")
             .on_hover_text("Fixed mesh base. Add shapes below to edit the result.");
@@ -88,7 +91,7 @@ pub fn list(
         ));
     } else if project.is_empty() {
         ui.label("Add a shape to begin.");
-        return;
+        return false;
     }
     let selection_id = ui.scope_id().with("stack_selection");
     let reveal = ui.data_mut(|data| {
@@ -96,7 +99,8 @@ pub fn list(
         data.insert_temp(selection_id, *selected);
         previous != Some(*selected)
     });
-    let targets = rows(ui, project, selected, groups);
+    let mut rename = false;
+    let targets = rows(ui, project, selected, groups, &mut rename);
     if let Some(id) = hovered {
         // Hover never expands or scrolls a group. Mark the visible header
         // when the targeted member is folded away.
@@ -140,6 +144,15 @@ pub fn list(
     {
         *selected = Some(next);
     }
+    rename
+}
+
+fn group_label(operation: Operation) -> &'static str {
+    if matches!(operation, Operation::Shell { .. }) {
+        "Shell (group)"
+    } else {
+        "Group"
+    }
 }
 
 fn rows(
@@ -147,6 +160,7 @@ fn rows(
     project: &mut Project,
     selected: &mut Option<Selection>,
     groups: &Groups,
+    rename: &mut bool,
 ) -> Vec<(Selection, Rect)> {
     // Adding a member or restoring a selection can reveal a folded group.
     if let Some(Selection(row, Some(_))) = *selected {
@@ -159,6 +173,7 @@ fn rows(
         match row {
             Row::Shape {
                 primitive,
+                name,
                 array,
                 style,
                 ..
@@ -167,30 +182,36 @@ fn rows(
                     ui,
                     selected,
                     parent,
-                    &array_label(primitive_name(primitive), *array),
-                    operation_name(primitive.operation, style.paint_only),
+                    &array_label(
+                        name.as_deref().unwrap_or_else(|| primitive_name(primitive)),
+                        *array,
+                    ),
+                    operation_name(primitive.operation, style.paint_only, name.is_some()),
                     &mut primitive.enabled,
+                    rename,
                 );
                 targets.push((parent, rect));
             }
             Row::Group {
                 group,
+                name,
                 members,
                 array,
                 ..
             } => {
-                let label = if matches!(group.operation, Operation::Shell { .. }) {
-                    "Shell (group)"
-                } else {
-                    "Group"
-                };
+                let label = name
+                    .as_deref()
+                    .unwrap_or_else(|| group_label(group.operation));
                 let collapsed = views.next().expect("group view");
                 let count = members.len();
-                let summary = if count == 1 {
-                    "1 member".to_owned()
-                } else {
-                    format!("{count} members")
-                };
+                let summary =
+                    if name.is_some() && matches!(group.operation, Operation::Shell { .. }) {
+                        format!("Shell · {count}")
+                    } else if count == 1 {
+                        "1 member".to_owned()
+                    } else {
+                        format!("{count} members")
+                    };
                 let header = ui
                     .horizontal(|ui| {
                         if groups::disclosure(ui, collapsed)
@@ -205,6 +226,7 @@ fn rows(
                             &array_label(label, *array),
                             &summary,
                             &mut group.enabled,
+                            rename,
                         )
                     })
                     .response
@@ -222,9 +244,20 @@ fn rows(
                                 ui,
                                 selected,
                                 id,
-                                &array_label(primitive_name(&member.primitive), member.array),
-                                operation_name(member.primitive.operation, member.style.paint_only),
+                                &array_label(
+                                    member
+                                        .name
+                                        .as_deref()
+                                        .unwrap_or_else(|| primitive_name(&member.primitive)),
+                                    member.array,
+                                ),
+                                operation_name(
+                                    member.primitive.operation,
+                                    member.style.paint_only,
+                                    member.name.is_some(),
+                                ),
                                 &mut member.primitive.enabled,
+                                rename,
                             );
                             targets.push((id, rect));
                         }
@@ -264,6 +297,7 @@ fn row_ui(
     name: &str,
     detail: &str,
     enabled: &mut bool,
+    rename: &mut bool,
 ) -> Rect {
     ui.push_id(("operand", id), |ui| {
         ui.horizontal(|ui| {
@@ -294,6 +328,7 @@ fn row_ui(
                 .on_hover_cursor(egui::CursorIcon::Grab)
                 .on_hover_ui(|ui| {
                     ui.strong(format!("{name}  {detail}"));
+                    ui.label("Double-click to rename (F2)");
                     ui.label(if id.1.is_some() {
                         "Drag to reorder within this group"
                     } else {
@@ -302,6 +337,7 @@ fn row_ui(
                 });
             if response.clicked() {
                 *selected = Some(id);
+                *rename = response.double_clicked();
             }
             if response.drag_started_by(egui::PointerButton::Primary) {
                 response.dnd_set_drag_payload(id);

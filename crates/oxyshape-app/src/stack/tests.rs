@@ -293,7 +293,7 @@ fn duplicate_in_place_has_one_undo_and_independent_member_controls() {
         unreachable!()
     };
     assert_eq!(members[1], members[2]);
-    let original = members[1];
+    let original = members[1].clone();
     let Shape::Spline { controls, .. } = &mut members[2].primitive.shape else {
         unreachable!()
     };
@@ -496,4 +496,19 @@ fn independent_array_groups_inherit_the_fold_and_expand_separately() {
         labels(&ctx, &mut doc).iter().filter(|t| *t == "▶").count(),
         2
     );
+}
+
+#[test]
+fn named_rows_remain_drag_targets_and_keep_their_details() {
+    let ctx = Context::default();
+    let mut project = Project::default();
+    project.rename(0, None, "Housing").unwrap();
+    project.rename(1, None, "Bore").unwrap();
+    let mut doc = Session::new(project, None, "Test".into(), false);
+    drag(&ctx, &mut doc, "Bore", "Housing", 0.0, false);
+    doc.current.project.rename(0, None, "Bracket").unwrap();
+    let labels = frame(&ctx, &mut doc, vec![]);
+    for label in ["Bracket", "2 members", "Housing", "Bore", "Subtract"] {
+        assert!(labels.iter().any(|(text, _)| text == label), "{label}");
+    }
 }

@@ -126,11 +126,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":20}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":21}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 20")
+            .contains("version 21")
     );
 }
 
@@ -149,6 +149,7 @@ fn mirrored_intersection_reopens_and_bakes_both_sides_on_each_axis() {
         let project = Project {
             rows: vec![
                 Row::Shape {
+                    name: None,
                     primitive: Primitive::new(
                         Shape::Sphere { radius: 1.3 },
                         Vec3::ZERO,
@@ -159,6 +160,7 @@ fn mirrored_intersection_reopens_and_bakes_both_sides_on_each_axis() {
                     style: Default::default(),
                 },
                 Row::Shape {
+                    name: None,
                     primitive: Primitive {
                         blend: 0.05,
                         ..Primitive::new(
@@ -224,8 +226,9 @@ fn mirror_of_a_transformed_group_preserves_the_cut_in_both_copies() {
     group.scale = 0.9;
     *mirror = Some(MirrorPlane::X);
     // A disabled child keeps its authoring settings through the file round trip.
-    let cutter = members[1];
+    let cutter = members[1].clone();
     members.push(oxyshape_core::Member {
+        name: None,
         primitive: Primitive {
             enabled: false,
             ..cutter.primitive
@@ -263,6 +266,7 @@ fn tapered_cylinders_keep_their_profile_after_save_and_glb_export() {
     for (bottom_radius, top_radius) in [(0.72, 0.0), (0.0, 0.72), (0.72, 0.28)] {
         let project = Project {
             rows: vec![Row::Shape {
+                name: None,
                 primitive: Primitive::new(
                     Shape::TaperedCylinder {
                         bottom_radius,
@@ -367,6 +371,7 @@ fn fillets_and_chamfers_keep_distinct_edge_profiles_after_reopening_and_baking()
     ] {
         let project = Project {
             rows: vec![Row::Shape {
+                name: None,
                 primitive: Primitive::new(shape, Vec3::ZERO, Operation::Add),
                 array: None,
                 mirror: None,
@@ -430,6 +435,7 @@ fn chamfer_booleans_keep_their_flat_join_after_save_and_glb_export() {
     ] {
         let operand = if operation == Operation::Intersect {
             Row::Group {
+                name: None,
                 group: Group {
                     operation,
                     blend,
@@ -443,6 +449,7 @@ fn chamfer_booleans_keep_their_flat_join_after_save_and_glb_export() {
             }
         } else {
             Row::Shape {
+                name: None,
                 primitive: Primitive {
                     operation,
                     blend,
@@ -457,6 +464,7 @@ fn chamfer_booleans_keep_their_flat_join_after_save_and_glb_export() {
         let project = Project {
             rows: vec![
                 Row::Shape {
+                    name: None,
                     primitive: base,
                     array: None,
                     mirror: None,
@@ -519,6 +527,7 @@ fn spline_sweep_preserves_controls_and_bakes_a_continuous_solid() {
     );
     let project = Project {
         rows: vec![Row::Shape {
+            name: None,
             primitive: spline,
             array: None,
             mirror: None,
@@ -566,6 +575,7 @@ fn tapered_spline_preserves_radii_in_projects_brush_recipes_and_bakes() {
     };
     let mut project = Project {
         rows: vec![Row::Shape {
+            name: None,
             primitive: Primitive::new(shape, Vec3::ZERO, Operation::Add),
             array: None,
             mirror: None,
@@ -644,6 +654,7 @@ fn color_only_operands_keep_geometry_and_export_ordered_colors_after_reopen() {
     let green = [53, 203, 100];
     let mut project = Project {
         rows: vec![Row::Shape {
+            name: None,
             primitive: base,
             array: None,
             mirror: None,
@@ -668,6 +679,7 @@ fn color_only_operands_keep_geometry_and_export_ordered_colors_after_reopen() {
         Operation::Add,
     );
     project.rows.push(Row::Group {
+        name: None,
         group: Group {
             blend: 0.1,
             ..Group::new(0, 0, Vec3::ZERO)
@@ -681,6 +693,7 @@ fn color_only_operands_keep_geometry_and_export_ordered_colors_after_reopen() {
         },
     });
     project.rows.push(Row::Shape {
+        name: None,
         primitive: Primitive::new(Shape::Sphere { radius: 0.12 }, patch.center, Operation::Add),
         array: None,
         mirror: None,
@@ -1237,7 +1250,7 @@ fn promoted_cutter_keeps_world_transform_and_style_after_reopening() {
     cutter.style.color = Some([188, 80, 132]);
     cutter.mirror = Some(MirrorPlane::X);
     let (world, orientation) = group.transform_shape(cutter.primitive);
-    let original = *cutter;
+    let original = cutter.clone();
     let trailing = project.rows[1].clone();
     assert_eq!(project.move_out(0, 1), Some(1));
     assert_eq!(project.rows[2], trailing);
@@ -1701,6 +1714,7 @@ fn editable_masks_preserve_surface_and_style_slots_across_disabled_rows() {
     };
     // Both disabled rows still occupy slots in the SDFM primitive and group arrays.
     project.rows.push(Row::Group {
+        name: None,
         group: Group {
             enabled: false,
             ..Group::new(0, 0, Vec3::ZERO)
@@ -1714,6 +1728,7 @@ fn editable_masks_preserve_surface_and_style_slots_across_disabled_rows() {
     inactive.primitive.enabled = false;
     inactive.style = mask(None);
     project.rows.push(Row::Group {
+        name: None,
         group: Group::new(0, 0, Vec3::ZERO),
         members: vec![inactive, sphere(-0.4).into()],
         array: None,
@@ -1721,6 +1736,7 @@ fn editable_masks_preserve_surface_and_style_slots_across_disabled_rows() {
         style: mask(Some([0, 0, 255])),
     });
     project.rows.push(Row::Shape {
+        name: None,
         primitive: sphere(0.4),
         array: None,
         mirror: None,

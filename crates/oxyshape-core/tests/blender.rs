@@ -120,6 +120,8 @@ fn tandem_updates_source_stack_and_one_result_across_restarts() {
         ..Project::default()
     };
     assert!(model.group_with_next(0));
+    model.rename(0, None, "Housing").unwrap();
+    model.rename(0, Some(1), "Bore").unwrap();
     let (linked, first) = pull(&model, folder, None).unwrap();
     assert_eq!(linked.rows, model.rows);
     assert_eq!(linked.source.as_ref().unwrap().0.bounds().center().x, 2.);
@@ -138,6 +140,8 @@ fn tandem_updates_source_stack_and_one_result_across_restarts() {
         unreachable!()
     };
     assert_eq!(group.center.y, 0.3);
+    assert_eq!(edited.rows[0].name(), Some("Housing"));
+    assert_eq!(members[1].name.as_deref(), Some("Bore"));
     assert!(matches!(
         members[1].primitive.shape,
         Shape::Cylinder { radius: 0.27, .. }
