@@ -7,11 +7,15 @@ or bake a mesh for sculpting.
 
 ## Testing the alpha
 
-The [0.1.0-alpha.6 notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.6.md)
-cover packages, checksums and a walkthrough for [reference images](#reference-images).
-Try [standard views](#standard-views), [collapsible groups](#organize-the-stack)
-and stacks with up to **64 shape slots**. Find the prerelease on the
+The [0.1.0-alpha.7 notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.7.md)
+cover packages and setup for the optional [Blender bridge](#blender-bridge).
+Try [tandem modeling](#tandem-modeling) with a linked source mesh or stack,
+then enable [live sync](#live-sync) to update the same Blender result
+after edits settle. Find the prerelease on the
 [Releases page](https://github.com/crisprintsstuff/OxyShape/releases).
+
+Alpha.7 keeps the alpha.6 project and OxyBrush formats. Blender is optional.
+Save the bridge add-on from **File → Blender bridge…** in OxyShape.
 
 **Use File → Save as… to keep a copy for older builds.** Alpha.5 and
 earlier cannot open projects with 17–64 slots (v18) or embedded references
