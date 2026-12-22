@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Import PNG and JPEG reference images for individual standard views.
+  Move, resize, adjust opacity and lock them for modeling. Projects
+  with images require v19. GLB and OxyBrush exports omit the images.
 - Reuse unchanged parts of the sampled preview when editing converted
   meshes and models with volume strokes. Keep separate draft and settled
   previews so switching detail levels can reuse prior work.

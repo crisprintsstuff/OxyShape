@@ -11,6 +11,7 @@ mod gizmo;
 #[cfg(target_os = "macos")]
 mod native_menu;
 mod preview;
+mod references;
 mod scale;
 mod session;
 mod spline;
@@ -37,6 +38,7 @@ use gizmo::{Gizmo, Handle};
 use preview::{Motion, Preview, Resolution};
 use session::{Session, Snapshot, file_name};
 use spline::{PointDrag, SplinePlacement, Target};
+use views::ViewExt;
 
 const APP_NAME: &str = "OxyShape";
 const ACCENT: egui::Color32 = egui::Color32::from_rgb(232, 149, 104);
@@ -58,6 +60,9 @@ enum Action {
     Frame,
     SetView(views::View),
     ToggleProjection,
+    References,
+    ReferenceView(views::View),
+    ImportReference,
     ToggleAxes,
     ToggleSymmetryGuides,
     ToggleAmbientOcclusion,
@@ -67,6 +72,7 @@ enum Action {
 }
 
 const VIEW_TOGGLES: &[(&str, Action)] = &[
+    ("Reference images", Action::References),
     ("Local gizmo axes", Action::ToggleAxes),
     ("Ambient occlusion", Action::ToggleAmbientOcclusion),
     ("Symmetry guides", Action::ToggleSymmetryGuides),
@@ -102,6 +108,7 @@ const PREVIEW_OPTIONS: &[(&str, &[(&str, Action)])] = &[
 const FILE_ACTIONS: &[(&str, Action)] = &[
     ("New", Action::New),
     ("Open…", Action::Open),
+    ("Import reference image…", Action::ImportReference),
     ("Import OxyBrush recipe…", Action::Import),
     ("Save", Action::Save),
     ("Save as…", Action::SaveAs),
@@ -119,11 +126,13 @@ const EDIT_ACTIONS: &[(&str, Action)] = &[
 enum ViewportDrag {
     Transform(Handle),
     Point(PointDrag),
+    Reference(references::Drag),
 }
 
 struct OxyShapeApp {
     doc: Session,
     preview: Preview,
+    references: references::Guides,
     gesture: Option<Snapshot>,
     viewport_drag: Option<ViewportDrag>,
     viewport_drag_cancelled: bool,
@@ -148,6 +157,7 @@ impl OxyShapeApp {
         Self {
             doc: Session::new(project, None, "Untitled".into(), false),
             preview,
+            references: Default::default(),
             gesture: None,
             viewport_drag: None,
             viewport_drag_cancelled: false,
@@ -167,6 +177,9 @@ impl OxyShapeApp {
 
     fn enabled(&self, action: Action) -> bool {
         match action {
+            Action::ImportReference => self
+                .references
+                .can_import(&self.doc.current.project, &self.preview.camera),
             Action::Undo => self.doc.can_undo(),
             Action::Redo => self.doc.can_redo(),
             Action::Duplicate => {
@@ -182,6 +195,7 @@ impl OxyShapeApp {
     fn checked(&self, action: Action) -> bool {
         match action {
             Action::SetView(view) => view.active(&self.preview.camera),
+            Action::References => self.references.open,
             Action::ToggleProjection => self.preview.camera.orthographic,
             Action::ToggleAxes => self.local_axes,
             Action::ToggleSymmetryGuides => self.symmetry_guides,
@@ -196,7 +210,12 @@ impl OxyShapeApp {
     fn request(&mut self, action: Action, ctx: &egui::Context) {
         if matches!(
             action,
-            Action::Frame | Action::SetView(_) | Action::ToggleProjection
+            Action::Frame
+                | Action::SetView(_)
+                | Action::ReferenceView(_)
+                | Action::ToggleProjection
+                | Action::References
+                | Action::ImportReference
         ) && (self.gesture.is_some()
             || self.viewport_drag.is_some()
             || egui::DragAndDrop::has_any_payload(ctx))
@@ -225,6 +244,7 @@ impl OxyShapeApp {
 
     fn replace_document(&mut self, session: Session) {
         self.doc = session;
+        self.references = Default::default();
         self.gesture = None;
         self.viewport_drag = None;
         self.preview.replace_document(&self.doc.current.project);
@@ -261,6 +281,15 @@ impl OxyShapeApp {
                         }
                         Err(error) => self.status = Err(error),
                     }
+                }
+            }
+            Action::References => {
+                self.references.open = !self.references.open;
+                ctx.request_repaint();
+            }
+            Action::ImportReference => {
+                if self.enabled(action) {
+                    self.references.import(ctx, &self.preview.camera);
                 }
             }
             Action::Import => {
@@ -306,7 +335,10 @@ impl OxyShapeApp {
                 self.preview.frame(&self.doc.current.project);
                 ctx.request_repaint();
             }
-            Action::SetView(view) => {
+            Action::SetView(view) | Action::ReferenceView(view) => {
+                if matches!(action, Action::ReferenceView(_)) {
+                    self.preview.camera.orthographic = true;
+                }
                 view.apply(&mut self.preview.camera);
                 self.preview.redraw();
                 ctx.request_repaint();
@@ -726,7 +758,7 @@ impl OxyShapeApp {
                 .native_menu
                 .get_or_insert_with(|| native_menu::NativeMenu::install(ctx.clone()));
             for action in native.chosen() {
-                if self.pending.is_none() && self.recipes.is_empty() {
+                if self.pending.is_none() && self.recipes.is_empty() && !self.references.busy() {
                     next = Some(action);
                 }
             }
@@ -815,10 +847,17 @@ impl OxyShapeApp {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.text_edit_focused() || self.pending.is_some() || !self.recipes.is_empty() {
+        if self.references.busy()
+            || ctx.text_edit_focused()
+            || self.pending.is_some()
+            || !self.recipes.is_empty()
+        {
             return;
         }
         if self.viewport_drag.is_none()
+            && !self
+                .references
+                .editing(&self.doc.current.project, &self.preview.camera)
             && let Some(spline) = self.spline_for()
             && let Some(index) = spline.point_shortcut(ctx)
         {
@@ -899,9 +938,11 @@ impl eframe::App for OxyShapeApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| self.viewport(ui));
-        if let Some(action) = menu.or(panel) {
+        let reference = self.reference_window(&ctx);
+        if let Some(action) = menu.or(panel).or(reference) {
             self.request(action, &ctx);
         }
+        self.poll_reference(&ctx);
         self.dialogs(&ctx);
     }
 }
@@ -910,10 +951,20 @@ impl OxyShapeApp {
     fn viewport(&mut self, ui: &mut egui::Ui) {
         let (rect, response) =
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+        self.references.viewport = rect;
         let delta = response.drag_delta();
         let mut navigated = false;
         if !self.viewport_drag_cancelled && response.drag_started_by(egui::PointerButton::Primary) {
             self.viewport_drag = ui.input(|i| i.pointer.press_origin()).and_then(|pointer| {
+                if self
+                    .references
+                    .editing(&self.doc.current.project, &self.preview.camera)
+                {
+                    return self
+                        .references
+                        .hit(&self.doc.current.project, &self.preview.camera, pointer)
+                        .map(ViewportDrag::Reference);
+                }
                 self.spline_for()
                     .and_then(|spline| {
                         spline.drag(
@@ -939,24 +990,27 @@ impl OxyShapeApp {
         }
         let primary = response.dragged_by(egui::PointerButton::Primary);
         if primary && let Some(drag) = self.viewport_drag {
-            if let (Some(before), Some(delta)) = (&self.gesture, response.total_drag_delta())
-                && let Some(selected) = before.selected
-            {
+            if let (Some(before), Some(delta)) = (&self.gesture, response.total_drag_delta()) {
                 let mut project = before.project.clone();
-                let valid = match drag {
-                    ViewportDrag::Transform(handle) => handle.transform(
+                let model_edit = match (drag, before.selected) {
+                    (ViewportDrag::Reference(drag), _) => {
+                        drag.apply(&before.project, &mut self.doc.current.project, delta);
+                        false
+                    }
+                    (ViewportDrag::Transform(handle), Some(selected)) => handle.transform(
                         &mut project,
                         selected,
                         delta,
                         self.local_axes,
                         ui.input(|i| i.modifiers.shift),
                     ),
-                    ViewportDrag::Point(point) => {
+                    (ViewportDrag::Point(point), Some(selected)) => {
                         point.apply(&mut project, selected, delta);
                         true
                     }
+                    (_, None) => false,
                 };
-                if valid && project != self.doc.current.project {
+                if model_edit && project != self.doc.current.project {
                     self.doc.current.project = project;
                     self.preview.change();
                     self.preview.edit_motion();
@@ -989,6 +1043,14 @@ impl OxyShapeApp {
             self.preview.motion();
         }
         self.preview.show(ui, rect, &self.doc.current.project);
+        if self.references.paint(
+            ui,
+            &self.doc.current.project,
+            &self.preview.camera,
+            &response,
+        ) {
+            return;
+        }
         if self.symmetry_guides {
             symmetry::paint(ui.painter(), rect, &self.preview.camera, &self.doc.current);
         }

@@ -27,6 +27,8 @@ const MESH_SOURCE_VERSION: u32 = 15;
 const VOLUME_STROKE_VERSION: u32 = 16;
 const ARRAY_VERSION: u32 = 17;
 const LARGE_STACK_VERSION: u32 = 18;
+const REFERENCE_VERSION: u32 = 19;
+const MAX_FILE_BYTES: u64 = MAX_SOURCE_BYTES + crate::reference::PNG_BUDGET as u64 / 3 * 4 + 4096;
 const LEGACY_SLOTS: usize = 16;
 // Compact JSON for up to 250k positions and 250k indexed triangles.
 const MAX_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
@@ -34,13 +36,20 @@ const MAX_PROJECT_BYTES: u64 = 128 * 1024;
 const MAX_LARGE_PROJECT_BYTES: u64 = 4 * MAX_PROJECT_BYTES;
 
 fn file_limit(project: &Project) -> u64 {
-    if project.requires_sampling() {
+    let base = if project.requires_sampling() {
         MAX_SOURCE_BYTES
     } else if project.shape_count() > LEGACY_SLOTS {
         MAX_LARGE_PROJECT_BYTES
     } else {
         MAX_PROJECT_BYTES
-    }
+    };
+    // Retain the existing model allowance. Only the actual base64 payload
+    // and a small amount of per-view metadata increase the limit.
+    base + project
+        .references
+        .values()
+        .map(|r| r.image.bytes().div_ceil(3) as u64 * 4 + 512)
+        .sum::<u64>()
 }
 
 #[derive(Serialize, Deserialize)]
@@ -52,18 +61,20 @@ struct ProjectFile {
 pub fn open_project(path: &Path) -> Result<Project, String> {
     let file = File::open(path).map_err(|error| error.to_string())?;
     let mut bytes = Vec::new();
-    file.take(MAX_SOURCE_BYTES + 1)
+    file.take(MAX_FILE_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| error.to_string())?;
-    if bytes.len() as u64 > MAX_SOURCE_BYTES {
+    if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err("The OxyShape file exceeds the project size limit.".into());
     }
     let header: VersionHeader =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    if bytes.len() as u64 > MAX_PROJECT_BYTES && header.version < MESH_SOURCE_VERSION {
+    if (bytes.len() as u64 > MAX_PROJECT_BYTES && header.version < MESH_SOURCE_VERSION)
+        || (bytes.len() as u64 > MAX_SOURCE_BYTES && header.version < REFERENCE_VERSION)
+    {
         return Err("The OxyShape file exceeds the project size limit.".into());
     }
-    if !(BASE_VERSION..=LARGE_STACK_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=REFERENCE_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -82,6 +93,9 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     if file.version == LARGE_STACK_VERSION && file.project.shape_count() <= LEGACY_SLOTS {
         return Err("Version 18 requires more than 16 shape slots.".into());
     }
+    if file.version == REFERENCE_VERSION && file.project.references.is_empty() {
+        return Err("Version 19 requires a reference image.".into());
+    }
     if bytes.len() as u64 > file_limit(&file.project) {
         return Err("The OxyShape file exceeds the project size limit.".into());
     }
@@ -96,6 +110,9 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
 }
 
 fn project_version(project: &Project) -> u32 {
+    if !project.references.is_empty() {
+        return REFERENCE_VERSION;
+    }
     if project.shape_count() > LEGACY_SLOTS {
         return LARGE_STACK_VERSION;
     }
@@ -284,6 +301,7 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
         }
         rows.extend((after..stack.primitives.len()).map(shape));
         let project = Project {
+            references: Default::default(),
             source: model.source.clone().map(MeshBase),
             brush_strokes: VolumeStrokes::new(model.brush_strokes.clone())?,
             rows,
@@ -543,8 +561,7 @@ pub fn bake_brush_link(project: &Project, name: &str) -> Result<BrushLink, Strin
 }
 
 fn validate(project: &Project) -> Result<(), String> {
-    project
-        .valid()
-        .then_some(())
-        .ok_or_else(|| "One or more SDF shapes, groups, or bake settings are invalid.".into())
+    project.valid().then_some(()).ok_or_else(|| {
+        "One or more SDF shapes, groups, references, or bake settings are invalid.".into()
+    })
 }

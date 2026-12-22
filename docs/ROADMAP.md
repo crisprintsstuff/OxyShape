@@ -61,9 +61,9 @@ axis or show an isometric view. Toggle perspective and orthographic
 projection without losing the current framing at the target.
 [Camera controls](rfcs/0016-standard-views.md)
 
-Next, import reference images for individual views. Let the artist
-position and scale each image, adjust opacity and lock it while modeling.
-Keep references out of the baked mesh.
+[Reference images](../README.md#reference-images) align drawings with
+individual orthographic views. Position, resize, fade and lock each
+image while modeling. [Placement and file format](rfcs/0018-reference-images.md)
 
 ## Stack editing
 
