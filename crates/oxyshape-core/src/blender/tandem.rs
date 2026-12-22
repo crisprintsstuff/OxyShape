@@ -1,6 +1,6 @@
 //! The Blender source and the OxyShape result travel separately. A reply
 //! belongs to one source revision, never to a filename or object name alone.
-use std::path::Path;
+use std::{fs, io::Read, path::Path};
 
 use serde::{Deserialize, Serialize};
 
@@ -47,6 +47,13 @@ pub struct Link {
     source: Option<MeshBase>,
 }
 
+/// A worker can prepare a result, but only the still-active editor may publish it.
+pub struct Prepared {
+    ticket: Ticket,
+    bytes: Vec<u8>,
+    count: usize,
+}
+
 impl Link {
     pub fn id(&self) -> &str {
         &self.ticket.link[..8]
@@ -57,6 +64,11 @@ impl Link {
     }
 
     pub fn publish(&self, project: &Project, folder: &Path) -> Result<usize, String> {
+        let packet = self.prepare(project)?;
+        self.commit(packet, folder)
+    }
+
+    pub fn prepare(&self, project: &Project) -> Result<Prepared, String> {
         if self.source.is_some() && self.source != project.source {
             return Err("The linked base has changed. Pull the Blender source again.".into());
         }
@@ -74,13 +86,52 @@ impl Link {
         bytes.extend((json.len() as u32).to_le_bytes());
         bytes.extend(json);
         bytes.extend(mesh);
-        // Check again after a slow contour. Blender also checks on receipt.
-        if read_request(folder)?.0.ticket != self.ticket {
+        Ok(Prepared {
+            ticket: self.ticket.clone(),
+            bytes,
+            count,
+        })
+    }
+
+    /// Check the small request envelope without converting a mesh on every poll.
+    pub fn changed(&self, folder: &Path) -> Result<bool, String> {
+        #[derive(Deserialize)]
+        struct Envelope {
+            ticket: Ticket,
+        }
+        let path = folder.join(REQUEST);
+        let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+        if !meta.is_file() || meta.len() > (HEADER + MAX_JSON + LIMIT) as u64 {
+            return Err("Invalid tandem source file.".into());
+        }
+        let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
+        let mut header = [0; HEADER];
+        file.read_exact(&mut header).map_err(|e| e.to_string())?;
+        let len = json_len(&header)?;
+        let mut json = vec![0; len];
+        file.read_exact(&mut json).map_err(|e| e.to_string())?;
+        let envelope: Envelope = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
+        Ok(envelope.ticket != self.ticket)
+    }
+
+    pub fn commit(&self, packet: Prepared, folder: &Path) -> Result<usize, String> {
+        if packet.ticket != self.ticket || self.changed(folder)? {
             return Err("Blender sent another revision. Pull the latest changes first.".into());
         }
-        write_slot(&folder.join(RESULT), &bytes).map_err(|e| e.to_string())?;
-        Ok(count)
+        write_slot(&folder.join(RESULT), &packet.bytes).map_err(|e| e.to_string())?;
+        Ok(packet.count)
     }
+}
+
+fn json_len(bytes: &[u8]) -> Result<usize, String> {
+    if bytes.len() < HEADER || !bytes.starts_with(INPUT) {
+        return Err("Unsupported Blender tandem request.".into());
+    }
+    let len = u32::from_le_bytes(bytes[8..HEADER].try_into().unwrap()) as usize;
+    if len > MAX_JSON {
+        return Err("Invalid tandem request length.".into());
+    }
+    Ok(len)
 }
 
 fn read_request(folder: &Path) -> Result<(Request, Option<MeshBase>), String> {
@@ -89,11 +140,8 @@ fn read_request(folder: &Path) -> Result<(Request, Option<MeshBase>), String> {
         return Err("Start a tandem link in Blender in this folder first.".into());
     }
     let bytes = read_slot(&path, HEADER + MAX_JSON + LIMIT)?;
-    if bytes.len() < HEADER || !bytes.starts_with(INPUT) {
-        return Err("Unsupported Blender tandem request.".into());
-    }
-    let len = u32::from_le_bytes(bytes[8..HEADER].try_into().unwrap()) as usize;
-    if len > MAX_JSON || HEADER + len > bytes.len() {
+    let len = json_len(&bytes)?;
+    if HEADER + len > bytes.len() {
         return Err("Invalid tandem request length.".into());
     }
     let (json, mesh) = bytes[HEADER..].split_at(len);
@@ -127,8 +175,8 @@ pub fn pull(
         return Err("This folder contains a different Blender link. Disconnect first.".into());
     }
     let mut next = project.clone();
-    if let Some(base) = &source {
-        next.source = Some(base.clone());
+    if source.is_some() && source != next.source {
+        next.source = source.clone();
     }
     if let Some(edits) = request.edits
         && current.is_none_or(|link| link.ticket != ticket)
@@ -192,6 +240,31 @@ mod tests {
         assert_eq!(pull(&local, folder, Some(&second)).unwrap().0, local);
         request(folder, "b", "3", json!(null));
         assert!(pull(&project, folder, Some(&second)).is_err());
+    }
+
+    #[test]
+    fn late_worker_cannot_publish_into_a_new_revision_or_another_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        let project = Project {
+            bake_resolution: 32,
+            ..Project::default()
+        };
+        request(folder, "a", "1", json!(null));
+        let (_, link) = pull(&project, folder, None).unwrap();
+        assert!(!link.changed(folder).unwrap());
+        let stale = link.prepare(&project).unwrap();
+        assert!(!folder.join(RESULT).exists());
+        request(folder, "a", "2", json!(null));
+        assert!(link.changed(folder).unwrap());
+        let (_, next) = pull(&project, folder, Some(&link)).unwrap();
+        assert!(next.commit(stale, folder).is_err());
+        let newer = next.prepare(&project).unwrap();
+        request(folder, "b", "2", json!(null));
+        assert!(next.commit(newer, folder).is_err());
+        assert!(!folder.join(RESULT).exists());
+        fs::write(folder.join(REQUEST), b"partial").unwrap();
+        assert!(next.changed(folder).is_err());
     }
 
     #[test]

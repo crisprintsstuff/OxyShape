@@ -159,3 +159,10 @@ fn tandem_updates_source_stack_and_one_result_across_restarts() {
         matches!(&modified.rows[1], Row::Shape {primitive, ..} if primitive.operation == Operation::Intersect)
     );
 }
+
+#[test]
+#[ignore = "requires Blender 4.2+ on PATH"]
+fn live_sync_coalesces_edits_and_pauses_on_conflicts() {
+    let dir = tempfile::tempdir().unwrap();
+    blender_test(dir.path(), "check_live.py", "live");
+}

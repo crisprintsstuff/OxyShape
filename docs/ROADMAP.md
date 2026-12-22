@@ -19,6 +19,10 @@ dense stacks, thin cuts, complex blends and Shell. Record bake time separately.
 
 ## Optional Blender bridge
 
+[Enable live sync](../README.md#live-sync) for an existing tandem link.
+Send settled edits from Blender and OxyShape and refresh one result
+object. [Scheduling and conflict handling](rfcs/0021-blender-live-sync.md)
+
 [Link a source and result](../README.md#tandem-modeling) for repeated
 updates. Edit existing shape, cutter and group parameters in Blender.
 Keep the full recipe in OxyShape. [Tandem modeling](rfcs/0020-blender-tandem.md)

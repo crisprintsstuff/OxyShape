@@ -183,14 +183,17 @@ use the same optional add-on and a private local folder.
 1. In OxyShape choose **File → Blender bridge… → Save Blender add-on…**.
    Keep the filename `oxyshape_bridge.py`. In Blender go to **Edit →
    Preferences → Add-ons**, open the top-right menu, choose **Install
-   from Disk…** and enable **OxyShape Bridge**. For tandem mode install
-   add-on **1.1.0** from this build. If upgrading, save the script in a fresh
+   from Disk…** and enable **OxyShape Bridge**. For live sync install
+   add-on **1.2.0** from this build. If upgrading, save the script in a fresh
    folder and reinstall it in Blender.
 2. In Blender's 3D Viewport press **N** and open **OxyShape**. Choose the
    same private folder here and in OxyShape. Choose it again after restarting.
    Use one private folder per pair. Wait for each send to finish.
 
 #### Tandem modeling
+
+Follow the manual steps below or turn on [live sync](#live-sync) after
+the first pull.
 
 1. In Blender Object Mode choose **Link active mesh** to use the active
    mesh and its modifiers as a base. Start with **File → New** in OxyShape
@@ -219,6 +222,30 @@ Save both files. The `.blend` stores the source and result links, and the
 choose the same folder, send changes and pull again. **Disconnect** in
 OxyShape and **Unlink** in Blender leave the model and objects intact.
 [Link behavior and limits](docs/rfcs/0020-blender-tandem.md)
+
+#### Live sync
+
+1. In Blender choose **Link active mesh** or **Link stack only**. In
+   OxyShape choose **Pull changes**. Check the link ID in both apps.
+2. In Blender Object Mode choose **Start live sync**. In OxyShape enable
+   **Live sync** in **File → Blender bridge…**. You can close the bridge
+   panel and continue modeling.
+3. Move a cutter in OxyShape, then change its radius in Blender. Changes
+   travel automatically after a short pause. Edit the original Blender
+   mesh and return to Object Mode to update the base. OxyShape reapplies
+   the stack and refreshes the same result object.
+
+Allow time for each bake. Try **Mesh bake → Resolution → 64** for faster
+iteration. Restore your preferred resolution for the final result. Keep
+both apps running and the OxyShape window visible.
+
+Choose **Stop live sync** in each app to go back to manual updates.
+Each switch controls its own app. Undo and redo pause synchronization
+locally. If the stack changes in both apps or the generated mesh has
+local edits, check the messages before restarting. Use the manual
+[conflict and copy controls](#tandem-modeling) to keep the version you
+want. Live sync never saves either document. Reconnect and enable it
+again after reopening. [Details](docs/rfcs/0021-blender-live-sync.md)
 
 #### Independent copies
 

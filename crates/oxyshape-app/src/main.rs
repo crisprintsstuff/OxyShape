@@ -252,7 +252,7 @@ impl OxyShapeApp {
     }
 
     fn replace_document(&mut self, session: Session) {
-        self.blender.link = None;
+        self.blender.disconnect();
         self.doc = session;
         self.references = Default::default();
         self.gesture = None;
@@ -333,6 +333,9 @@ impl OxyShapeApp {
                 } else {
                     self.doc.redo()
                 };
+                if changed && self.blender.stop_live() {
+                    self.status = Ok("Live sync paused for history changes.".into());
+                }
                 if sampled != self.doc.current.project.requires_sampling() {
                     self.preview.replace_document(&self.doc.current.project);
                 } else if changed {
@@ -950,17 +953,23 @@ impl eframe::App for OxyShapeApp {
         self.shortcuts(&ctx);
         let menu = egui::Panel::top("menu").show(ui, |ui| self.menus(ui)).inner;
         egui::Panel::bottom("status").show(ui, |ui| {
-            ui.horizontal(|ui| match &self.status {
-                Ok(status) if !status.is_empty() => {
-                    ui.label(status);
+            ui.horizontal(|ui| {
+                if self.blender.syncing() && ui.button("Stop live sync").clicked() {
+                    self.blender.stop_live();
+                    self.status = Ok("Live sync stopped.".into());
                 }
-                Err(error) => {
-                    ui.colored_label(egui::Color32::LIGHT_RED, error);
-                }
-                Ok(_) => {
-                    ui.label(
-                        "Drag to orbit · Middle or right drag to pan · Wheel to zoom · F to frame",
-                    );
+                match &self.status {
+                    Ok(status) if !status.is_empty() => {
+                        ui.label(status);
+                    }
+                    Err(error) => {
+                        ui.colored_label(egui::Color32::LIGHT_RED, error);
+                    }
+                    Ok(_) => {
+                        ui.label(
+                            "Drag to orbit · Middle or right drag to pan · Wheel to zoom · F to frame",
+                        );
+                    }
                 }
             });
         });
@@ -977,6 +986,7 @@ impl eframe::App for OxyShapeApp {
             self.request(action, &ctx);
         }
         self.blender_window(&ctx);
+        self.poll_live(&ctx);
         self.poll_reference(&ctx);
         self.dialogs(&ctx);
     }
