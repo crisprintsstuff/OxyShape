@@ -130,11 +130,8 @@ impl SelectionSet {
             let Some(row) = rows.get(id.index()) else {
                 return false;
             };
-            let group = matches!(row, Row::Group { .. });
             rows.insert(id.index() + 1, row.clone());
-            if group {
-                groups.copy_after(project, id, 1);
-            }
+            groups.copy_after(project, id, 1);
         }
         if !project.valid() {
             return false;
@@ -145,6 +142,9 @@ impl SelectionSet {
     }
 
     pub fn delete(&mut self, project: &mut Project, groups: &mut Groups) {
+        if groups.locks(project).blocks(self) {
+            return;
+        }
         let mut next = None;
         for id in self.ordered().into_iter().rev() {
             next = editor::remove(project, groups, id);
@@ -173,7 +173,7 @@ impl SelectionSet {
     }
 
     pub fn group(&mut self, p: &mut Project, groups: &mut Groups) -> bool {
-        if !self.can_group(p) {
+        if !self.can_group(p) || groups.locks(p).blocks(self) {
             return false;
         }
         let ids = self.ordered();

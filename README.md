@@ -126,6 +126,29 @@ OxyShape opens the selected row's parent groups and scrolls to it.
 Press **Shift+F** to frame visible geometry. **Escape** cancels without
 changing selection or folds. Each array source appears once.
 
+### Isolate and lock rows
+
+Select one or more shapes or groups and press **I**, click **Isolate**
+below the stack or choose **View → Isolate selection**. Select a cutter
+or color mask to see its volume as a solid. Select the whole group to
+see the cuts and blends inside it. Use [Find](#find-in-stack) to switch
+the isolated view to another row. Press **I** again or click **Show all**
+to return to the full model.
+
+![Isolated Front group with its cut intact and its members locked](docs/images/isolate-lock.png)
+
+**Lock** protects the selected rows from edits. A group lock covers its
+members. A locked member also prevents changing the parent group, but
+you can still work on its siblings. Select the orange padlock row and
+click **Unlock**, or use **Unlock all**. Locked rows remain selectable
+for inspection and framing.
+
+Isolation hides the converted mesh base and volume strokes. Clearing
+the selection or selecting only disabled rows or Shell steps ends it.
+Saves, bakes and exports always use the full project. Both controls
+reset when you open a project and leave undo history intact. Unlock
+all rows before pulling stack edits from Blender.
+
 ### Organize the stack
 
 - Double-click a shape, group or member in the stack to rename it.

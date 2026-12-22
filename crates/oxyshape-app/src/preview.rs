@@ -3,7 +3,7 @@ mod sampled;
 
 use std::time::{Duration, Instant};
 
-use crate::{editor::Selection, picking::Scene};
+use crate::{editor::Selection, picking::Scene, selection::SelectionSet};
 use eframe::{
     egui,
     egui_wgpu::{RenderState, wgpu},
@@ -111,6 +111,7 @@ pub struct Preview {
     // None means the scene changed. Camera-only redraws can reuse the uploaded stack.
     scene_interactive: Option<bool>,
     picker: Option<Box<Scene>>,
+    isolated: Option<SelectionSet>,
     sampler: sampled::Sampler,
     pages: pages::Pages,
     message: Option<String>,
@@ -133,6 +134,7 @@ impl Preview {
             quality: Quality::default(),
             scene_interactive: None,
             picker: None,
+            isolated: None,
             sampler: sampled::Sampler::default(),
             pages: pages::Pages::default(),
             message: None,
@@ -154,12 +156,29 @@ impl Preview {
     }
 
     pub fn replace_document(&mut self, project: &Project) {
+        self.isolated = None;
+        self.reset_scene();
+        self.frame(project);
+    }
+
+    // Drop sampled pages and in-flight jobs when switching between a mesh
+    // base and isolated analytic shapes. Keep the user's camera untouched.
+    pub fn isolation(&mut self, selection: Option<&SelectionSet>) {
+        if self.isolated.as_ref() != selection {
+            if self.isolated.is_some() != selection.is_some() {
+                self.reset_scene();
+            }
+            self.isolated = selection.cloned();
+            self.change();
+        }
+    }
+
+    fn reset_scene(&mut self) {
         self.renderer.set_sdf_preview(&self.state.device, None);
         self.renderer.retain(|_| false);
         self.sampler.invalidate();
         self.pages = pages::Pages::default();
         self.message = None;
-        self.frame(project);
     }
 
     pub fn frame(&mut self, project: &Project) {

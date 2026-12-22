@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- [Isolate and lock rows](README.md#isolate-and-lock-rows). Press I
+  to inspect selected shapes or groups, including individual cutters.
+  Lock rows against accidental edits while you work on the rest.
 - [Select multiple shapes and groups](README.md#edit-several-rows-together)
   with Ctrl-click or Command-click. Shift-click a stack range, move,
   rotate or uniformly scale the selection, and duplicate, enable,

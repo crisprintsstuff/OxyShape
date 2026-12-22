@@ -15,8 +15,15 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    pub fn protected(&self) -> bool {
+        self.groups.locks(&self.project).blocks(&self.selected)
+    }
+
     pub fn duplicated(&self) -> Option<Self> {
         self.selected.active()?;
+        if self.protected() {
+            return None;
+        }
         let mut next = self.clone();
         next.selected
             .duplicate_into(&mut next.project, &mut next.groups)

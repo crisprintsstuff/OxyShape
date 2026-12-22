@@ -117,6 +117,10 @@ impl NativeMenu {
             }
         }
         for (item, action) in &self.checks {
+            let enabled = app.enabled(*action);
+            if item.is_enabled() != enabled {
+                item.set_enabled(enabled);
+            }
             let checked = app.checked(*action);
             if item.is_checked() != checked {
                 item.set_checked(checked);

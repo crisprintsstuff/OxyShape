@@ -21,6 +21,9 @@ pub struct Rename {
 
 impl Rename {
     pub fn start(snapshot: &Snapshot) -> Option<Self> {
+        if snapshot.protected() {
+            return None;
+        }
         let target = snapshot.selected.single()?;
         let (automatic, name) = match target.get(&snapshot.project)? {
             Row::Shape {
