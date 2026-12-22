@@ -174,6 +174,37 @@ launch leaves a separate `oxyshape-*` folder in the system temporary directory
 so an existing window can read it. You can remove that folder after closing
 the linked document.
 
+### Blender bridge
+
+Exchange a mesh copy in either direction with Blender 4.2 or later.
+Both originals stay open. The bridge is optional and uses a local folder.
+
+1. In OxyShape choose **File → Blender bridge… → Save Blender add-on…**.
+   Keep the filename `oxyshape_bridge.py`. In Blender go to **Edit →
+   Preferences → Add-ons**, open the top-right menu, choose **Install
+   from Disk…** and enable **OxyShape Bridge**.
+2. In Blender's 3D Viewport press **N** and open **OxyShape**. Choose the
+   same private folder here and in OxyShape. Choose it again after restarting.
+   Each send replaces the previous transfer in that direction. Wait for
+   the send to finish before receiving. You can delete both `.oxybridge`
+   files after receiving.
+3. **From OxyShape** choose **Send to Blender**. In Blender's Object Mode
+   choose **Receive from OxyShape**. A new active object appears at the
+   same world position. Baked colors are available as an **OxyShape**
+   point color attribute. Hide overlapping originals to inspect the result.
+4. **From Blender** select a closed mesh in Object Mode and choose **Send
+   to OxyShape**. In OxyShape choose **Receive from Blender**. A new window
+   opens with the evaluated mesh as a [fixed base](#edit-a-converted-mesh).
+   Add a cutter, save a new `.oxyshape` project and send back to Blender.
+   You can start with either app.
+
+Use up to 250,000 vertices and 250,000 triangles. Reduce **Mesh bake →
+Resolution** or Blender modifier detail as needed. One Blender unit equals
+one OxyShape unit. World transforms and modifiers are baked into geometry.
+Blender sends geometry only. Keep the original for UVs, materials, rigging
+and modifiers. Keep the original OxyShape project for its SDF stack.
+[Bridge format and checks](docs/rfcs/0019-blender-bridge.md)
+
 ### Emboss and Engrave
 
 Select the **Cylinder** in the starter model and choose **Emboss** to raise

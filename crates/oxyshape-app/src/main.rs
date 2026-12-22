@@ -5,6 +5,7 @@
 
 mod array;
 mod bake;
+mod blender;
 mod cutters;
 mod editor;
 mod gizmo;
@@ -54,6 +55,8 @@ enum Action {
     ExportBrush,
     Bake,
     Send,
+    Blender,
+    SendBlender,
     Undo,
     Redo,
     Duplicate,
@@ -115,6 +118,7 @@ const FILE_ACTIONS: &[(&str, Action)] = &[
     ("Export editable OxyBrush project…", Action::ExportBrush),
     ("Bake mesh for OxyBrush…", Action::Bake),
     ("Send to OxyBrush", Action::Send),
+    ("Blender bridge…", Action::Blender),
 ];
 const EDIT_ACTIONS: &[(&str, Action)] = &[
     ("Undo", Action::Undo),
@@ -141,6 +145,7 @@ struct OxyShapeApp {
     outlines: Outlines,
     pending: Option<Action>,
     recipes: Vec<BrushRecipe>,
+    blender: blender::Bridge,
     brush_path: Option<PathBuf>,
     bake: Option<mpsc::Receiver<Result<BakeOutput, String>>>,
     status: Result<String, String>,
@@ -166,6 +171,7 @@ impl OxyShapeApp {
             outlines: Outlines::Selected,
             pending: None,
             recipes: Vec::new(),
+            blender: Default::default(),
             brush_path: std::env::var_os("OXYBRUSH_PATH").map(PathBuf::from),
             bake: None,
             status: Ok(String::new()),
@@ -185,7 +191,7 @@ impl OxyShapeApp {
             Action::Duplicate => {
                 self.viewport_drag.is_none() && self.doc.current.duplicated().is_some()
             }
-            Action::Bake | Action::Send | Action::ExportBrush => {
+            Action::Bake | Action::Send | Action::SendBlender | Action::ExportBrush => {
                 self.bake.is_none() && !self.doc.current.project.is_empty()
             }
             _ => true,
@@ -283,6 +289,7 @@ impl OxyShapeApp {
                     }
                 }
             }
+            Action::Blender => self.blender.open = true,
             Action::References => {
                 self.references.open = !self.references.open;
                 ctx.request_repaint();
@@ -310,7 +317,9 @@ impl OxyShapeApp {
             Action::Save | Action::SaveAs => {
                 self.save(matches!(action, Action::SaveAs));
             }
-            Action::Bake | Action::Send | Action::ExportBrush => self.bake(ctx, action),
+            Action::Bake | Action::Send | Action::SendBlender | Action::ExportBrush => {
+                self.bake(ctx, action)
+            }
             Action::Undo => {
                 if self.doc.undo() {
                     self.preview.change();
@@ -395,7 +404,12 @@ impl OxyShapeApp {
             return;
         }
         let project = self.doc.current.project.clone();
-        let target = if matches!(action, Action::Send) {
+        let target = if matches!(action, Action::SendBlender) {
+            let Some(folder) = self.blender.folder.clone() else {
+                return;
+            };
+            Ok(BakeTarget::Blender(folder))
+        } else if matches!(action, Action::Send) {
             let Some(path) = self.brush_path.take().or_else(bake::pick_oxybrush) else {
                 return;
             };
@@ -456,6 +470,9 @@ impl OxyShapeApp {
             match bake.try_recv() {
                 Ok(result) => {
                     self.status = result.map(|output| match output {
+                        BakeOutput::Blender(count) => format!(
+                            "Sent {count} triangles. In Blender’s OxyShape sidebar, choose Receive from OxyShape."
+                        ),
                         BakeOutput::Glb(count) => format!(
                             "Baked {count} triangles. In OxyBrush, choose File → Import mesh as piece…"
                         ),
@@ -942,6 +959,7 @@ impl eframe::App for OxyShapeApp {
         if let Some(action) = menu.or(panel).or(reference) {
             self.request(action, &ctx);
         }
+        self.blender_window(&ctx);
         self.poll_reference(&ctx);
         self.dialogs(&ctx);
     }
@@ -1175,7 +1193,9 @@ fn main() -> eframe::Result<()> {
                 .wgpu_render_state
                 .clone()
                 .ok_or("OxyShape needs a WGPU render device.")?;
-            Ok(Box::new(OxyShapeApp::new(state)))
+            let mut app = OxyShapeApp::new(state);
+            app.open_blender_input();
+            Ok(Box::new(app))
         }),
     )
 }
