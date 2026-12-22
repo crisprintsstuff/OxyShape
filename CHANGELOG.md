@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.1.0-alpha.7](docs/releases/v0.1.0-alpha.7.md)
+
 - Enable [live sync](README.md#live-sync) with Blender add-on 1.2.0
   to exchange mesh and stack changes automatically after edits settle.
   Updates pause locally on undo, redo or conflicts.

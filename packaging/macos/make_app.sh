@@ -54,5 +54,16 @@ codesign --force --sign - "$bundle"
 codesign --verify --strict "$bundle"
 test "$("$executable" --version)" = "OxyShape $version"
 ln -sfn /Applications dist/macos/Applications
-hdiutil create -ov -volname OxyShape -srcfolder dist/macos -format UDZO \
-  "dist/OxyShape-$version-macos-universal.dmg"
+dmg="dist/OxyShape-$version-macos-universal.dmg"
+# On hosted runners hdiutil can temporarily report "Resource busy".
+for attempt in 1 2 3 4 5; do
+  if hdiutil create -ov -volname OxyShape -srcfolder dist/macos -format UDZO "$dmg" &&
+     hdiutil verify "$dmg"; then
+    exit 0
+  fi
+  if (( attempt < 5 )); then
+    echo "DMG attempt $attempt failed. Retrying in $((attempt * 5)) seconds." >&2
+    sleep $((attempt * 5))
+  fi
+done
+exit 1
