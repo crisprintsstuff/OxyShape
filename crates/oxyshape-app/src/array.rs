@@ -108,7 +108,7 @@ mod tests {
             space: ArraySpace::World,
         });
         let mut doc = Session::new(p.clone(), None, "Array".into(), false);
-        doc.current.selected = Some(Selection::new(1, None));
+        doc.current.selected = Some(Selection::new(1, None)).into();
         let before = doc.current.clone();
         assert!(doc.current.project.make_independent(1, None));
         doc.record(before);
@@ -117,7 +117,7 @@ mod tests {
         assert_eq!(doc.current.project, p);
         assert!(!doc.dirty());
         assert!(doc.redo());
-        assert_eq!(doc.current.selected, Some(Selection::new(1, None)));
+        assert_eq!(doc.current.selected.single(), Some(Selection::new(1, None)));
         assert_eq!(doc.current.project, p.independent_copy().unwrap());
     }
 }

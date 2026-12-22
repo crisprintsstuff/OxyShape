@@ -86,6 +86,10 @@ image while modeling. [Placement and file format](rfcs/0018-reference-images.md)
 
 ## Stack editing
 
+[Select several rows](../README.md#edit-several-rows-together) across
+groups, transform them together and apply stack commands in one undo
+step. [Selection and shared pivots](rfcs/0025-multi-selection.md)
+
 [Organize the stack](../README.md#organize-the-stack) with selection-relative
 insertion, drag reordering, drag grouping, and moving members back to the
 parent stack. Collapse groups to see more rows and use the operation

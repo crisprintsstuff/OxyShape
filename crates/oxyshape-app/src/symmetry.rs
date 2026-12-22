@@ -233,7 +233,7 @@ struct Guides {
 
 impl Guides {
     fn selected(doc: &Snapshot) -> Option<Self> {
-        let id = doc.selected?;
+        let id = doc.selected.single()?;
         let p = &doc.project;
         if !id.has_geometry(p) {
             return None;

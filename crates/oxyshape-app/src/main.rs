@@ -15,6 +15,7 @@ mod picking;
 mod preview;
 mod references;
 mod scale;
+mod selection;
 mod session;
 mod spline;
 mod stack;
@@ -194,7 +195,9 @@ impl OxyShapeApp {
             Action::ImportReference => self
                 .references
                 .can_import(&self.doc.current.project, &self.preview.camera),
-            Action::Rename => self.doc.current.selected.is_some() && self.viewport_drag.is_none(),
+            Action::Rename => {
+                self.doc.current.selected.single().is_some() && self.viewport_drag.is_none()
+            }
             Action::FrameSelection => cutters::selection_bounds(&self.doc.current).is_some(),
             Action::Undo => self.doc.can_undo(),
             Action::Redo => self.doc.can_redo(),
@@ -368,9 +371,9 @@ impl OxyShapeApp {
             Action::Duplicate => {
                 if self.doc.duplicate() {
                     self.preview.change();
-                    self.status = Ok("Duplicated in place. Copy selected.".into());
+                    self.status = Ok("Duplicated selection in place.".into());
                     ctx.request_repaint();
-                } else if self.doc.current.selected.is_some() {
+                } else if self.doc.current.selected.active().is_some() {
                     self.status =
                         Err("Cannot duplicate within the shape and symmetry limits.".into());
                 }
@@ -591,11 +594,11 @@ impl OxyShapeApp {
                         if let Some(shape) = editor::shape_menu(ui) {
                             if let Some(next) = stack::add_shape(
                                 project,
-                                *selected,
+                                selected.active(),
                                 shape,
                                 self.preview.camera.target,
                             ) {
-                                *selected = Some(next);
+                                selected.pick(Some(next), false);
                             }
                             ui.close();
                             if count == 0 {
@@ -617,17 +620,34 @@ impl OxyShapeApp {
                     action = Some(Action::Rename);
                 }
             });
-        ui.horizontal_wrapped(|ui| {
-            if let Some(s) = *selected {
-                let index = s.index();
-                let len = s.siblings(project).map_or(0, Vec::len);
-                for (text, direction) in [("Move up", -1), ("Move down", 1)] {
-                    let can_move = index.checked_add_signed(direction).is_some_and(|i| i < len);
-                    if ui.add_enabled(can_move, egui::Button::new(text)).clicked()
-                        && let Some(next) = stack::step(project, groups, s, direction)
-                    {
-                        *selected = Some(next);
+        if selected.multi() {
+            ui.horizontal(|ui| {
+                ui.strong(format!("{} selected", selected.len()));
+                if ui.button("Clear").clicked() {
+                    selected.pick(None, false);
+                }
+            });
+        }
+        if selected.active().is_some() {
+            ui.horizontal_wrapped(|ui| {
+                if let Some(s) = selected.single() {
+                    let index = s.index();
+                    let len = s.siblings(project).map_or(0, Vec::len);
+                    for (text, direction) in [("Move up", -1), ("Move down", 1)] {
+                        let can_move = index.checked_add_signed(direction).is_some_and(|i| i < len);
+                        if ui.add_enabled(can_move, egui::Button::new(text)).clicked()
+                            && let Some(next) = stack::step(project, groups, s, direction)
+                        {
+                            selected.pick(Some(next), false);
+                        }
                     }
+                } else if ui
+                    .add_enabled(selected.can_group(project), egui::Button::new("Group selected"))
+                    .on_hover_text("Gather at the first selected row in stack order. This can change the Boolean result.")
+                    .on_disabled_hover_text("Choose siblings within the three-level limit. Shell cannot start a group.")
+                    .clicked() && !selected.group(project, groups)
+                {
+                    self.status = Err("Grouping would exceed the stack limits.".into());
                 }
                 if ui
                     .add_enabled(can_duplicate, egui::Button::new("Duplicate"))
@@ -636,12 +656,18 @@ impl OxyShapeApp {
                     } else {
                         "Copy in place (Ctrl+D)"
                     })
-                    .on_disabled_hover_text("The copy would exceed the shape or symmetry limit.")
+                    .on_disabled_hover_text("The copies would exceed the shape or symmetry limit.")
                     .clicked()
                 {
                     action = Some(Action::Duplicate);
                 }
-                if ui
+                if selected.multi() {
+                    for (label, value) in [("Enable", true), ("Disable", false)] {
+                        if ui.button(label).clicked() {
+                            selected.set_enabled(project, value);
+                        }
+                    }
+                } else if ui
                     .button("Rename…")
                     .on_hover_text("Rename the selected row (F2)")
                     .clicked()
@@ -649,11 +675,18 @@ impl OxyShapeApp {
                     action = Some(Action::Rename);
                 }
                 if ui.button("Delete").clicked() {
-                    *selected = editor::remove(project, groups, s);
+                    selected.delete(project, groups);
                 }
+            });
+        }
+        if selected.multi() {
+            if selected.iter().all(|id| id.has_geometry(project)) {
+                ui.weak("Drag the gizmo to move or rotate together. Square grips scale uniformly.");
+            } else {
+                ui.weak("Deselect Shell steps to transform together.");
             }
-        });
-        if let Some(id) = *selected {
+        }
+        if let Some(id) = selected.single() {
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(id.can_group(project), egui::Button::new("Group with next"))
@@ -672,7 +705,7 @@ impl OxyShapeApp {
                     .clicked()
                 {
                     if let Some(next) = groups.promote(project, id) {
-                        *selected = Some(next);
+                        selected.pick(Some(next), false);
                     } else {
                         self.status = Err("Cannot move out. The transformed operand exceeds the model limits.".into());
                     }
@@ -684,7 +717,7 @@ impl OxyShapeApp {
                     use oxyshape_core::sdf::{Primitive, Shape};
                     let shell = Primitive::new(Shape::Sphere { radius: 0.5 }, glam::Vec3::ZERO, Operation::Shell { thickness: 0.1 });
                     if let Some(next) = id.sibling(id.index() + 1).insert(project, shell.into()) {
-                        *selected = Some(next);
+                        selected.pick(Some(next), false);
                     } else {
                         self.status = Err("The Shell would exceed the stack limits.".into());
                     }
@@ -698,7 +731,7 @@ impl OxyShapeApp {
         egui::ScrollArea::vertical()
             .id_salt("properties")
             .show(ui, |ui| {
-                if let Some(s) = *selected {
+                if let Some(s) = selected.single() {
                     ui.push_id(("array", s), |ui| {
                         array::controls(ui, project, s, groups);
                     });
@@ -1022,9 +1055,8 @@ impl eframe::App for OxyShapeApp {
                         ui.colored_label(egui::Color32::LIGHT_RED, error);
                     }
                     Ok(_) => {
-                        ui.label(
-                            "Click to select · Shift-click for group · Drag to orbit · Middle or right drag to pan · Wheel to zoom · F to frame",
-                        );
+                        let toggle = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+                        ui.label(format!("{toggle}-click to toggle selection · Shift-click for group · Drag to orbit · Middle or right drag to pan · Wheel to zoom · F to frame"));
                     }
                 }
             });
@@ -1093,11 +1125,19 @@ impl OxyShapeApp {
         if primary && let Some(drag) = self.viewport_drag {
             if let (Some(before), Some(delta)) = (&self.gesture, response.total_drag_delta()) {
                 let mut project = before.project.clone();
-                let model_edit = match (drag, before.selected) {
+                let model_edit = match (drag, before.selected.active()) {
                     (ViewportDrag::Reference(drag), _) => {
                         drag.apply(&before.project, &mut self.doc.current.project, delta);
                         false
                     }
+                    (ViewportDrag::Transform(handle), Some(_)) if before.selected.multi() => handle
+                        .transform_many(
+                            &mut project,
+                            &before.selected,
+                            delta,
+                            self.local_axes,
+                            ui.input(|i| i.modifiers.shift),
+                        ),
                     (ViewportDrag::Transform(handle), Some(selected)) => handle.transform(
                         &mut project,
                         selected,
@@ -1190,6 +1230,15 @@ impl OxyShapeApp {
             &self.doc.current,
             pick_at,
         );
+        if self.doc.current.selected.multi() {
+            cutters::highlight(
+                ui.painter(),
+                rect,
+                &self.preview.camera,
+                &self.doc.current,
+                None,
+            );
+        }
         if let Some(pos) = pick_at
             && (guide.is_some() || self.preview.pick_ready(&self.doc.current.project))
         {
@@ -1202,13 +1251,19 @@ impl OxyShapeApp {
                     rect,
                     &self.preview.camera,
                     &self.doc.current,
-                    target,
+                    Some(target),
                 );
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            if clicked && self.hovered != self.doc.current.selected {
-                self.doc.current.selected = self.hovered;
-                self.doc.current.spline_point = 0;
+            if clicked {
+                let current = &mut self.doc.current;
+                let previous = current.selected.single();
+                current
+                    .selected
+                    .pick(self.hovered, ui.input(|i| i.modifiers.command));
+                if current.selected.single() != previous {
+                    current.spline_point = 0;
+                }
                 ui.ctx().request_repaint();
             }
         }
@@ -1259,13 +1314,25 @@ impl OxyShapeApp {
     }
 
     fn spline_for(&self) -> Option<SplinePlacement> {
-        SplinePlacement::selected(&self.doc.current.project, self.doc.current.selected?)
+        SplinePlacement::selected(
+            &self.doc.current.project,
+            self.doc.current.selected.single()?,
+        )
     }
 
     fn gizmo_for(&self, rect: egui::Rect) -> Option<Gizmo> {
+        if self.doc.current.selected.multi() {
+            return Gizmo::many(
+                &self.doc.current.project,
+                &self.doc.current.selected,
+                &self.preview.camera,
+                rect,
+                self.local_axes,
+            );
+        }
         Gizmo::new(
             &self.doc.current.project,
-            self.doc.current.selected?,
+            self.doc.current.selected.single()?,
             &self.preview.camera,
             rect,
             self.local_axes,

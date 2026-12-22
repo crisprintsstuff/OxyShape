@@ -28,7 +28,7 @@ fn grouped() -> Snapshot {
     *members[1].mirror_mut() = Some(MirrorPlane::X);
     Snapshot {
         project,
-        selected: Some(Selection::new(0, Some(1))),
+        selected: Some(Selection::new(0, Some(1))).into(),
         groups: Default::default(),
         spline_point: 0,
     }
@@ -48,9 +48,9 @@ fn grouped_mirrors_use_world_planes_and_show_each_once() {
     );
     *members[1].mirror_mut() = Some(MirrorPlane::Z);
     assert!(Guides::selected(&doc).unwrap().axes().eq([2]));
-    doc.selected = Some(Selection::new(0, Some(0)));
+    doc.selected = Some(Selection::new(0, Some(0))).into();
     assert!(Guides::selected(&doc).unwrap().axes().eq([2]));
-    doc.selected = Some(Selection::new(0, None));
+    doc.selected = Some(Selection::new(0, None)).into();
     let header = Guides::selected(&doc).unwrap();
     assert_eq!(header.pivot, Vec3::new(0.72, -0.8, 0.5));
     assert!(header.axes().eq([2]));
@@ -72,7 +72,7 @@ fn hidden_operands_and_shells_have_no_guide() {
         members[1].primitive_mut().unwrap().operation = op;
         assert!(Guides::selected(&doc).is_none());
     }
-    doc.selected = None;
+    doc.selected = Default::default();
     assert!(Guides::selected(&doc).is_none());
 }
 
@@ -80,13 +80,14 @@ fn hidden_operands_and_shells_have_no_guide() {
 fn center_moves_only_the_world_normal_and_undo_restores_the_member() {
     let doc = grouped();
     let mut session = Session::new(doc.project, None, "Member".into(), false);
-    session.current.selected = doc.selected;
+    session.current.selected = doc.selected.clone();
     let before = session.current.clone();
     let mut target = Guides::selected(&before).unwrap().pivot;
     target.x = 0.;
-    let Some(Item::Shape(p, _, _, parent)) =
-        item(&mut session.current.project, before.selected.unwrap())
-    else {
+    let Some(Item::Shape(p, _, _, parent)) = item(
+        &mut session.current.project,
+        before.selected.single().unwrap(),
+    ) else {
         unreachable!()
     };
     p.center = centered(p.center, parent, 0).unwrap();
@@ -188,9 +189,10 @@ fn limit_includes_legacy_mirrors_and_excludes_disabled_copies() {
 fn switching_to_radial_and_back_is_undoable() {
     let doc = grouped();
     let mut session = Session::new(doc.project, None, "Grouped".into(), false);
-    session.current.selected = doc.selected;
+    session.current.selected = doc.selected.clone();
     let before = session.current.clone();
-    let Some(Item::Shape(p, m, ..)) = item(&mut session.current.project, doc.selected.unwrap())
+    let Some(Item::Shape(p, m, ..)) =
+        item(&mut session.current.project, doc.selected.single().unwrap())
     else {
         unreachable!()
     };

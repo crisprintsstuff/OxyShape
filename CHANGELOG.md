@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- [Select multiple shapes and groups](README.md#edit-several-rows-together)
+  with Ctrl-click or Command-click. Shift-click a stack range, move,
+  rotate or uniformly scale the selection, and duplicate, enable,
+  disable, delete or group rows in one undo step.
 - [Nest groups up to three levels deep](README.md#organize-the-stack).
   Group adjacent shapes or groups, edit their children and move a
   subtree up one level. Nested projects use v21 and editable OxyBrush

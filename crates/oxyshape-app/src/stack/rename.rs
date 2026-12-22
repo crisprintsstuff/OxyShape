@@ -21,7 +21,7 @@ pub struct Rename {
 
 impl Rename {
     pub fn start(snapshot: &Snapshot) -> Option<Self> {
-        let target = snapshot.selected?;
+        let target = snapshot.selected.single()?;
         let (automatic, name) = match target.get(&snapshot.project)? {
             Row::Shape {
                 primitive, name, ..
@@ -107,7 +107,7 @@ mod tests {
         let mut p = Project::default();
         assert!(p.group_with_next(0));
         let mut doc = Session::new(p, None, "Test".into(), false);
-        doc.current.selected = Some(Selection::new(0, Some(1)));
+        doc.current.selected = Some(Selection::new(0, Some(1))).into();
         let mut edit = Rename::start(&doc.current).unwrap();
         assert_eq!(edit.automatic, "Cylinder");
         edit.draft = "Bore".into();
@@ -123,9 +123,12 @@ mod tests {
         edit.draft = "a\nb".into();
         assert!(edit.apply(&mut doc).is_err());
         assert!(!doc.dirty() && doc.redo());
-        assert_eq!(doc.current.selected, Some(Selection::new(0, Some(1))));
+        assert_eq!(
+            doc.current.selected.single(),
+            Some(Selection::new(0, Some(1)))
+        );
         assert_eq!(Rename::start(&doc.current).unwrap().draft, "Bore");
-        doc.current.selected = None;
+        doc.current.selected = None.into();
         assert!(Rename::start(&doc.current).is_none());
     }
 }

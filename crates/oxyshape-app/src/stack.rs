@@ -5,7 +5,10 @@ mod rename;
 pub use groups::Groups;
 pub use rename::Rename;
 
-use crate::editor::{Selection, primitive_name};
+use crate::{
+    editor::{Selection, primitive_name},
+    selection::SelectionSet,
+};
 use eframe::egui::{self, Rect, pos2, vec2};
 use glam::Vec3;
 use oxyshape_core::{
@@ -81,7 +84,7 @@ fn operation_name(operation: Operation, paint_only: bool, named: bool) -> &'stat
 pub fn list(
     ui: &mut egui::Ui,
     project: &mut Project,
-    selected: &mut Option<Selection>,
+    selected: &mut SelectionSet,
     groups: &mut Groups,
     hovered: Option<Selection>,
 ) -> bool {
@@ -100,11 +103,11 @@ pub fn list(
     let selection_id = ui.scope_id().with("stack_selection");
     let reveal = ui.data_mut(|data| {
         let previous = data.get_temp::<Option<Selection>>(selection_id);
-        data.insert_temp(selection_id, *selected);
-        previous != Some(*selected)
+        data.insert_temp(selection_id, selected.active());
+        previous != Some(selected.active())
     });
-    let mut rename = false;
-    let targets = rows(ui, project, selected, groups, &mut rename);
+    let mut click = None;
+    let targets = rows(ui, project, selected, groups, &mut click);
     if let Some(id) = hovered {
         // Hover never expands or scrolls a group. Mark the visible header
         // when the targeted member is folded away.
@@ -120,7 +123,11 @@ pub fn list(
             );
         }
     }
-    if reveal && let Some((_, rect)) = targets.iter().find(|(id, _)| Some(*id) == *selected) {
+    if reveal
+        && let Some((_, rect)) = targets
+            .iter()
+            .find(|(id, _)| Some(*id) == selected.active())
+    {
         // For expanded groups, reveal the header rather than the entire block.
         let mut header = *rect;
         header.set_height(ROW_HEIGHT);
@@ -146,9 +153,19 @@ pub fn list(
         && ui.input(|i| i.pointer.primary_released())
         && let Some(next) = drop.apply(project, groups, *source)
     {
-        *selected = Some(next);
+        selected.pick(Some(next), false);
     }
-    rename
+    if let Some((id, double)) = click {
+        let mods = ui.input(|i| i.modifiers);
+        if mods.shift {
+            selected.range(id, targets.iter().map(|(id, _)| *id));
+        } else {
+            selected.pick(Some(id), mods.command);
+        }
+        ui.ctx().request_repaint();
+        return double && !mods.shift && !mods.command;
+    }
+    false
 }
 
 fn group_label(operation: Operation) -> &'static str {
@@ -162,9 +179,9 @@ fn group_label(operation: Operation) -> &'static str {
 fn rows(
     ui: &mut egui::Ui,
     project: &mut Project,
-    selected: &mut Option<Selection>,
+    selected: &mut SelectionSet,
     groups: &Groups,
-    rename: &mut bool,
+    click: &mut Option<(Selection, bool)>,
 ) -> Vec<(Selection, Rect)> {
     let mut targets = Vec::new();
     let mut views = groups.iter();
@@ -172,10 +189,10 @@ fn rows(
         ui: &mut egui::Ui,
         rows: &mut [Row],
         first: Selection,
-        selected: &mut Option<Selection>,
+        selected: &mut SelectionSet,
         views: &mut impl Iterator<Item = &'a std::cell::Cell<bool>>,
         targets: &mut Vec<(Selection, Rect)>,
-        rename: &mut bool,
+        click: &mut Option<(Selection, bool)>,
     ) {
         for (index, row) in rows.iter_mut().enumerate() {
             let id = first.sibling(index);
@@ -196,7 +213,7 @@ fn rows(
                     ),
                     operation_name(primitive.operation, style.paint_only, name.is_some()),
                     &mut primitive.enabled,
-                    rename,
+                    click,
                 ),
                 Row::Group {
                     group,
@@ -209,7 +226,7 @@ fn rows(
                         .as_deref()
                         .unwrap_or_else(|| group_label(group.operation));
                     let collapsed = views.next().expect("group view");
-                    let contains = selected.is_some_and(|s| s != id && id.contains(s));
+                    let contains = selected.iter().any(|s| s != id && id.contains(s));
                     if contains {
                         collapsed.set(false);
                     }
@@ -225,7 +242,7 @@ fn rows(
                     let header = ui
                         .horizontal(|ui| {
                             if groups::disclosure(ui, collapsed) && contains {
-                                *selected = Some(id);
+                                selected.fold(Some(id));
                             }
                             row_ui(
                                 ui,
@@ -234,7 +251,7 @@ fn rows(
                                 &array_label(label, *array),
                                 &summary,
                                 &mut group.enabled,
-                                rename,
+                                click,
                             )
                         })
                         .response
@@ -256,7 +273,7 @@ fn rows(
                         let children = ui.scope(|ui| {
                             ui.spacing_mut().indent = if id.parent().is_some() { 14. } else { 22. };
                             ui.indent(("members", id), |ui| {
-                                level(ui, members, id.child(0), selected, views, targets, rename)
+                                level(ui, members, id.child(0), selected, views, targets, click)
                             });
                         });
                         header.union(children.response.rect)
@@ -273,7 +290,7 @@ fn rows(
         selected,
         &mut views,
         &mut targets,
-        rename,
+        click,
     );
     targets
 }
@@ -299,12 +316,12 @@ const ROW_HEIGHT: f32 = 24.;
 
 fn row_ui(
     ui: &mut egui::Ui,
-    selected: &mut Option<Selection>,
+    selected: &mut SelectionSet,
     id: Selection,
     name: &str,
     detail: &str,
     enabled: &mut bool,
-    rename: &mut bool,
+    click: &mut Option<(Selection, bool)>,
 ) -> Rect {
     ui.push_id(("operand", id), |ui| {
         ui.horizontal(|ui| {
@@ -321,7 +338,7 @@ fn row_ui(
                     }
                 }
             });
-            let button = egui::Button::selectable(*selected == Some(id), name)
+            let button = egui::Button::selectable(selected.contains(id), name)
                 .truncate()
                 .right_text((
                     egui::RichText::new(detail)
@@ -332,17 +349,26 @@ fn row_ui(
                 .sense(egui::Sense::click_and_drag());
             let response = ui
                 .add_sized([ui.available_width(), ROW_HEIGHT], button)
-                .on_hover_cursor(egui::CursorIcon::Grab)
+                .on_hover_cursor(if selected.multi() {
+                    egui::CursorIcon::PointingHand
+                } else {
+                    egui::CursorIcon::Grab
+                })
                 .on_hover_ui(|ui| {
                     ui.strong(format!("{name}  {detail}"));
+                    let toggle = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+                    ui.label(format!("{toggle}-click to toggle · Shift-click for a range"));
                     ui.label("Double-click to rename (F2)");
-                    ui.label("Drag between siblings to reorder. Drop on a sibling header to group the pair.");
+                    if selected.multi() {
+                        ui.label("Select one row to drag it.");
+                    } else {
+                        ui.label("Drag between siblings to reorder. Drop on a sibling header to group the pair.");
+                    }
                 });
             if response.clicked() {
-                *selected = Some(id);
-                *rename = response.double_clicked();
+                *click = Some((id, response.double_clicked()));
             }
-            if response.drag_started_by(egui::PointerButton::Primary) {
+            if !selected.multi() && response.drag_started_by(egui::PointerButton::Primary) {
                 response.dnd_set_drag_payload(id);
             }
             response.rect

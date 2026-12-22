@@ -3,8 +3,10 @@
 use super::*;
 use sdf::{GroupTransform, MAX_GROUP_DEPTH};
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, PartialOrd, Ord)]
 pub struct RowPath {
+    // Zero-padded indices sort in stack order. Depth puts a header before
+    // any descendants whose remaining indices are all zero.
     indices: [usize; MAX_GROUP_DEPTH + 1],
     depth: usize,
 }
@@ -130,12 +132,23 @@ impl RowPath {
     /// Wrap siblings with an identity transform. Lift the seed's Boolean
     /// operation to the new header, keeping its local subtree intact.
     pub fn group(self, p: &mut Project) -> bool {
-        if !self.can_group(p) {
+        self.group_range(p, 2)
+    }
+
+    /// Wrap consecutive siblings in one group without intermediate headers.
+    pub fn group_range(self, p: &mut Project, count: usize) -> bool {
+        let Some(end) = self.index().checked_add(count) else {
+            return false;
+        };
+        if count < 2
+            || self.siblings(p).is_none_or(|rows| end > rows.len())
+            || !(self.index() + 1..end).all(|i| self.can_group_with(p, self.sibling(i)))
+        {
             return false;
         }
         let mut next = p.clone();
         let rows = self.siblings_mut(&mut next).unwrap();
-        let mut members: Vec<_> = rows.drain(self.index()..self.index() + 2).collect();
+        let mut members: Vec<_> = rows.drain(self.index()..end).collect();
         let (center, operation, blend, profile, style) = match &mut members[0] {
             Row::Shape {
                 primitive: v,
@@ -241,23 +254,35 @@ fn promote_shape(group: Group, original: Primitive, array: Option<LinearArray>) 
             operation: primitive.operation,
             ..original
         };
-    } else if group.degrees != Vec3::ZERO {
-        // A sphere has no rotation field. A zero-length capsule represents
-        // the same scaled sphere and can retain its parent's orientation.
-        if let Shape::Sphere { radius } = primitive.shape
-            && (primitive.local_scale.min_element() != primitive.local_scale.max_element()
-                || array.is_some_and(|a| a.space == ArraySpace::Local))
-        {
-            primitive.shape = Shape::Capsule {
-                radius,
-                length: 0.0,
-                degrees: group.degrees,
-            };
-        } else if let Some(degrees) = primitive.shape.degrees_mut() {
-            *degrees = euler_degrees(rotation);
-        }
+    } else if group.degrees != Vec3::ZERO
+        && let Some(degrees) = rotation_degrees_mut(&mut primitive, array)
+    {
+        *degrees = if matches!(original.shape, Shape::Sphere { .. }) {
+            group.degrees
+        } else {
+            euler_degrees(rotation)
+        };
     }
     primitive
+}
+
+/// A sphere has no rotation field. Only when orientation matters, use an
+/// equivalent zero-length capsule to retain its scale and local array axes.
+pub fn rotation_degrees_mut(
+    primitive: &mut Primitive,
+    array: Option<LinearArray>,
+) -> Option<&mut Vec3> {
+    if let Shape::Sphere { radius } = primitive.shape
+        && (primitive.local_scale.min_element() != primitive.local_scale.max_element()
+            || array.is_some_and(|a| a.space == ArraySpace::Local))
+    {
+        primitive.shape = Shape::Capsule {
+            radius,
+            length: 0.0,
+            degrees: Vec3::ZERO,
+        };
+    }
+    primitive.shape.degrees_mut()
 }
 
 impl Row {

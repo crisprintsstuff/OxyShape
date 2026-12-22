@@ -15,13 +15,13 @@ fn visibility_follows_selection_operation_and_enabled_state() {
         project: Project::default(),
         groups: Default::default(),
         spline_point: 0,
-        selected: Some(Selection::new(0, None)),
+        selected: Some(Selection::new(0, None)).into(),
     };
     assert!(cutters(&doc, Outlines::Selected).is_empty());
     let all = cutters(&doc, Outlines::All);
     assert_eq!(all.len(), 1);
     assert!(!all[0].selected);
-    doc.selected = Some(Selection::new(1, None));
+    doc.selected = Some(Selection::new(1, None)).into();
     assert!(cutters(&doc, Outlines::Selected)[0].selected);
     assert!(cutters(&doc, Outlines::Off).is_empty());
     for (op, enabled, paint_only, count) in [
@@ -53,7 +53,7 @@ fn grouped_cutter_uses_composed_world_transform_before_both_mirrors() {
         project: Project::default(),
         groups: Default::default(),
         spline_point: 0,
-        selected: Some(Selection::new(0, Some(1))),
+        selected: Some(Selection::new(0, Some(1))).into(),
     };
     assert!(doc.project.group_with_next(0));
     let Row::Group {
@@ -101,7 +101,7 @@ fn subtractive_group_exposes_its_members_without_shell_or_paint_carriers() {
         project: Project::default(),
         groups: Default::default(),
         spline_point: 0,
-        selected: Some(Selection::new(0, None)),
+        selected: Some(Selection::new(0, None)).into(),
     };
     assert!(doc.project.group_with_next(0));
     doc.project.insert_shell_after(0, Some(1), 0.1).unwrap();
@@ -111,7 +111,7 @@ fn subtractive_group_exposes_its_members_without_shell_or_paint_carriers() {
     };
     group.operation = Operation::Subtract;
     assert_eq!(cutters(&doc, Outlines::Selected).len(), 2);
-    doc.selected = Some(Selection::new(0, Some(0)));
+    doc.selected = Some(Selection::new(0, Some(0))).into();
     assert_eq!(cutters(&doc, Outlines::Selected).len(), 1);
     let Row::Group { members, .. } = &mut doc.project.rows[0] else {
         unreachable!()
@@ -319,7 +319,7 @@ fn selected_array_member_outlines_follow_each_repeated_group() {
         project: Project::default(),
         groups: Default::default(),
         spline_point: 0,
-        selected: Some(Selection::new(0, Some(1))),
+        selected: Some(Selection::new(0, Some(1))).into(),
     };
     assert!(doc.project.group_with_next(0));
     let array = |spacing| {
@@ -372,7 +372,7 @@ fn only_visible_guide_strokes_can_select_a_cutter_in_empty_space() {
         assert_eq!(pick(Outlines::Off, point), None);
     });
     output.textures_delta.clear();
-    doc.selected = Some(Selection::new(1, None));
+    doc.selected = Some(Selection::new(1, None)).into();
     let bounds = selection_bounds(&doc).unwrap();
     assert!((bounds.center() - Vec3::new(0.24, 0., 0.06)).length() < 1e-5);
     assert!((bounds.extent() - Vec3::new(0.72, 2., 0.72)).length() < 1e-5);
@@ -403,10 +403,24 @@ fn framing_a_member_includes_world_instances_but_excludes_siblings() {
         spacing: Vec3::Z * 2.,
         space: oxyshape_core::ArraySpace::World,
     });
-    doc.selected = Some(Selection::new(0, Some(1)));
+    doc.selected = Some(Selection::new(0, Some(1))).into();
     let bounds = selection_bounds(&doc).unwrap();
     assert!((bounds.max.x - 7.).abs() < 1e-5 && (bounds.min.x + 7.).abs() < 1e-5);
     assert!((bounds.max.z - 2.84).abs() < 1e-5);
-    doc.selected = Some(Selection::new(0, None));
+    doc.selected = Some(Selection::new(0, None)).into();
     assert!(selection_bounds(&doc).unwrap().max.z > 16.);
+}
+
+#[test]
+fn frame_and_selected_outlines_include_multiple_sources_only() {
+    let mut doc =
+        crate::session::Session::new(Project::default(), None, "Pair".into(), false).current;
+    doc.project.rows[1].primitive_mut().unwrap().center.x = 3.;
+    doc.project.rows.push(doc.project.rows[1].clone());
+    doc.project.rows[2].primitive_mut().unwrap().center.x = 6.;
+    doc.selected.pick(Some(Selection::root(1)), true);
+    let bounds = selection_bounds(&doc).unwrap();
+    assert!(bounds.min.x < -0.9 && bounds.max.x > 3.3 && bounds.max.x < 4.);
+    assert_eq!(cutters(&doc, Outlines::Selected).len(), 1);
+    assert_eq!(cutters(&doc, Outlines::All).len(), 2);
 }

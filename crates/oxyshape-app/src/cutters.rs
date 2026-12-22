@@ -43,19 +43,19 @@ fn cuts(op: Operation) -> bool {
 enum Scope {
     Cutters(Outlines),
     Operand(Selection),
+    Selected,
 }
 
 impl Scope {
     fn visit(self, doc: &Snapshot, mut draw: impl FnMut(Selection, Guide)) {
-        let focus = match self {
-            Self::Cutters(Outlines::Off) => return,
-            Self::Cutters(Outlines::Selected) => {
-                let Some(selected) = doc.selected else { return };
-                Some(selected)
-            }
-            Self::Cutters(Outlines::All) => None,
-            Self::Operand(target) => Some(target),
-        };
+        if matches!(self, Self::Cutters(Outlines::Off)) {
+            return;
+        }
+        if matches!(self, Self::Cutters(Outlines::Selected) | Self::Selected)
+            && doc.selected.active().is_none()
+        {
+            return;
+        }
         let cutters_only = matches!(self, Self::Cutters(_));
         let recipe = doc.project.recipe();
         let Ok((expanded, sources)) = recipe
@@ -67,7 +67,13 @@ impl Scope {
         let (leaves, headers) = doc.project.paths();
         for (i, &p) in expanded.primitives.iter().enumerate() {
             let id = leaves[sources.shapes[i].index];
-            if focus.is_some_and(|f| !f.contains(id))
+            let selected = doc.selected.covers(id);
+            let include = match self {
+                Self::Cutters(Outlines::Selected) | Self::Selected => selected,
+                Self::Operand(target) => target.contains(id),
+                _ => true,
+            };
+            if !include
                 || !p.enabled
                 || expanded.styles.shapes[i].paint_only
                 || matches!(p.operation, Operation::Shell { .. })
@@ -99,7 +105,6 @@ impl Scope {
             if !visible || (cutters_only && !cutter) {
                 continue;
             }
-            let selected = doc.selected.is_some_and(|f| f.contains(id));
             let (primitive, rotation) = world.transform_shape(p);
             let direct = parents.pop().unwrap_or(OperandSymmetry::None);
             let mut placements: Vec<_> = copies(p.symmetry, direct).collect();
@@ -190,30 +195,37 @@ pub fn highlight(
     rect: Rect,
     camera: &Camera,
     doc: &Snapshot,
-    target: Selection,
+    target: Option<Selection>,
 ) {
     let painter = painter.with_clip_rect(rect);
     let matrix = camera.view_projection(rect.aspect_ratio());
-    Scope::Operand(target).visit(doc, |_, guide| {
-        guide.paths(camera, |points, path| {
-            if path != Path::Rim
-                && let Some(line) = project(points, path, matrix, rect)
-                && line.len() >= 3
-            {
-                let closed_line = eframe::egui::Shape::closed_line;
-                painter.add(closed_line(
-                    line.clone(),
-                    Stroke::new(4., Color32::from_black_alpha(140)),
-                ));
-                painter.add(closed_line(line, Stroke::new(2., crate::ACCENT)));
-            }
+    let stroke = if target.is_some() {
+        Stroke::new(2., crate::ACCENT)
+    } else {
+        Stroke::new(1.5, crate::ACCENT.gamma_multiply(0.8))
+    };
+    target
+        .map_or(Scope::Selected, Scope::Operand)
+        .visit(doc, |_, guide| {
+            guide.paths(camera, |points, path| {
+                if path != Path::Rim
+                    && let Some(line) = project(points, path, matrix, rect)
+                    && line.len() >= 3
+                {
+                    let closed_line = eframe::egui::Shape::closed_line;
+                    painter.add(closed_line(
+                        line.clone(),
+                        Stroke::new(4., Color32::from_black_alpha(140)),
+                    ));
+                    painter.add(closed_line(line, stroke));
+                }
+            });
         });
-    });
 }
 
 pub fn selection_bounds(doc: &Snapshot) -> Option<Aabb> {
     let mut bounds = Aabb::EMPTY;
-    Scope::Operand(doc.selected?).visit(doc, |_, g| {
+    Scope::Selected.visit(doc, |_, g| {
         let half = g.primitive.local_half_size();
         let axes = g.placement * Mat3::from_quat(g.rotation);
         let extent =

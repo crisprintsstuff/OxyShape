@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use oxyshape_core::{Project, save_project};
 
-use crate::{editor::Selection, stack::Groups};
+use crate::{editor::Selection, selection::SelectionSet, stack::Groups};
 
 const HISTORY_LIMIT: usize = 100;
 
@@ -10,17 +10,17 @@ const HISTORY_LIMIT: usize = 100;
 pub struct Snapshot {
     pub groups: Groups,
     pub project: Project,
-    pub selected: Option<Selection>,
+    pub selected: SelectionSet,
     pub spline_point: usize,
 }
 
 impl Snapshot {
     pub fn duplicated(&self) -> Option<Self> {
-        let source = self.selected?;
+        self.selected.active()?;
         let mut next = self.clone();
-        next.selected = Some(source.duplicate(&mut next.project)?);
-        next.groups.copy_after(&next.project, source, 1);
-        Some(next)
+        next.selected
+            .duplicate_into(&mut next.project, &mut next.groups)
+            .then_some(next)
     }
 }
 
@@ -41,7 +41,7 @@ impl Session {
             current: Snapshot {
                 groups: Groups::new(&project),
                 project,
-                selected,
+                selected: selected.into(),
                 spline_point: 0,
             },
             path,
@@ -80,7 +80,7 @@ impl Session {
         let before = self.current.clone();
         if before.project.rows != project.rows {
             self.current.groups = Groups::new(&project);
-            self.current.selected = None;
+            self.current.selected = Default::default();
             self.current.spline_point = 0;
         }
         self.current.project = project;
@@ -180,7 +180,7 @@ mod tests {
         assert!(edited.group_with_next(0));
         doc.apply_tandem(edited.clone());
         doc.apply_tandem(edited.clone());
-        assert!(doc.dirty() && doc.current.selected.is_none());
+        assert!(doc.dirty() && doc.current.selected.active().is_none());
         assert!(doc.undo());
         assert!(!doc.dirty() && !doc.can_undo());
         assert_eq!(doc.current.project, initial);

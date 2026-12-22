@@ -95,7 +95,7 @@ fn scaled_group_member_supports_drag_insertion_and_undo() {
     );
     assert!(before.drag(&camera, rect, pos, 0).is_none());
     let mut doc = crate::session::Session::new(project, None, String::new(), false);
-    doc.current.selected = Some(selection);
+    doc.current.selected = Some(selection).into();
     let overlay = after.overlay(&camera, rect);
     let (_, pos) = overlay.inserts[0];
     let original = doc.current.clone();
