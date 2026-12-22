@@ -55,7 +55,7 @@ impl Groups {
         self.0.drain(range(project, id));
     }
 
-    pub(super) fn move_row(
+    pub(crate) fn move_row(
         &mut self,
         project: &mut Project,
         from: Selection,
@@ -80,7 +80,7 @@ impl Groups {
         &self.0[range(project, Selection::root(row)).start]
     }
 
-    pub fn toolbar(&self, ui: &mut egui::Ui, selected: &mut Option<Selection>) {
+    pub fn toolbar(&self, ui: &mut egui::Ui, selected: &mut crate::selection::SelectionSet) {
         if self.0.len() < 2 {
             return;
         }
@@ -95,9 +95,7 @@ impl Groups {
                 for group in &self.0 {
                     group.set(true);
                 }
-                if let Some(s) = selected {
-                    *s = Selection::root(s.top());
-                }
+                selected.fold(None);
             }
             if ui
                 .add_enabled(

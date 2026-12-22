@@ -9,7 +9,7 @@ mod serde_fields;
 mod source;
 mod strokes;
 mod tree;
-pub use tree::RowPath;
+pub use tree::{RowPath, rotation_degrees_mut};
 
 pub use array::instance_count;
 pub use names::MAX_NAME_CHARS;

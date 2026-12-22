@@ -1,3 +1,4 @@
+mod batch;
 mod planes;
 
 use eframe::egui;
@@ -73,6 +74,26 @@ impl Gizmo {
             }
         };
         let can_rotate = !matches!(shape, Some(Shape::Sphere { .. }));
+        Self::at(
+            center,
+            rotation,
+            can_rotate,
+            parent.scale,
+            camera,
+            rect,
+            local,
+        )
+    }
+
+    fn at(
+        center: Vec3,
+        rotation: Quat,
+        can_rotate: bool,
+        parent_scale: f32,
+        camera: &Camera,
+        rect: egui::Rect,
+        local: bool,
+    ) -> Option<Self> {
         let frame = if local { rotation } else { Quat::IDENTITY };
         let project = |p| {
             camera
@@ -95,7 +116,7 @@ impl Gizmo {
                         mode: Mode::Move,
                         axis,
                         direction: screen.normalized(),
-                        units: scale * 60.0 / screen.length() / parent.scale,
+                        units: scale * 60.0 / screen.length() / parent_scale,
                     };
                     handles.push(Grip {
                         handle,
@@ -269,6 +290,18 @@ impl Handle {
 }
 
 impl AxisHandle {
+    fn amount(self, drag: egui::Vec2, snap: bool) -> f32 {
+        let value = drag.dot(self.direction) * self.units;
+        if !snap {
+            return value;
+        }
+        let step = match self.mode {
+            Mode::Rotate => std::f32::consts::PI / 12.,
+            Mode::Scale | Mode::Move => 0.1,
+        };
+        (value / step).round() * step
+    }
+
     fn transform(
         self,
         project: &mut Project,
@@ -278,16 +311,9 @@ impl AxisHandle {
         snap: bool,
     ) {
         let parent = selection.transform(project).rotation;
-        let amount = drag.dot(self.direction) * self.units;
+        let amount = self.amount(drag, snap);
         let unit = AXES[self.axis];
         let world_axis = parent.conjugate() * unit;
-        let snap_to = |value: f32, step: f32| {
-            if snap {
-                (value / step).round() * step
-            } else {
-                value
-            }
-        };
         let Some(target) = item(project, selection) else {
             return;
         };
@@ -299,7 +325,7 @@ impl AxisHandle {
                     } else {
                         world_axis
                     };
-                    p.center = (p.center + axis * snap_to(amount, 0.1))
+                    p.center = (p.center + axis * amount)
                         .clamp(Vec3::splat(-MAX_POSITION), Vec3::splat(MAX_POSITION));
                 }
                 Mode::Rotate => {
@@ -307,16 +333,15 @@ impl AxisHandle {
                         rotate(
                             degrees,
                             if local { unit } else { world_axis },
-                            snap_to(amount, std::f32::consts::PI / 12.0),
+                            amount,
                             local,
                         );
                     }
                 }
                 Mode::Scale => {
                     let range = Primitive::LOCAL_SCALE_RANGE;
-                    p.local_scale[self.axis] = (p.local_scale[self.axis]
-                        * (1.0 + snap_to(amount, 0.1)))
-                    .clamp(*range.start(), *range.end());
+                    p.local_scale[self.axis] = (p.local_scale[self.axis] * (1.0 + amount))
+                        .clamp(*range.start(), *range.end());
                 }
             },
             Item::Group(g, ..) => match self.mode {
@@ -326,17 +351,17 @@ impl AxisHandle {
                     } else {
                         world_axis
                     };
-                    g.center = (g.center + axis * snap_to(amount, 0.1))
+                    g.center = (g.center + axis * amount)
                         .clamp(Vec3::splat(-MAX_POSITION), Vec3::splat(MAX_POSITION));
                 }
                 Mode::Rotate => rotate(
                     &mut g.degrees,
                     if local { unit } else { world_axis },
-                    snap_to(amount, std::f32::consts::PI / 12.0),
+                    amount,
                     local,
                 ),
                 Mode::Scale => {
-                    g.scale = (g.scale * (1.0 + snap_to(amount, 0.1)))
+                    g.scale = (g.scale * (1.0 + amount))
                         .clamp(*Group::SCALE_RANGE.start(), *Group::SCALE_RANGE.end())
                 }
             },
@@ -457,7 +482,7 @@ mod tests {
             .insert_shell_after(0, None, 0.1)
             .unwrap();
         let selected = Selection::new(row, child);
-        session.current.selected = Some(selected);
+        session.current.selected = Some(selected).into();
         session.record(before.clone());
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
         assert!(
@@ -475,7 +500,7 @@ mod tests {
         assert!(session.undo());
         assert_eq!(session.current.project, before.project);
         assert!(session.redo());
-        assert_eq!(session.current.selected, Some(selected));
+        assert_eq!(session.current.selected.single(), Some(selected));
         assert_eq!(
             session.current.project.recipe().primitives[row].operation,
             Operation::Shell { thickness: 0.1 }
@@ -549,7 +574,7 @@ mod tests {
         };
         for row in [0, 1] {
             let selected = Selection::new(row, None);
-            session.current.selected = Some(selected);
+            session.current.selected = Some(selected).into();
             let start = session.current.project.clone();
             // Front view: X arrow, X scale square, then the Z arc near 45°.
             for (offset, delta) in [

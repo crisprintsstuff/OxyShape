@@ -51,7 +51,7 @@ cutter and use its gizmo. Click empty space to clear the selection.
   All** for hidden tools. A copy in an array, mirror or radial pattern
   selects its editable source.
 - Press **Shift+F** or choose **View → Frame selection** to fit the
-  selected shape or group and its copies. **F** still frames the model.
+  selection and its copies. **F** still frames the model.
 - Drag to orbit as usual. Gizmos, spline controls and unlocked reference
   editing take priority. Selection and framing leave undo history intact.
 
@@ -59,6 +59,32 @@ Use the stack for disabled rows, color-only masks and Shell. Near a
 blend, several shapes can contribute to one surface. On converted meshes
 and volume strokes, wait for the preview to settle. Picking there is
 approximate and only targets nearby editable boundaries.
+
+### Edit several rows together
+
+**Ctrl-click** on Windows or Linux, or **Command-click** on macOS, to
+add or remove a row in the stack or viewport. In the viewport, hold
+**Shift** as well to toggle the immediate group. In the stack,
+**Shift-click** selects a range. Selecting a group replaces selections
+inside it. Selecting one of its members replaces the group.
+
+![Two selected subgroups sharing a gizmo](docs/images/multi-selection.png)
+
+- Move with arrows or plane handles. Arcs rotate around the average of
+  the selected pivots. Outer squares scale the spacing between pivots
+  and each operand uniformly. Local axes follow the last selected row.
+  Deselect Shell steps to use the gizmo.
+- **Duplicate** selects the new copies so you can move them immediately.
+  **Enable**, **Disable** and **Delete** apply to all selected rows.
+  Each command or drag takes one undo step.
+- **Group selected** gathers siblings at the first selected row in stack
+  order. Skipping rows can change the order of Boolean operations.
+- Click one row to edit its properties or drag it in the stack.
+  **Clear** or a click on empty viewport space deselects everything.
+
+Array spacing stays in model units. Rotating a stretched sphere or a
+sphere with a local array uses an equivalent zero-length capsule to
+store its orientation. [Transform details](docs/rfcs/0025-multi-selection.md)
 
 ### Scale by a number
 

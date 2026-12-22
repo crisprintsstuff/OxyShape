@@ -121,6 +121,18 @@ pub struct PlaneDrag {
 }
 
 impl PlaneDrag {
+    pub(super) fn movement(self, delta: egui::Vec2, snap: bool, scale: f32) -> Option<Vec3> {
+        let hit = self.frame.intersect(self.normal, self.press + delta)?;
+        // Snap in the two active axes, in the same units as a single-axis
+        // drag. The parent scale converts world distances to member units.
+        let basis = self.frame.rotation;
+        let mut movement = basis.conjugate() * (hit - self.anchor) / scale;
+        movement[self.normal] = 0.0;
+        if snap {
+            movement = (movement * 10.0).round() * 0.1;
+        }
+        Some(basis * movement)
+    }
     pub fn transform(
         self,
         project: &mut Project,
@@ -128,19 +140,10 @@ impl PlaneDrag {
         delta: egui::Vec2,
         snap: bool,
     ) -> bool {
-        let Some(hit) = self.frame.intersect(self.normal, self.press + delta) else {
+        let parent = selection.transform(project);
+        let Some(movement) = self.movement(delta, snap, parent.scale) else {
             return false;
         };
-        let parent = selection.transform(project);
-        // Snap in the two active axes, in the same units as a single-axis
-        // drag. The parent scale converts world distances to member units.
-        let basis = self.frame.rotation;
-        let mut movement = basis.conjugate() * (hit - self.anchor) / parent.scale;
-        movement[self.normal] = 0.0;
-        if snap {
-            movement = (movement * 10.0).round() * 0.1;
-        }
-        let movement = basis * movement;
         let movement = parent.rotation.conjugate() * movement;
         let center = match item(project, selection) {
             Some(Item::Shape(p, ..)) => &mut p.center,
@@ -247,7 +250,7 @@ mod tests {
         let before_group = *group;
         let s = Selection::new(1, None);
         let mut doc = Session::new(p, None, "Plane".into(), false);
-        doc.current.selected = Some(s);
+        doc.current.selected = Some(s).into();
         let before = doc.current.clone();
         let drag = pick(&make(&before.project, s, &view(), true), 2);
         let delta = pixels(drag, before_group.rotation() * Vec3::new(0.12, -0.17, 0.0));
@@ -320,5 +323,23 @@ mod tests {
         let drag = pick(&make(&p, s, &view(), false), 1);
         assert!(!drag.transform(&mut p, s, egui::vec2(0., -10000.), false));
         assert_eq!(p, Project::default());
+    }
+
+    #[test]
+    fn shared_plane_preserves_world_depth_and_snaps_both_rows() {
+        use crate::selection::SelectionSet;
+        let mut p = Project::default();
+        let mut set = SelectionSet::from(Some(Selection::root(0)));
+        set.pick(Some(Selection::root(1)), true);
+        let rect = Rect::from_min_size(egui::pos2(27., 35.), egui::vec2(800., 600.));
+        let gizmo = Gizmo::many(&p, &set, &view(), rect, false).unwrap();
+        let drag = pick(&gizmo, 2);
+        let delta = pixels(drag, Vec3::new(0.199, -0.31, 0.));
+        let original = p.clone();
+        assert!(Handle::Plane(drag).transform_many(&mut p, &set, delta, false, true));
+        for id in set.iter() {
+            let center = |p: &Project| id.get(p).unwrap().primitive().unwrap().center;
+            assert!((center(&p) - center(&original)).abs_diff_eq(Vec3::new(0.2, -0.3, 0.), 1e-5));
+        }
     }
 }

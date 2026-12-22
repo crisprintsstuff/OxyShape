@@ -173,7 +173,7 @@ impl Target {
         match self {
             Self::Point(index) => current.spline_point = index,
             Self::Insert(insert) => {
-                if let Some(selection) = current.selected
+                if let Some(selection) = current.selected.single()
                     && let Some(Item::Shape(p, ..)) = item(&mut current.project, selection)
                     && let Shape::Spline {
                         controls, radius, ..

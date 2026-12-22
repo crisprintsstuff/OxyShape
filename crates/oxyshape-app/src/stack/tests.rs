@@ -22,7 +22,7 @@ fn frame(ctx: &Context, doc: &mut Session, events: Vec<Event>) -> Vec<(String, P
                     None,
                 );
             });
-        if let Some(s) = doc.current.selected {
+        if let Some(s) = doc.current.selected.single() {
             crate::array::controls(ui, &mut doc.current.project, s, &mut doc.current.groups);
         }
     });
@@ -91,7 +91,7 @@ fn drop_edges_move_and_centers_group_in_one_undo_step() {
     assert!(!doc.dirty() && !doc.can_undo());
     drag(&ctx, &mut doc, "Rounded box", "Cylinder", 9.0, false);
     assert_eq!(doc.current.project.rows[1], original.rows[0]);
-    assert_eq!(doc.current.selected, Some(Selection::new(1, None)));
+    assert_eq!(doc.current.selected.single(), Some(Selection::new(1, None)));
     assert!(doc.undo() && !doc.can_undo());
     assert_eq!(doc.current.project, original);
 
@@ -99,13 +99,16 @@ fn drop_edges_move_and_centers_group_in_one_undo_step() {
     let mut expected = original.clone();
     assert!(expected.group_with_next(0));
     assert_eq!(doc.current.project, expected);
-    assert_eq!(doc.current.selected, Some(Selection::new(0, None)));
+    assert_eq!(doc.current.selected.single(), Some(Selection::new(0, None)));
     assert!(doc.undo() && !doc.can_undo());
     assert!(doc.redo());
     assert_eq!(doc.current.project, expected);
 
     drag(&ctx, &mut doc, "Cylinder", "Rounded box", -6.0, false);
-    assert_eq!(doc.current.selected, Some(Selection::new(0, Some(0))));
+    assert_eq!(
+        doc.current.selected.single(),
+        Some(Selection::new(0, Some(0)))
+    );
     assert_eq!(
         doc.current.project.recipe().primitives[0].operation,
         Operation::Subtract
@@ -181,14 +184,15 @@ fn edits_above_a_converted_mesh_undo_to_the_source_alone() {
         ..Project::default()
     };
     let mut doc = Session::new(project, None, "Base".into(), false);
-    assert_eq!(doc.current.selected, None);
+    assert_eq!(doc.current.selected.single(), None);
     let before = doc.current.clone();
     doc.current.selected = add_shape(
         &mut doc.current.project,
         None,
         Shape::Sphere { radius: 0.5 },
         Vec3::ZERO,
-    );
+    )
+    .into();
     doc.record(before);
     let Row::Shape { primitive, .. } = doc.current.project.rows[0] else {
         panic!()
@@ -198,7 +202,7 @@ fn edits_above_a_converted_mesh_undo_to_the_source_alone() {
     assert!(!doc.dirty() && !doc.current.project.is_empty());
     assert_eq!(doc.current.project.shape_count(), 0);
     assert!(doc.redo());
-    assert_eq!(doc.current.selected, Some(Selection::new(0, None)));
+    assert_eq!(doc.current.selected.single(), Some(Selection::new(0, None)));
     assert!(Arc::ptr_eq(
         &source,
         &doc.current.project.source.as_ref().unwrap().0
@@ -233,7 +237,8 @@ fn stroke_only_history_survives_adding_and_undoing_the_first_shape() {
         None,
         Shape::Sphere { radius: 0.5 },
         Vec3::ZERO,
-    );
+    )
+    .into();
     doc.record(before);
     let Row::Shape { primitive, .. } = doc.current.project.rows[0] else {
         panic!()
@@ -279,16 +284,25 @@ fn duplicate_in_place_has_one_undo_and_independent_member_controls() {
     style.color = Some([23, 201, 156]);
     assert!(project.group_with_next(0));
     let mut doc = Session::new(project.clone(), None, "Sweep".into(), false);
-    doc.current.selected = Some(Selection::new(0, Some(1)));
+    doc.current.selected = Some(Selection::new(0, Some(1))).into();
     doc.current.spline_point = 1;
     assert!(doc.duplicate());
-    assert_eq!(doc.current.selected, Some(Selection::new(0, Some(2))));
+    assert_eq!(
+        doc.current.selected.single(),
+        Some(Selection::new(0, Some(2)))
+    );
     assert_eq!(doc.current.spline_point, 1);
     assert!(doc.undo() && !doc.can_undo());
-    assert_eq!(doc.current.selected, Some(Selection::new(0, Some(1))));
+    assert_eq!(
+        doc.current.selected.single(),
+        Some(Selection::new(0, Some(1)))
+    );
     assert_eq!(doc.current.project, project);
     assert!(doc.redo());
-    assert_eq!(doc.current.selected, Some(Selection::new(0, Some(2))));
+    assert_eq!(
+        doc.current.selected.single(),
+        Some(Selection::new(0, Some(2)))
+    );
     let Row::Group { members, .. } = &mut doc.current.project.rows[0] else {
         unreachable!()
     };
@@ -352,13 +366,32 @@ fn grouped() -> Session {
 }
 
 fn click(ctx: &Context, doc: &mut Session, label: &str) {
+    modified_click(ctx, doc, label, egui::Modifiers::NONE);
+}
+
+fn modified_click(ctx: &Context, doc: &mut Session, label: &str, modifiers: egui::Modifiers) {
     let pos = frame(ctx, doc, vec![])
         .into_iter()
         .find(|(text, _)| text == label)
         .unwrap()
         .1;
-    frame(ctx, doc, vec![Event::PointerMoved(pos), pointer(pos, true)]);
-    frame(ctx, doc, vec![pointer(pos, false)]);
+    for pressed in [true, false] {
+        let event = Event::PointerButton {
+            pos,
+            pressed,
+            modifiers,
+            button: egui::PointerButton::Primary,
+        };
+        frame(
+            ctx,
+            doc,
+            vec![
+                Event::ModifiersChanged(modifiers),
+                Event::PointerMoved(pos),
+                event,
+            ],
+        );
+    }
 }
 
 fn labels(ctx: &Context, doc: &mut Session) -> Vec<String> {
@@ -379,9 +412,12 @@ fn folding_a_selected_member_selects_the_header_without_editing_the_model() {
     }
     assert!(!visible.iter().any(|t| t == "Collapse all"));
     click(&ctx, &mut doc, "Cylinder");
-    assert_eq!(doc.current.selected, Some(Selection::new(0, Some(1))));
+    assert_eq!(
+        doc.current.selected.single(),
+        Some(Selection::new(0, Some(1)))
+    );
     click(&ctx, &mut doc, "▼");
-    assert_eq!(doc.current.selected, Some(Selection::new(0, None)));
+    assert_eq!(doc.current.selected.single(), Some(Selection::new(0, None)));
     let hidden = labels(&ctx, &mut doc);
     assert!(hidden.iter().any(|t| t == "▶"));
     assert!(!hidden.iter().any(|t| t == "Cylinder" || t == "Rounded box"));
@@ -390,10 +426,11 @@ fn folding_a_selected_member_selects_the_header_without_editing_the_model() {
     let before = doc.current.clone();
     doc.current.selected = add_shape(
         &mut doc.current.project,
-        doc.current.selected,
+        doc.current.selected.single(),
         Shape::Sphere { radius: 0.5 },
         Vec3::ZERO,
-    );
+    )
+    .into();
     doc.record(before);
     assert!(labels(&ctx, &mut doc).iter().any(|t| t == "Sphere"));
     assert!(doc.undo() && !doc.can_undo());
@@ -423,7 +460,7 @@ fn duplicated_groups_fold_independently_and_bulk_actions_leave_history_intact() 
     assert!(doc.redo());
     click(&ctx, &mut doc, "Cylinder");
     click(&ctx, &mut doc, "Collapse all");
-    assert_eq!(doc.current.selected, Some(Selection::new(0, None)));
+    assert_eq!(doc.current.selected.single(), Some(Selection::new(0, None)));
     assert_eq!(folded(&doc), [true, true]);
     click(&ctx, &mut doc, "Expand all");
     assert_eq!(folded(&doc), [false, false]);
@@ -526,13 +563,13 @@ fn nested_selection_reveals_ancestors_and_subtrees_edit_in_one_step() {
     let cutter = Selection::root(0).child(0).child(1);
     click(&ctx, &mut doc, "Collapse all");
     assert!(doc.current.groups.iter().all(|g| g.get()));
-    doc.current.selected = Some(cutter.child(0));
+    doc.current.selected = Some(cutter.child(0)).into();
     labels(&ctx, &mut doc);
     assert!(doc.current.groups.iter().all(|g| !g.get()));
-    doc.current.selected = Some(cutter);
+    doc.current.selected = Some(cutter).into();
     assert!(doc.duplicate());
     let copy = cutter.sibling(2);
-    assert_eq!(doc.current.selected, Some(copy));
+    assert_eq!(doc.current.selected.single(), Some(copy));
     assert_eq!(copy.get(&doc.current.project), cutter.get(&p));
     assert_eq!(doc.current.groups.iter().count(), 4);
     assert!(doc.undo() && !doc.can_undo());
@@ -598,9 +635,31 @@ fn drag_group_headers_preserves_both_subtrees_and_their_fold_states() {
             .collect::<Vec<_>>(),
         [false, true, true]
     );
-    assert_eq!(doc.current.selected, Some(Selection::root(0)));
+    assert_eq!(doc.current.selected.single(), Some(Selection::root(0)));
     assert!(doc.undo());
     assert_eq!(doc.current.project, before);
     assert!(doc.redo());
     assert_eq!(doc.current.project.rows.len(), 1);
+}
+
+#[test]
+fn modified_clicks_and_folding_leave_other_selections_and_history_intact() {
+    let ctx = Context::default();
+    let mut p = Project::default();
+    assert!(p.group_with_next(0));
+    p.rows.push(p.rows[0].clone());
+    p.rows[1].rename("Back").unwrap();
+    let mut doc = Session::new(p, None, "Pair".into(), false);
+    click(&ctx, &mut doc, "Rounded box");
+    modified_click(&ctx, &mut doc, "Cylinder", egui::Modifiers::SHIFT);
+    assert_eq!(doc.current.selected.len(), 2);
+    modified_click(&ctx, &mut doc, "Back", egui::Modifiers::COMMAND);
+    assert_eq!(doc.current.selected.len(), 3);
+    click(&ctx, &mut doc, "▼");
+    assert_eq!(doc.current.selected.len(), 2);
+    assert!(doc.current.selected.contains(Selection::root(0)));
+    assert_eq!(doc.current.selected.active(), Some(Selection::root(1)));
+    modified_click(&ctx, &mut doc, "Back", egui::Modifiers::COMMAND);
+    assert_eq!(doc.current.selected.single(), Some(Selection::root(0)));
+    assert!(!doc.dirty() && !doc.can_undo());
 }
