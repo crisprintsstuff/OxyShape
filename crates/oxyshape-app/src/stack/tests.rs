@@ -19,6 +19,7 @@ fn frame(ctx: &Context, doc: &mut Session, events: Vec<Event>) -> Vec<(String, P
                     &mut doc.current.project,
                     &mut doc.current.selected,
                     &mut doc.current.groups,
+                    None,
                 );
             });
         if let Some(s) = doc.current.selected {

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- [Select shapes in the viewport](README.md#select-in-the-viewport).
+  Hover to highlight a shape and its stack row, click a surface or
+  cutter outline, and Shift-click for the group. Use Shift+F to frame
+  the selection.
+
 ## [0.1.0-alpha.7](docs/releases/v0.1.0-alpha.7.md)
 
 - Enable [live sync](README.md#live-sync) with Blender add-on 1.2.0

@@ -3,6 +3,7 @@ mod sampled;
 
 use std::time::{Duration, Instant};
 
+use crate::{editor::Selection, picking::Scene};
 use eframe::{
     egui,
     egui_wgpu::{RenderState, wgpu},
@@ -109,6 +110,7 @@ pub struct Preview {
     pub quality: Quality,
     // None means the scene changed. Camera-only redraws can reuse the uploaded stack.
     scene_interactive: Option<bool>,
+    picker: Option<Box<Scene>>,
     sampler: sampled::Sampler,
     pages: pages::Pages,
     message: Option<String>,
@@ -130,6 +132,7 @@ impl Preview {
             dirty: true,
             quality: Quality::default(),
             scene_interactive: None,
+            picker: None,
             sampler: sampled::Sampler::default(),
             pages: pages::Pages::default(),
             message: None,
@@ -165,7 +168,40 @@ impl Preview {
         self.change();
     }
 
+    // A click while refining must not select a stale row or clear a selection.
+    pub fn pick_ready(&self, project: &Project) -> bool {
+        !project.requires_sampling()
+            || (!self.sampler.busy() && self.quality.edit_until.is_none() && self.message.is_none())
+    }
+
+    pub fn pick(
+        &mut self,
+        project: &Project,
+        rect: egui::Rect,
+        pointer: egui::Pos2,
+    ) -> Option<Selection> {
+        let pos = pointer - rect.min;
+        let (origin, direction) = self.camera.ray(
+            glam::vec2(pos.x, pos.y),
+            glam::vec2(rect.width(), rect.height()),
+        );
+        let scene = self
+            .picker
+            .get_or_insert_with(|| Box::new(Scene::new(project)));
+        if project.requires_sampling() {
+            let hit = self.pages.hit(origin, direction)?;
+            return scene.on_mesh(hit, project.sample_resolution());
+        }
+        scene.trace(
+            origin,
+            direction,
+            self.camera
+                .world_per_pixel(self.camera.target, rect.height()),
+        )
+    }
+
     pub fn change(&mut self) {
+        self.picker = None;
         self.dirty = true;
         self.quality.until = None;
         self.quality.edit_until = None;

@@ -44,6 +44,12 @@ impl NativeMenu {
 
         let view = Submenu::new("View", true);
         add(&view, &mut actions, "Frame model", Action::Frame);
+        add(
+            &view,
+            &mut actions,
+            "Frame selection",
+            Action::FrameSelection,
+        );
         let mut checks = Vec::new();
         let presets = Submenu::new("Standard views", true);
         for &(label, preset) in crate::views::VIEWS {
