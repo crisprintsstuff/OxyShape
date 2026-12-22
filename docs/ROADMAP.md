@@ -92,6 +92,9 @@ parent stack. Collapse groups to see more rows and use the operation
 labels to locate cutters and color masks.
 [Stack editing decisions](rfcs/0002-stack-editing.md)
 
+[Rename shapes, groups and members](rfcs/0023-stack-names.md) to identify
+parts in the stack. Custom names are saved in native projects.
+
 [Duplicate](rfcs/0013-duplicate.md) a shape, group or member in place,
 then move the selected copy.
 

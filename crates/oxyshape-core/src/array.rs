@@ -29,7 +29,7 @@ impl Member {
             step(a, rotation * self.primitive.shape.rotation())
         });
         (0..instance_count(self.array)).map(move |i| {
-            let mut copy = *self;
+            let mut copy = self.clone();
             copy.array = None;
             if i != 0 {
                 copy.primitive.center +=

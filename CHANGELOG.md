@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- [Rename shapes, groups and members](README.md#organize-the-stack)
+  with F2 or a double-click. Projects with custom names use v20.
+  Clear the names to save a copy for alpha.7. OxyBrush and GLB
+  exports omit stack names.
 - [Select shapes in the viewport](README.md#select-in-the-viewport).
   Hover to highlight a shape and its stack row, click a surface or
   cutter outline, and Shift-click for the group. Use Shift+F to frame

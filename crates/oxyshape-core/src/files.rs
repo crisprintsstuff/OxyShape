@@ -28,6 +28,7 @@ const VOLUME_STROKE_VERSION: u32 = 16;
 const ARRAY_VERSION: u32 = 17;
 const LARGE_STACK_VERSION: u32 = 18;
 const REFERENCE_VERSION: u32 = 19;
+const NAME_VERSION: u32 = 20;
 const MAX_FILE_BYTES: u64 = MAX_SOURCE_BYTES + crate::reference::PNG_BUDGET as u64 / 3 * 4 + 4096;
 const LEGACY_SLOTS: usize = 16;
 // Compact JSON for up to 250k positions and 250k indexed triangles.
@@ -74,7 +75,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     {
         return Err("The OxyShape file exceeds the project size limit.".into());
     }
-    if !(BASE_VERSION..=REFERENCE_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=NAME_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -96,6 +97,9 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     if file.version == REFERENCE_VERSION && file.project.references.is_empty() {
         return Err("Version 19 requires a reference image.".into());
     }
+    if file.version == NAME_VERSION && !file.project.has_names() {
+        return Err("Version 20 requires a custom stack name.".into());
+    }
     if bytes.len() as u64 > file_limit(&file.project) {
         return Err("The OxyShape file exceeds the project size limit.".into());
     }
@@ -110,6 +114,9 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
 }
 
 fn project_version(project: &Project) -> u32 {
+    if project.has_names() {
+        return NAME_VERSION;
+    }
     if !project.references.is_empty() {
         return REFERENCE_VERSION;
     }
@@ -286,6 +293,7 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
                 })
                 .collect();
             rows.push(Row::Group {
+                name: None,
                 group: oxy_mesh::sdf::Group {
                     start: 0,
                     count: 0,

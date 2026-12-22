@@ -17,14 +17,17 @@ after edits settle. Find the prerelease on the
 Alpha.7 keeps the alpha.6 project and OxyBrush formats. Blender is optional.
 Save the bridge add-on from **File → Blender bridge…** in OxyShape.
 
-**Use File → Save as… to keep a copy for older builds.** Alpha.5 and
+**Use File → Save as… to keep a copy for older builds.** Projects with
+[custom stack names](#organize-the-stack) use v20. Clear all custom names
+before saving a copy for alpha.7 or earlier. Alpha.5 and
 earlier cannot open projects with 17–64 slots (v18) or embedded references
 (v19). Remove all references and reduce the stack to 16 slots or fewer
 to save in the older format required by the remaining features.
 
 [Editable OxyBrush exchange](#edit-a-stack-in-both-apps) requires SDFM
 v28 or later for stacks above 16 slots and v27 or later for smaller
-stacks with linear arrays. Reference images stay in the native project.
+stacks with linear arrays. Reference images and custom stack names stay
+in the native project.
 
 ## First modeling milestone
 
@@ -81,6 +84,14 @@ files open with all factors at 1×.
 
 ### Organize the stack
 
+- Double-click a shape, group or member in the stack to rename it.
+  You can also select it and press **F2** or choose **Edit → Rename…**.
+  Enter a single line of up to 64 characters. Press **Enter** to apply
+  or **Escape** to cancel. Clear the field and press **Enter** to restore
+  the automatic label. Each rename is one undo step.
+- Names follow rows through moves and grouping. Duplicates start with the
+  same name and can be renamed independently. Hover over a shortened
+  label to read the full name.
 - Click the triangle beside a group to hide or show its members in the
   stack. With two or more groups, use **Collapse all** or **Expand all**.
   The checkbox still controls whether the group contributes to the model.

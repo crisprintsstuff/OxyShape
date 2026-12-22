@@ -62,6 +62,7 @@ enum Action {
     Undo,
     Redo,
     Duplicate,
+    Rename,
     Frame,
     FrameSelection,
     SetView(views::View),
@@ -127,6 +128,7 @@ const EDIT_ACTIONS: &[(&str, Action)] = &[
     ("Undo", Action::Undo),
     ("Redo", Action::Redo),
     ("Duplicate", Action::Duplicate),
+    ("Rename…", Action::Rename),
 ];
 
 #[derive(Clone, Copy)]
@@ -147,6 +149,7 @@ struct OxyShapeApp {
     local_axes: bool,
     symmetry_guides: bool,
     outlines: Outlines,
+    rename: Option<stack::Rename>,
     pending: Option<Action>,
     recipes: Vec<BrushRecipe>,
     blender: blender::Bridge,
@@ -174,6 +177,7 @@ impl OxyShapeApp {
             local_axes: false,
             symmetry_guides: true,
             outlines: Outlines::Selected,
+            rename: None,
             pending: None,
             recipes: Vec::new(),
             blender: Default::default(),
@@ -191,6 +195,7 @@ impl OxyShapeApp {
             Action::ImportReference => self
                 .references
                 .can_import(&self.doc.current.project, &self.preview.camera),
+            Action::Rename => self.doc.current.selected.is_some() && self.viewport_drag.is_none(),
             Action::FrameSelection => cutters::selection_bounds(&self.doc.current).is_some(),
             Action::Undo => self.doc.can_undo(),
             Action::Redo => self.doc.can_redo(),
@@ -222,6 +227,13 @@ impl OxyShapeApp {
     }
 
     fn request(&mut self, action: Action, ctx: &egui::Context) {
+        if self.rename.is_some() {
+            if matches!(action, Action::Close) {
+                self.rename = None;
+            } else {
+                return;
+            }
+        }
         if matches!(
             action,
             Action::Frame
@@ -237,7 +249,7 @@ impl OxyShapeApp {
         {
             return;
         }
-        if matches!(action, Action::Duplicate)
+        if matches!(action, Action::Duplicate | Action::Rename)
             && (ctx.text_edit_focused()
                 || self.viewport_drag.is_some()
                 || egui::DragAndDrop::has_any_payload(ctx))
@@ -260,6 +272,7 @@ impl OxyShapeApp {
     fn replace_document(&mut self, session: Session) {
         self.blender.disconnect();
         self.doc = session;
+        self.rename = None;
         self.hovered = None;
         self.references = Default::default();
         self.gesture = None;
@@ -348,6 +361,10 @@ impl OxyShapeApp {
                 } else if changed {
                     self.preview.change();
                 }
+            }
+            Action::Rename => {
+                self.rename = stack::Rename::start(&self.doc.current);
+                ctx.request_repaint();
             }
             Action::Duplicate => {
                 if self.doc.duplicate() {
@@ -597,7 +614,9 @@ impl OxyShapeApp {
             .max_height(194.0)
             .show(ui, |ui| {
                 ui.set_min_height(77.0);
-                stack::list(ui, project, selected, groups, self.hovered);
+                if stack::list(ui, project, selected, groups, self.hovered) {
+                    action = Some(Action::Rename);
+                }
             });
         ui.horizontal_wrapped(|ui| {
             if let Some(s) = *selected {
@@ -625,6 +644,13 @@ impl OxyShapeApp {
                     .clicked()
                 {
                     action = Some(Action::Duplicate);
+                }
+                if ui
+                    .button("Rename…")
+                    .on_hover_text("Rename the selected row (F2)")
+                    .clicked()
+                {
+                    action = Some(Action::Rename);
                 }
                 if ui.button("Delete").clicked() {
                     *selected = editor::remove(project, groups, s);
@@ -754,6 +780,8 @@ impl OxyShapeApp {
                         let mut button = egui::Button::new(label);
                         if matches!(action, Action::Duplicate) {
                             button = button.shortcut_text("Ctrl+D");
+                        } else if matches!(action, Action::Rename) {
+                            button = button.shortcut_text("F2");
                         }
                         if ui.add_enabled(self.enabled(action), button).clicked() {
                             next = Some(action);
@@ -847,6 +875,13 @@ impl OxyShapeApp {
 
 impl OxyShapeApp {
     fn dialogs(&mut self, ctx: &egui::Context) {
+        if let Some(rename) = &mut self.rename {
+            if rename.show(ctx, &mut self.doc) {
+                self.rename = None;
+                ctx.request_repaint();
+            }
+            return;
+        }
         if let Some(next) = self.pending {
             let response = egui::Modal::new(egui::Id::unique("unsaved")).show(ctx, |ui| {
                 ui.heading("Save changes?");
@@ -914,6 +949,7 @@ impl OxyShapeApp {
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
         if self.references.busy()
+            || self.rename.is_some()
             || ctx.text_edit_focused()
             || self.pending.is_some()
             || !self.recipes.is_empty()
@@ -946,6 +982,7 @@ impl OxyShapeApp {
                 (shift_command, egui::Key::Z, Action::Redo),
                 (command, egui::Key::Y, Action::Redo),
                 (command, egui::Key::Z, Action::Undo),
+                (egui::Modifiers::NONE, egui::Key::F2, Action::Rename),
                 (egui::Modifiers::SHIFT, egui::Key::F, Action::FrameSelection),
                 (egui::Modifiers::NONE, egui::Key::F, Action::Frame),
             ]
