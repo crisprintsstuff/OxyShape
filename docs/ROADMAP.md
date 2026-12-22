@@ -51,7 +51,7 @@ or the whole stack, including group members and mirrored copies.
 [Viewport quality](../README.md#viewport-quality) controls the display
 resolution, ambient occlusion and the detail used while navigating and editing.
 [Sampled previews](rfcs/0015-sampled-preview.md) reuse fields for color
-edits and refine the mesh after modeling drags.
+edits, update changed surface regions and refine the mesh after modeling drags.
 [Preview settings](rfcs/0003-viewport-resolution.md) · [Modeling checks](MODELING_CHECKS.md)
 
 ## Viewport tools
@@ -96,7 +96,7 @@ point. [Spline controls](rfcs/0008-spline-controls.md)
 
 - [Converted mesh sources](rfcs/0011-converted-mesh-source.md) and
   [volume strokes](rfcs/0012-volume-strokes.md) survive editable exchange
-  and use a sampled mesh preview. Next, preview editable volume tiles directly.
+  and use a sampled mesh preview with incremental GPU updates.
 
 - Primitive profiles include cylinder taper, box and straight-cylinder
   fillets and chamfers, smooth or chamfered Boolean blends, and editable

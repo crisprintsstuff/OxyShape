@@ -467,6 +467,11 @@ and **Adaptive** also halve the sampling resolution during modeling drags,
 down to 32 cells. Thin features can briefly disappear. Choose **Full detail**
 to keep the full sampling grid. Camera movement reuses the displayed mesh.
 
+When you change a color or move a cutter, the viewport keeps unchanged
+parts of the sampled surface on the GPU. A change to the sampling grid,
+such as switching resolution, can still require a full refresh. OxyShape
+keeps separate draft and settled surfaces while the project is open.
+
 After 140 ms without edits, OxyShape requests the settled mesh at the bake
 resolution, up to 128 cells. The previous surface stays visible while
 **Updating sampled preview…** appears. Ray-marched previews return to the

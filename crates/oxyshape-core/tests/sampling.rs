@@ -69,6 +69,9 @@ fn edit(project: &mut Project, i: u8, color: bool) {
     };
     if color {
         style.color = Some([32 + i * 10, 134, 221]);
+    } else if project.source.is_none() {
+        // The stroke fixture's cutter runs along Y. Move across the hole.
+        primitive.center.x = 0.24 + i as f32 * 0.03;
     } else {
         primitive.center.y = i as f32 * 0.03;
     }
@@ -103,8 +106,20 @@ fn sampled_edits() {
                     edit(&mut input, i, color);
                     cache.render(&input).unwrap().unwrap();
                 });
+                let mut pages = SampledPreviewCache::default();
+                let mut changed = 0;
+                let mut total = 0;
+                let paged = median(|i| {
+                    edit(&mut input, i, color);
+                    let delta = pages.pages(&input).unwrap();
+                    if i == 0 {
+                        total = delta.updates.len();
+                    }
+                    changed += usize::from(i != 0) * delta.updates.len();
+                });
                 println!(
-                    "{name} color={color} full={full:.2} ms, cache at {resolution}={cached:.2} ms"
+                    "{name} color={color} full={full:.2} ms, cache at {resolution}={cached:.2} ms, pages={paged:.2} ms, changed={:.1} of {total}",
+                    changed as f64 / 5.
                 );
             }
         }
@@ -150,5 +165,70 @@ fn cached_edits_match_one_shot_geometry_and_colors() {
         compare(&mut cache, &project);
         project.adaptive_detail = true;
         compare(&mut cache, &project);
+    }
+}
+
+// Compare oriented faces, including vertex colors, regardless of page order
+// or the shared vertices duplicated along the edge of each page.
+fn faces<'a>(meshes: impl IntoIterator<Item = &'a oxyshape_core::Mesh>) -> Vec<[[u32; 6]; 3]> {
+    let mut out = vec![];
+    for mesh in meshes {
+        for tri in &mesh.triangles {
+            let mut face = tri.map(|v| {
+                let p = mesh.positions[v as usize];
+                let c = mesh.color[v as usize];
+                [p.x, p.y, p.z, c.x, c.y, c.z].map(f32::to_bits)
+            });
+            let first = (0..3).min_by_key(|&i| face[i]).unwrap();
+            face.rotate_left(first);
+            out.push(face);
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+#[test]
+fn page_stream_matches_fresh_styled_surfaces_across_edits_and_resets() {
+    use std::collections::BTreeMap;
+    let mut cache = SampledPreviewCache::default();
+    let mut pages = BTreeMap::new();
+    let mut check = |project: &Project, reset: bool| {
+        let update = cache.pages(project).unwrap();
+        assert_eq!(update.reset, reset);
+        if reset {
+            pages.clear();
+        }
+        let changed = update.updates.len();
+        for (key, mesh) in update.updates {
+            if let Some(mesh) = mesh {
+                pages.insert(key, mesh);
+            } else {
+                assert!(pages.remove(&key).is_some());
+            }
+        }
+        let reference = sampled_preview(project).unwrap();
+        assert!(faces(pages.values()) == faces(&reference));
+        (changed, pages.len())
+    };
+    for (name, mut p) in fixtures() {
+        p.bake_resolution = 32;
+        if name == "array" {
+            let Row::Shape { mirror, .. } = &mut p.rows[0] else {
+                unreachable!()
+            };
+            *mirror = Some(oxyshape_core::MirrorPlane::X);
+        }
+        check(&p, true);
+        assert_eq!(check(&p, false).0, 0);
+        let before = p.clone();
+        edit(&mut p, 1, true);
+        let (changed, total) = check(&p, false);
+        assert!(changed > 0 && changed <= total);
+        edit(&mut p, 2, false);
+        check(&p, false);
+        check(&before, false);
+        p.adaptive_detail = true;
+        check(&p, true);
     }
 }
