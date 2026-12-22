@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.1.0-alpha.6](docs/releases/v0.1.0-alpha.6.md)
+
 - Import PNG and JPEG reference images for individual standard views.
   Move, resize, adjust opacity and lock them for modeling. Projects
   with images require v19. GLB and OxyBrush exports omit the images.

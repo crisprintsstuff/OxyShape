@@ -7,24 +7,20 @@ or bake a mesh for sculpting.
 
 ## Testing the alpha
 
-The [0.1.0-alpha.5 notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.5.md)
-cover packages, checksums and a walkthrough for [linear arrays](#linear-arrays).
-Try [duplicating a group](#organize-the-stack), [editing a converted mesh](#edit-a-converted-mesh)
-or [bringing volume strokes back from OxyBrush](#keep-volume-strokes).
-Find the prerelease on the [Releases page](https://github.com/crisprintsstuff/OxyShape/releases).
+The [0.1.0-alpha.6 notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.6.md)
+cover packages, checksums and a walkthrough for [reference images](#reference-images).
+Try [standard views](#standard-views), [collapsible groups](#organize-the-stack)
+and stacks with up to **64 shape slots**. Find the prerelease on the
+[Releases page](https://github.com/crisprintsstuff/OxyShape/releases).
 
-Use **File → Save as…** to keep a copy for older builds. Alpha.4 and
-earlier cannot open projects with converted meshes (v15), volume strokes
-(v16) or linear arrays (v17). To keep arrays editable in both apps,
-use an OxyBrush build with SDFM v27 or later.
+**Use File → Save as… to keep a copy for older builds.** Alpha.5 and
+earlier cannot open projects with 17–64 slots (v18) or embedded references
+(v19). Remove all references and reduce the stack to 16 slots or fewer
+to save in the older format required by the remaining features.
 
-The development build supports **64 shape slots**. Stacks using 17–64
-slots save as **project v18** and require **SDFM v28** for editable
-OxyBrush exchange. Alpha.5 and earlier cannot open these larger projects.
-Reducing the stack to 16 slots or fewer restores the earlier format
-appropriate for its remaining features. Projects with
-[reference images](#reference-images) require **project v19** regardless
-of stack size. Remove all images to save in the model's earlier format.
+[Editable OxyBrush exchange](#edit-a-stack-in-both-apps) requires SDFM
+v28 or later for stacks above 16 slots and v27 or later for smaller
+stacks with linear arrays. Reference images stay in the native project.
 
 ## First modeling milestone
 
