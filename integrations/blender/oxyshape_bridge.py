@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-"""User-initiated mesh copies via a dedicated local folder. No background sync."""
+"""Local mesh copies and optional session-only live tandem modeling."""
 
 from array import array
 import hashlib
@@ -30,6 +30,8 @@ import os
 from pathlib import Path
 from struct import Struct
 import tempfile
+import time
+import textwrap
 import uuid
 
 import bpy
@@ -37,7 +39,7 @@ import bpy
 bl_info = {
     "name": "OxyShape Bridge",
     "author": "OxyShape Contributors",
-    "version": (1, 1, 0),
+    "version": (1, 2, 0),
     "blender": (4, 2, 0),
     "location": "3D Viewport > Sidebar > OxyShape",
     "description": "Link a mesh and editable stack or exchange independent mesh copies",
@@ -371,7 +373,7 @@ def signature(mesh):
     return digest.hexdigest()
 
 
-def submit(context, state, mode):
+def submit(context, state, mode, mesh=None):
     start = mode in ('MESH', 'STACK')
     source = context.active_object if mode == 'MESH' else None
     if not start and state.uses_mesh:
@@ -393,7 +395,8 @@ def submit(context, state, mode):
     data = json.dumps(request, allow_nan=False, separators=(",", ":")).encode()
     if len(data) > MAX_JSON:
         raise ValueError("The stack exceeds the transfer limit")
-    mesh = encode(context, source) if source else b""
+    if mesh is None:
+        mesh = encode(context, source) if source else b""
     publish(folder(context) / "tandem-source.oxybridge", TANDEM.pack(REQUEST, len(data)) + data + mesh)
     if start:
         state.link = ticket["link"]
@@ -403,6 +406,20 @@ def submit(context, state, mode):
         load_controls(state, updated, stack_controls(updated))
     state.revision = ticket["revision"]
     state.submitted = json.dumps(updated)
+    return mesh
+
+
+def read_envelope(file, marker):
+    header = file.read(TANDEM.size)
+    if len(header) != TANDEM.size:
+        raise ValueError("Incomplete tandem header")
+    magic, size = TANDEM.unpack(header)
+    if magic != marker or size > MAX_JSON:
+        raise ValueError("Invalid tandem header")
+    data = file.read(size)
+    if len(data) != size:
+        raise ValueError("Truncated tandem packet")
+    return json.loads(data)
 
 
 def update_result(context, state):
@@ -412,13 +429,7 @@ def update_result(context, state):
     if path.is_symlink() or not path.is_file():
         raise ValueError("Publish a tandem result in OxyShape first")
     with path.open("rb") as file:
-        header = file.read(TANDEM.size)
-        if len(header) != TANDEM.size:
-            raise ValueError("Incomplete tandem result")
-        magic, size = TANDEM.unpack(header)
-        if magic != REPLY or size > MAX_JSON:
-            raise ValueError("Invalid tandem result header")
-        reply = json.loads(file.read(size))
+        reply = read_envelope(file, REPLY)
         if reply["ticket"] != {"link": state.link, "revision": state.revision}:
             raise ValueError("Stale result or different link. Pull and publish in OxyShape")
         controls = stack_controls(reply["rows"])
@@ -447,6 +458,187 @@ def update_result(context, state):
     load_controls(state, reply["rows"], controls)
 
 
+# Session-only. No file can opt a new scene into monitoring a folder.
+_live = None
+_live_notice = ""
+POLL = 0.25
+SETTLE = 0.45
+
+
+def packet_info(path, marker):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Missing or unsafe tandem file")
+    with path.open("rb") as file:
+        return read_envelope(file, marker)
+
+
+def check_partner(directory, state):
+    request = packet_info(directory / "tandem-source.oxybridge", REQUEST)
+    if request["ticket"] != {"link": state.link, "revision": state.revision}:
+        raise ValueError("Another session changed the link. Check the bridge folder")
+
+
+def same_values(a, b):
+    # Blender's numeric controls can be doubles. OxyShape serializes f32.
+    if isinstance(a, dict):
+        return isinstance(b, dict) and a.keys() == b.keys() and all(same_values(a[k], b[k]) for k in a)
+    if isinstance(a, list):
+        return isinstance(b, list) and len(a) == len(b) and all(map(same_values, a, b))
+    if isinstance(a, float) and isinstance(b, (int, float)):
+        return Struct("<f").pack(a) == Struct("<f").pack(b)
+    return a == b
+
+
+class Live:
+    def __init__(self, context, state):
+        self.scene = context.scene.as_pointer()
+        self.directory = folder(context)
+        self.link = state.link
+        self.stamp = None
+        self.rows = edited_rows(state)
+        self.due = None
+        self.source_dirty = False
+        self.waiting = True
+        check_partner(self.directory, state)
+        self.mesh = submit(context, state, 'SEND')
+        self.candidate = self.mesh
+        self.revision = state.revision
+
+    def step(self, context, now):
+        state = context.scene.oxyshape_tandem
+        if (context.scene.as_pointer() != self.scene or self.directory != folder(context)
+                or state.link != self.link or state.revision != self.revision):
+            raise ValueError("Scene, link or folder changed")
+        if state.uses_mesh and not state.source:
+            raise ValueError("Linked source was removed")
+        if context.mode != 'OBJECT' or (context.screen and context.screen.is_animation_playing):
+            return
+
+        rows = edited_rows(state)
+        if rows != self.rows:
+            self.rows = rows
+            self.due = now + SETTLE
+        if self.due is not None and now < self.due:
+            return
+
+        if self.source_dirty:
+            self.source_dirty = False
+            self.candidate = encode(context, state.source)
+        mesh = self.candidate
+        self.due = None
+        submitted = json.loads(state.submitted)
+        dirty = rows != submitted or mesh != self.mesh
+
+        # One outstanding stack edit at a time. If the user kept adjusting a
+        # control, acknowledge the previous values without replacing the UI.
+        if dirty and self.waiting and state.original != state.submitted:
+            reply = self.reply(state)
+            if not reply:
+                return
+            if not same_values(submitted, reply["rows"]):
+                raise ValueError("Both stacks changed. Review the edits before resuming")
+            state.original = json.dumps(reply["rows"])
+        if dirty:
+            check_partner(self.directory, state)
+            self.mesh = submit(context, state, 'SEND', mesh)
+            self.revision = state.revision
+            self.waiting = True
+        elif self.reply(state):
+            # Use an undoable operator, never mutate Blender data in a
+            # dependency graph handler. Recheck the ticket on the actual read.
+            if bpy.ops.oxyshape.tandem('EXEC_DEFAULT', True, action='UPDATE') != {'FINISHED'}:
+                raise ValueError("Result update was cancelled")
+            self.rows = edited_rows(state)
+            self.waiting = False
+
+    def reply(self, state):
+        path = self.directory / "tandem-result.oxybridge"
+        if not path.exists():
+            return None
+        meta = path.stat()
+        stamp = (meta.st_ino, meta.st_mtime_ns, meta.st_size)
+        if stamp == self.stamp:
+            return None
+        reply = packet_info(path, REPLY)
+        self.stamp = stamp
+        if reply["ticket"] == {"link": self.link, "revision": self.revision}:
+            return reply
+        # An older reply can remain on disk until the current bake finishes.
+        check_partner(self.directory, state)
+        return None
+
+
+def mark_source(scene, depsgraph):
+    if not _live or scene.as_pointer() != _live.scene:
+        return
+    source = scene.oxyshape_tandem.source
+    if source and any(update.id.original in (source, source.data) for update in depsgraph.updates):
+        _live.source_dirty = True
+        _live.due = time.monotonic() + SETTLE
+
+
+def stop_live(message=""):
+    global _live, _live_notice
+    _live = None
+    _live_notice = message
+    if mark_source in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.remove(mark_source)
+
+
+@bpy.app.handlers.persistent
+def pause_history(*_):
+    if _live:
+        stop_live("Paused for undo or redo")
+
+
+@bpy.app.handlers.persistent
+def reset_session(*_):
+    stop_live()
+
+
+def live_timer():
+    if _live is None:
+        return None
+    waiting = _live.waiting
+    try:
+        _live.step(bpy.context, time.monotonic())
+    except Exception as error:
+        stop_live(f"Paused · {error}")
+    if not _live or waiting != _live.waiting:
+        for window in bpy.context.window_manager.windows:
+            for area in window.screen.areas:
+                if area.type == 'VIEW_3D':
+                    area.tag_redraw()
+    return POLL if _live else None
+
+
+class OXYSHAPE_OT_live(bpy.types.Operator):
+    bl_idname = "oxyshape.live"
+    bl_label = "Live sync"
+    bl_description = "Automatically send changes and refresh the linked result for this session"
+
+    def execute(self, context):
+        global _live
+        if _live:
+            stop_live()
+            return {'FINISHED'}
+        state = context.scene.oxyshape_tandem
+        if not state.link or context.mode != 'OBJECT':
+            self.report({'ERROR'}, "Start a link in Object Mode first")
+            return {'CANCELLED'}
+        try:
+            stop_live()
+            _live = Live(context, state)
+            bpy.app.handlers.depsgraph_update_post.append(mark_source)
+            if not bpy.app.timers.is_registered(live_timer):
+                bpy.app.timers.register(live_timer, first_interval=POLL)
+        except Exception as error:
+            stop_live()
+            self.report({'ERROR'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
 class OXYSHAPE_OT_tandem(bpy.types.Operator):
     bl_idname = "oxyshape.tandem"
     bl_label = "OxyShape Tandem"
@@ -473,6 +665,8 @@ class OXYSHAPE_OT_tandem(bpy.types.Operator):
     def execute(self, context):
         state = context.scene.oxyshape_tandem
         try:
+            if self.action != 'UPDATE':
+                stop_live()
             starting = self.action in ('MESH', 'STACK')
             if starting == bool(state.link):
                 raise ValueError("Check the current tandem link")
@@ -498,6 +692,12 @@ def tandem_panel(layout, state):
 
     box = layout.box()
     box.label(text="Tandem modeling")
+    if _live:
+        box.operator("oxyshape.live", text="Stop live sync", icon='PAUSE')
+        box.label(text="Waiting for OxyShape" if _live.waiting else "Live sync on")
+    if _live_notice:
+        for line in textwrap.wrap(_live_notice, width=32):
+            box.label(text=line)
     if not state.link:
         button(box, 'MESH', "Link active mesh")
         button(box, 'STACK', "Link stack only")
@@ -507,8 +707,10 @@ def tandem_panel(layout, state):
         box.label(text=state.source.name if state.source else "Missing source", icon='MESH_DATA')
     if state.result:
         box.label(text=state.result.name, icon='OBJECT_DATA')
-    button(box, 'SEND', "Send changes")
-    button(box, 'UPDATE', "Update result")
+    if not _live:
+        box.operator("oxyshape.live", text="Start live sync", icon='PLAY')
+        button(box, 'SEND', "Send changes")
+        button(box, 'UPDATE', "Update result")
     if state.controls:
         box.label(text="Stack · OxyShape axes")
         box.template_list("UI_UL_list", "oxyshape", state, "controls", state, "active", rows=4)
@@ -525,7 +727,8 @@ def tandem_panel(layout, state):
                     column.prop(item, f'["{key}"]', index=index, text=f"{label} {axis}")
             else:
                 box.prop(item, f'["{key}"]', text=label)
-        button(box, 'RESET', "Discard stack edits")
+        if not _live:
+            button(box, 'RESET', "Discard stack edits")
     if state.result:
         button(box, 'KEEP', "Keep result as copy")
     button(box, 'UNLINK', "Unlink")
@@ -554,7 +757,7 @@ class OXYSHAPE_PT_bridge(bpy.types.Panel):
 
 
 CLASSES = (OXYSHAPE_OT_send, OXYSHAPE_OT_receive, OXYSHAPE_PG_operand, OXYSHAPE_PG_link,
-           OXYSHAPE_OT_tandem, OXYSHAPE_PT_bridge)
+           OXYSHAPE_OT_tandem, OXYSHAPE_OT_live, OXYSHAPE_PT_bridge)
 
 
 def register():
@@ -564,9 +767,18 @@ def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Scene.oxyshape_tandem = bpy.props.PointerProperty(type=OXYSHAPE_PG_link)
+    bpy.app.handlers.undo_pre.append(pause_history)
+    bpy.app.handlers.redo_pre.append(pause_history)
+    bpy.app.handlers.load_pre.append(reset_session)
 
 
 def unregister():
+    stop_live()
+    if bpy.app.timers.is_registered(live_timer):
+        bpy.app.timers.unregister(live_timer)
+    bpy.app.handlers.undo_pre.remove(pause_history)
+    bpy.app.handlers.redo_pre.remove(pause_history)
+    bpy.app.handlers.load_pre.remove(reset_session)
     del bpy.types.Scene.oxyshape_tandem
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)

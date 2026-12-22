@@ -2,8 +2,11 @@
 
 ## Unreleased
 
-- Use [tandem modeling](README.md#tandem-modeling) with Blender add-on
-  1.1.0. Link a source mesh or just the OxyShape stack, edit parameters
+- Enable [live sync](README.md#live-sync) with Blender add-on 1.2.0
+  to exchange mesh and stack changes automatically after edits settle.
+  Updates pause locally on undo, redo or conflicts.
+- Use [tandem modeling](README.md#tandem-modeling) with Blender.
+  Link a source mesh or just the OxyShape stack, edit parameters
   in Blender and update the same result object. Pull changes in OxyShape
   as one undoable edit. Conflicting stack edits stop the pull.
 - Exchange mesh copies in both directions with the optional

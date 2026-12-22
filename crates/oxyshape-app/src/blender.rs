@@ -1,3 +1,5 @@
+mod live;
+
 use std::{
     fs::File,
     io::Write,
@@ -16,8 +18,24 @@ const RECEIVE: &str = "--from-blender";
 #[derive(Default)]
 pub struct Bridge {
     pub open: bool,
+    live: Option<live::Live>,
     pub link: Option<tandem::Link>,
     pub folder: Option<PathBuf>,
+}
+
+impl Bridge {
+    pub fn disconnect(&mut self) {
+        self.link = None;
+        self.live = None;
+    }
+
+    pub fn stop_live(&mut self) -> bool {
+        self.live.take().is_some()
+    }
+
+    pub fn syncing(&self) -> bool {
+        self.live.is_some()
+    }
 }
 
 impl OxyShapeApp {
@@ -42,7 +60,7 @@ impl OxyShapeApp {
         }
     }
 
-    fn pull_tandem(&mut self) -> Result<String, String> {
+    fn pull_tandem(&mut self, frame: bool) -> Result<String, String> {
         let folder = self
             .blender
             .folder
@@ -50,7 +68,7 @@ impl OxyShapeApp {
             .ok_or("Choose a folder first.")?;
         let project = &self.doc.current.project;
         let (next, link) = tandem::pull(project, folder, self.blender.link.as_ref())?;
-        let reframe = project.source != next.source;
+        let reframe = project.source != next.source && frame;
         self.finish_gesture();
         self.doc.apply_tandem(next);
         self.blender.link = Some(link);
@@ -84,7 +102,7 @@ impl OxyShapeApp {
                 if ui.add_enabled(self.bake.is_none(), egui::Button::new("Choose folder…")).clicked()
                     && let Some(folder) = rfd::FileDialog::new().pick_folder()
                 {
-                    self.blender.link = None;
+                    self.blender.disconnect();
                     self.blender.folder = Some(folder);
                 }
                 if let Some(folder) = &self.blender.folder {
@@ -95,20 +113,32 @@ impl OxyShapeApp {
                 if let Some(link) = &self.blender.link {
                     let kind = if link.uses_mesh() { "Mesh and stack" } else { "Stack only" };
                     ui.label(format!("{kind} · {}", link.id()));
+                    let mut enabled = self.blender.syncing();
+                    if ui.add_enabled(self.bake.is_none() || enabled,
+                        egui::Checkbox::new(&mut enabled, "Live sync"))
+                        .on_hover_text("Automatically pull edits and publish after changes settle. Enable Live sync in Blender too.")
+                        .changed() {
+                        self.blender.live = enabled.then(live::Live::default);
+                        self.status = Ok(if enabled {
+                            "Live sync started. Enable Live sync in Blender too.".into()
+                        } else {
+                            "Live sync stopped.".into()
+                        });
+                    }
                 } else {
                     ui.label("Start a link in Blender. Pull applies changes to this project. A linked mesh replaces its base.");
                 }
                 ui.add_enabled_ui(self.blender.folder.is_some() && self.bake.is_none(), |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        if ui.button("Pull changes").clicked() {
-                            self.status = self.pull_tandem();
+                        if ui.add_enabled(!self.blender.syncing(), egui::Button::new("Pull changes")).clicked() {
+                            self.status = self.pull_tandem(true);
                         }
-                        if ui.add_enabled(self.blender.link.is_some() && self.enabled(Action::PublishTandem),
+                        if ui.add_enabled(!self.blender.syncing() && self.blender.link.is_some() && self.enabled(Action::PublishTandem),
                             egui::Button::new("Publish result")).clicked() {
                             self.request(Action::PublishTandem, ctx);
                         }
                         if self.blender.link.is_some() && ui.button("Disconnect").clicked() {
-                            self.blender.link = None;
+                            self.blender.disconnect();
                             self.status = Ok("Disconnected. The project is unchanged.".into());
                         }
                     });
