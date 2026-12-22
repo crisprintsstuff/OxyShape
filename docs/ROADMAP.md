@@ -70,6 +70,11 @@ edits, update changed surface regions and refine the mesh after modeling drags.
 
 ## Viewport tools
 
+[Select in the viewport](../README.md#select-in-the-viewport) using
+surface and cutter outline hits. Hover to find the stack row, select
+a member or its whole group, and frame the selection.
+[Picking and visibility](rfcs/0022-viewport-selection.md)
+
 [Standard views](../README.md#standard-views) align the camera with an
 axis or show an isometric view. Toggle perspective and orthographic
 projection without losing the current framing at the target.

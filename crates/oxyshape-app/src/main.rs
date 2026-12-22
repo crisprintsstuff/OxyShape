@@ -11,6 +11,7 @@ mod editor;
 mod gizmo;
 #[cfg(target_os = "macos")]
 mod native_menu;
+mod picking;
 mod preview;
 mod references;
 mod scale;
@@ -62,6 +63,7 @@ enum Action {
     Redo,
     Duplicate,
     Frame,
+    FrameSelection,
     SetView(views::View),
     ToggleProjection,
     References,
@@ -139,6 +141,7 @@ struct OxyShapeApp {
     preview: Preview,
     references: references::Guides,
     gesture: Option<Snapshot>,
+    hovered: Option<Selection>,
     viewport_drag: Option<ViewportDrag>,
     viewport_drag_cancelled: bool,
     local_axes: bool,
@@ -165,6 +168,7 @@ impl OxyShapeApp {
             preview,
             references: Default::default(),
             gesture: None,
+            hovered: None,
             viewport_drag: None,
             viewport_drag_cancelled: false,
             local_axes: false,
@@ -187,6 +191,7 @@ impl OxyShapeApp {
             Action::ImportReference => self
                 .references
                 .can_import(&self.doc.current.project, &self.preview.camera),
+            Action::FrameSelection => cutters::selection_bounds(&self.doc.current).is_some(),
             Action::Undo => self.doc.can_undo(),
             Action::Redo => self.doc.can_redo(),
             Action::Duplicate => {
@@ -220,6 +225,7 @@ impl OxyShapeApp {
         if matches!(
             action,
             Action::Frame
+                | Action::FrameSelection
                 | Action::SetView(_)
                 | Action::ReferenceView(_)
                 | Action::ToggleProjection
@@ -254,6 +260,7 @@ impl OxyShapeApp {
     fn replace_document(&mut self, session: Session) {
         self.blender.disconnect();
         self.doc = session;
+        self.hovered = None;
         self.references = Default::default();
         self.gesture = None;
         self.viewport_drag = None;
@@ -350,6 +357,18 @@ impl OxyShapeApp {
                 } else if self.doc.current.selected.is_some() {
                     self.status =
                         Err("Cannot duplicate within the shape and symmetry limits.".into());
+                }
+            }
+            Action::FrameSelection => {
+                if let Some(bounds) = cutters::selection_bounds(&self.doc.current) {
+                    self.preview.camera.frame(bounds);
+                    let rect = self.references.viewport;
+                    if rect.is_positive() && rect.width() < rect.height() {
+                        self.preview.camera.distance =
+                            (self.preview.camera.distance / rect.aspect_ratio()).min(1e5);
+                    }
+                    self.preview.redraw();
+                    ctx.request_repaint();
                 }
             }
             Action::Frame => {
@@ -578,7 +597,7 @@ impl OxyShapeApp {
             .max_height(194.0)
             .show(ui, |ui| {
                 ui.set_min_height(77.0);
-                stack::list(ui, project, selected, groups);
+                stack::list(ui, project, selected, groups, self.hovered);
             });
         ui.horizontal_wrapped(|ui| {
             if let Some(s) = *selected {
@@ -766,6 +785,16 @@ impl OxyShapeApp {
                     next = Some(Action::Frame);
                     ui.close();
                 }
+                if ui
+                    .add_enabled(
+                        self.enabled(Action::FrameSelection),
+                        egui::Button::new("Frame selection").shortcut_text("Shift+F"),
+                    )
+                    .clicked()
+                {
+                    next = Some(Action::FrameSelection);
+                    ui.close();
+                }
                 ui.separator();
                 for &(label, action) in VIEW_TOGGLES {
                     let mut checked = self.checked(action);
@@ -917,6 +946,7 @@ impl OxyShapeApp {
                 (shift_command, egui::Key::Z, Action::Redo),
                 (command, egui::Key::Y, Action::Redo),
                 (command, egui::Key::Z, Action::Undo),
+                (egui::Modifiers::SHIFT, egui::Key::F, Action::FrameSelection),
                 (egui::Modifiers::NONE, egui::Key::F, Action::Frame),
             ]
             .into_iter()
@@ -967,7 +997,7 @@ impl eframe::App for OxyShapeApp {
                     }
                     Ok(_) => {
                         ui.label(
-                            "Drag to orbit · Middle or right drag to pan · Wheel to zoom · F to frame",
+                            "Click to select · Shift-click for group · Drag to orbit · Middle or right drag to pan · Wheel to zoom · F to frame",
                         );
                     }
                 }
@@ -1088,43 +1118,88 @@ impl OxyShapeApp {
             self.preview.motion();
         }
         self.preview.show(ui, rect, &self.doc.current.project);
+        let previous_hover = self.hovered.take();
         if self.references.paint(
             ui,
             &self.doc.current.project,
             &self.preview.camera,
             &response,
         ) {
+            if previous_hover.is_some() {
+                ui.ctx().request_repaint();
+            }
             return;
         }
         if self.symmetry_guides {
             symmetry::paint(ui.painter(), rect, &self.preview.camera, &self.doc.current);
         }
-        self.outlines
-            .paint(ui.painter(), rect, &self.preview.camera, &self.doc.current);
         let overlay = self
             .spline_for()
             .map(|s| s.overlay(&self.preview.camera, rect));
         let clicked = response.clicked_by(egui::PointerButton::Primary);
-        let hover = overlay.as_ref().and_then(|overlay| {
-            let pos = if clicked {
-                response.interact_pointer_pos()?
-            } else {
-                response.hover_pos().filter(|_| !response.dragged())?
-            };
-            overlay.hit(pos, self.doc.current.spline_point)
+        let pointer = if clicked {
+            response.interact_pointer_pos()
+        } else if !navigated && !response.dragged() && self.viewport_drag.is_none() {
+            response.hover_pos()
+        } else {
+            None
+        };
+        let hover = overlay
+            .as_ref()
+            .and_then(|s| s.hit(pointer?, self.doc.current.spline_point));
+        let gizmo = self.gizmo_for(rect);
+        let handle = gizmo.as_ref().and_then(|g| g.hit(pointer?));
+        // Controls take priority. Only pick on click release, never on
+        // press: a primary drag over a surface must still orbit.
+        let pick_at = pointer.filter(|_| {
+            hover.is_none()
+                && handle.is_none()
+                && !self.viewport_drag_cancelled
+                && rect.is_positive()
         });
-        if let Some(gizmo) = self.gizmo_for(rect) {
+        let guide = self.outlines.paint(
+            ui.painter(),
+            rect,
+            &self.preview.camera,
+            &self.doc.current,
+            pick_at,
+        );
+        if let Some(pos) = pick_at
+            && (guide.is_some() || self.preview.pick_ready(&self.doc.current.project))
+        {
+            let hit = guide.or_else(|| self.preview.pick(&self.doc.current.project, rect, pos));
+            let group = ui.input(|i| i.modifiers.shift);
+            self.hovered = hit.map(|id| if group { Selection(id.0, None) } else { id });
+            if let Some(target) = self.hovered {
+                cutters::highlight(
+                    ui.painter(),
+                    rect,
+                    &self.preview.camera,
+                    &self.doc.current,
+                    target,
+                );
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if clicked && self.hovered != self.doc.current.selected {
+                self.doc.current.selected = self.hovered;
+                self.doc.current.spline_point = 0;
+                ui.ctx().request_repaint();
+            }
+        }
+        if self.hovered != previous_hover {
+            ui.ctx().request_repaint();
+        }
+        if let Some(gizmo) = gizmo {
             let active = match self.viewport_drag {
                 Some(ViewportDrag::Transform(handle)) => handle.plane(),
-                None if hover.is_none() && response.hovered() && !response.dragged() => {
-                    let hover = response.hover_pos().and_then(|point| gizmo.hit(point));
-                    if let Some(hint) = hover.and_then(Handle::hint) {
+                None if hover.is_none() => {
+                    if let Some(hint) = handle.and_then(Handle::hint) {
                         response
                             .clone()
                             .on_hover_cursor(egui::CursorIcon::Grab)
                             .on_hover_text_at_pointer(hint);
                     }
-                    hover.and_then(Handle::plane)
+                    handle.and_then(Handle::plane)
                 }
                 _ => None,
             };

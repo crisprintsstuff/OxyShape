@@ -76,6 +76,7 @@ pub fn list(
     project: &mut Project,
     selected: &mut Option<Selection>,
     groups: &mut Groups,
+    hovered: Option<Selection>,
 ) {
     if let Some(base) = &project.source {
         ui.strong("Converted mesh")
@@ -96,6 +97,21 @@ pub fn list(
         previous != Some(*selected)
     });
     let targets = rows(ui, project, selected, groups);
+    if let Some(id) = hovered {
+        // Hover never expands or scrolls a group. Mark the visible header
+        // when the targeted member is folded away.
+        let find = |s| targets.iter().find(|(target, _)| *target == s);
+        if let Some((_, rect)) = find(id).or_else(|| find(Selection(id.0, None))) {
+            let mut highlight = *rect;
+            highlight.set_height(ROW_HEIGHT);
+            ui.painter().rect_stroke(
+                highlight,
+                4.,
+                (1.5, crate::ACCENT),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
     if reveal && let Some((_, rect)) = targets.iter().find(|(id, _)| Some(*id) == *selected) {
         // For expanded groups, reveal the header rather than the entire block.
         let mut header = *rect;

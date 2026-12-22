@@ -29,10 +29,32 @@ stacks with linear arrays. Reference images stay in the native project.
 ## First modeling milestone
 
 1. Launch OxyShape to try a rounded box with a cylinder cut. Choose **File → New** for an empty stack.
-2. Use **Add shape** for a Sphere, Box, Cylinder, Capsule, Rounded box, or Spline. Select a row to edit its dimensions, transform, Boolean operation, and blend. The stack evaluates from top to bottom. Use the checkbox to disable a shape. See [Organize the stack](#organize-the-stack) for insertion, reordering, and grouping.
+2. Use **Add shape** for a Sphere, Box, Cylinder, Capsule, Rounded box, or Spline. [Click a surface](#select-in-the-viewport) or select a row to edit its dimensions, transform, Boolean operation, and blend. The stack evaluates from top to bottom. Use the checkbox to disable a shape. See [Organize the stack](#organize-the-stack) for insertion, reordering, and grouping.
 3. Drag an arrow’s shaft or tip to move along one axis, a [plane handle](#move-on-a-plane) to move along two, an arc to rotate, or an outer square to scale. Groups scale uniformly. **View → Local gizmo axes** switches move and rotation to local coordinates. Scale uses the shape’s axes. Hold **Shift** to snap during a drag or press **Escape** to cancel. Use [Local scale](#scale-by-a-number) in the inspector for precise resizing.
 4. Choose **File → Save** to keep the editable recipe in a `.oxyshape` project. To copy a saved SDF recipe from OxyBrush Beta, choose **File → Import OxyBrush recipe…** and select a piece. OxyShape reads the saved stack and warns about later sculpt or vertex paint edits. See [converted meshes](#edit-a-converted-mesh) for recipes that start with a mesh.
 5. Set the resolution in **Mesh bake** and choose **Bake GLB…**. In OxyBrush, choose **File → Import mesh as piece…** and open the GLB. The `.oxyshape` project remains editable for later bakes. If OxyBrush reports scaling the GLB to match a scene with very different units, undo the scale adjustment once to keep the baked size.
+
+### Select in the viewport
+
+Hover over the inside wall of the starter hole. The outline follows the
+cylinder and marks its row in **Shapes**. Click the wall to select the
+cutter and use its gizmo. Click empty space to clear the selection.
+
+- Click a group member to reveal it in the stack. **Shift-click** selects
+  the whole group. Hovering over a folded member marks the group header.
+- Click a [visible cutter outline](#cutter-outlines) to select a cutter
+  even where it sticks out of the model. Try **View → Cutter outlines →
+  All** for hidden tools. A copy in an array, mirror or radial pattern
+  selects its editable source.
+- Press **Shift+F** or choose **View → Frame selection** to fit the
+  selected shape or group and its copies. **F** still frames the model.
+- Drag to orbit as usual. Gizmos, spline controls and unlocked reference
+  editing take priority. Selection and framing leave undo history intact.
+
+Use the stack for disabled rows, color-only masks and Shell. Near a
+blend, several shapes can contribute to one surface. On converted meshes
+and volume strokes, wait for the preview to settle. Picking there is
+approximate and only targets nearby editable boundaries.
 
 ### Scale by a number
 

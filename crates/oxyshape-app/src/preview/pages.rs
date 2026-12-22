@@ -1,20 +1,30 @@
 //! Two independent page sets keep the draft and settled contours resident.
-//! The renderer owns the uploaded buffers. Here we only keep their IDs.
+//! Keep the settled meshes for pointer rays. Draft updates only need GPU IDs.
 use std::collections::{BTreeMap, HashSet};
 
 use oxy_render::{DrawItem, DrawKind};
 use oxyshape_core::Mesh;
 
-use super::sampled::Update;
+use super::sampled::{Tier, Update};
+use glam::Vec3;
 
 #[derive(Default)]
 pub(super) struct Pages {
     tiers: [BTreeMap<[i32; 3], u64>; 2],
+    settled: BTreeMap<[i32; 3], Mesh>,
     next_id: u64,
     pub items: Vec<DrawItem>,
 }
 
 impl Pages {
+    pub fn hit(&self, origin: Vec3, direction: Vec3) -> Option<Vec3> {
+        self.settled
+            .values()
+            .filter_map(|mesh| mesh.raycast(origin, direction))
+            .min_by(|a, b| a.t.total_cmp(&b.t))
+            .map(|hit| hit.point)
+    }
+
     pub fn apply(
         &mut self,
         update: Update,
@@ -22,6 +32,10 @@ impl Pages {
     ) -> Option<String> {
         let pages = &mut self.tiers[update.tier as usize];
         self.items.clear();
+        let settled = update.tier == Tier::Settled;
+        if settled && !matches!(&update.pages, Ok(p) if !p.reset) {
+            self.settled.clear();
+        }
         let delta = match update.pages {
             Ok(delta) => delta,
             Err(message) => {
@@ -39,8 +53,14 @@ impl Pages {
                 self.next_id += 1;
                 upload(self.next_id, &mut mesh);
                 pages.insert(origin, self.next_id);
+                if settled {
+                    self.settled.insert(origin, mesh);
+                }
             } else {
                 pages.remove(&origin);
+                if settled {
+                    self.settled.remove(&origin);
+                }
             }
         }
         self.items.extend(pages.values().map(|&id| DrawItem {
@@ -122,5 +142,37 @@ mod tests {
         assert_eq!(pages.apply(error, &mut upload).as_deref(), Some("failed"));
         assert!(pages.resident().is_empty());
         assert_eq!(uploads, [1, 2, 3, 4, 5, 6]);
+    }
+
+    #[test]
+    fn settled_ray_uses_nearest_page_and_forgets_removed_geometry() {
+        let mut pages = Pages::default();
+        let triangle = |z: f32| {
+            Mesh::new(
+                vec![
+                    Vec3::new(-1., -1., z),
+                    Vec3::new(1., -1., z),
+                    Vec3::new(0., 1., z),
+                ],
+                vec![[0, 1, 2]],
+            )
+        };
+        let delta = |reset, updates| Update {
+            tier: Tier::Settled,
+            pages: Ok(PreviewPages { reset, updates }),
+        };
+        let hit = |p: &Pages| p.hit(3. * Vec3::Z, -Vec3::Z);
+        pages.apply(
+            delta(
+                true,
+                vec![([0; 3], Some(triangle(0.))), ([1; 3], Some(triangle(1.)))],
+            ),
+            |_, _| {},
+        );
+        assert_eq!(hit(&pages), Some(Vec3::Z));
+        pages.apply(delta(false, vec![([1; 3], None)]), |_, _| {});
+        assert_eq!(hit(&pages), Some(Vec3::ZERO));
+        pages.apply(delta(true, vec![]), |_, _| {});
+        assert_eq!(hit(&pages), None);
     }
 }

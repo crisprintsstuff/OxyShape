@@ -1,9 +1,9 @@
 use super::*;
 use oxyshape_core::{MirrorPlane, Project, sdf::SplinePoints};
 
-fn cutters(doc: &Snapshot, mode: Outlines) -> Vec<Cutter> {
+fn cutters(doc: &Snapshot, mode: Outlines) -> Vec<Guide> {
     let mut found = Vec::new();
-    mode.visit(doc, |c| found.push(c));
+    Scope::Cutters(mode).visit(doc, |_, c| found.push(c));
     found
 }
 
@@ -124,7 +124,7 @@ fn subtractive_group_exposes_its_members_without_shell_or_paint_carriers() {
 }
 
 fn contour(camera: &Camera, shape: Shape) -> Vec<Pos2> {
-    let cutter = Cutter {
+    let cutter = Guide {
         primitive: Primitive::new(shape, Vec3::ZERO, Operation::Subtract),
         rotation: shape.rotation(),
         placement: Mat3::IDENTITY,
@@ -247,7 +247,7 @@ fn mirrored_ellipsoid_contour_is_tangent_in_profile_space() {
         Operation::Subtract,
     )
     .with_local_scale(Vec3::new(1.5, 0.8, 0.6));
-    let guide = Cutter {
+    let guide = Guide {
         primitive,
         rotation: Quat::from_rotation_y(0.7),
         placement: Mat3::from_diagonal(Vec3::new(-1., 1., 1.)),
@@ -340,4 +340,71 @@ fn selected_array_member_outlines_follow_each_repeated_group() {
         assert!(guide.selected);
         assert!(guide.primitive.center.abs_diff_eq(origin + offset, 1e-5));
     }
+}
+
+#[test]
+fn only_visible_guide_strokes_can_select_a_cutter_in_empty_space() {
+    let mut doc =
+        crate::session::Session::new(Project::default(), None, "Study".to_owned(), false).current;
+    let rect = Rect::from_min_size(pos2(15., 22.), eframe::egui::vec2(720., 480.));
+    let mut camera = Camera {
+        orthographic: true,
+        yaw: 0.,
+        pitch: 0.,
+        ..Default::default()
+    };
+    camera.frame(doc.project.recipe().bounds());
+    let ctx = eframe::egui::Context::default();
+    let mut output = ctx.run_ui(Default::default(), |ui| {
+        let pick = |mode: Outlines, p| mode.paint(ui.painter(), rect, &camera, &doc, Some(p));
+        let rim = camera
+            .project(Vec3::new(0.24, 1., 0.06), glam::vec2(720., 480.))
+            .unwrap();
+        let point = rect.min + eframe::egui::vec2(rim.x, rim.y);
+        assert_eq!(pick(Outlines::All, point), Some(Selection(1, None)));
+        assert_eq!(
+            pick(Outlines::All, point + eframe::egui::vec2(0., -6.)),
+            None
+        );
+        assert_eq!(pick(Outlines::Selected, point), None);
+        assert_eq!(pick(Outlines::Off, point), None);
+    });
+    output.textures_delta.clear();
+    doc.selected = Some(Selection(1, None));
+    let bounds = selection_bounds(&doc).unwrap();
+    assert!((bounds.center() - Vec3::new(0.24, 0., 0.06)).length() < 1e-5);
+    assert!((bounds.extent() - Vec3::new(0.72, 2., 0.72)).length() < 1e-5);
+}
+
+#[test]
+fn framing_a_member_includes_world_instances_but_excludes_siblings() {
+    let mut doc =
+        crate::session::Session::new(Project::default(), None, "Study".to_owned(), false).current;
+    assert!(doc.project.group_with_next(0));
+    let Row::Group {
+        group,
+        members,
+        mirror,
+        ..
+    } = &mut doc.project.rows[0]
+    else {
+        unreachable!()
+    };
+    group.center.x = 5.;
+    group.degrees.z = 90.;
+    group.scale = 2.;
+    *mirror = Some(MirrorPlane::X);
+    members[0].primitive.center.z = 8.;
+    members[1].array = Some(oxyshape_core::LinearArray {
+        enabled: true,
+        count: 2,
+        spacing: Vec3::Z * 2.,
+        space: oxyshape_core::ArraySpace::World,
+    });
+    doc.selected = Some(Selection(0, Some(1)));
+    let bounds = selection_bounds(&doc).unwrap();
+    assert!((bounds.max.x - 7.).abs() < 1e-5 && (bounds.min.x + 7.).abs() < 1e-5);
+    assert!((bounds.max.z - 2.84).abs() < 1e-5);
+    doc.selected = Some(Selection(0, None));
+    assert!(selection_bounds(&doc).unwrap().max.z > 16.);
 }

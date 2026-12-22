@@ -1,11 +1,11 @@
-//! Screen-space construction guides for cutters, independent of the ray-march target.
+//! Screen-space construction guides for picking and cutters, independent of the ray-march target.
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use eframe::egui::{Color32, Painter, Pos2, Rect, Stroke, pos2};
 use glam::{Mat3, Mat4, Quat, Vec3};
 use oxy_render::Camera;
 use oxyshape_core::{
-    Row, operand_symmetry,
+    Aabb, Row, operand_symmetry,
     sdf::{EdgeProfile, OperandSymmetry, Operation, Primitive, Shape},
 };
 
@@ -25,7 +25,7 @@ enum Path {
     Sweep,
 }
 
-struct Cutter {
+struct Guide {
     primitive: Primitive,
     rotation: Quat,
     placement: Mat3,
@@ -39,22 +39,33 @@ fn cuts(op: Operation) -> bool {
     )
 }
 
-impl Outlines {
-    fn visit(self, doc: &Snapshot, mut draw: impl FnMut(Cutter)) {
-        if self == Self::Off {
-            return;
-        }
+#[derive(Clone, Copy)]
+enum Scope {
+    Cutters(Outlines),
+    Operand(Selection),
+}
+
+impl Scope {
+    fn visit(self, doc: &Snapshot, mut draw: impl FnMut(Selection, Guide)) {
+        let focus = match self {
+            Self::Cutters(Outlines::Off) => return,
+            Self::Cutters(Outlines::Selected) => {
+                let Some(selected) = doc.selected else { return };
+                Some(selected)
+            }
+            Self::Cutters(Outlines::All) => None,
+            Self::Operand(target) => Some(target),
+        };
+        let cutters_only = matches!(self, Self::Cutters(_));
         for (row, operand) in doc
             .project
             .rows
             .iter()
             .enumerate()
+            .filter(|(i, _)| focus.is_none_or(|id| id.0 == *i))
             .flat_map(|(i, row)| row.instances().map(move |instance| (i, instance)))
         {
             let header = doc.selected == Some(Selection(row, None));
-            if self == Self::Selected && doc.selected.is_none_or(|s| s.0 != row) {
-                continue;
-            }
             match operand.as_ref() {
                 Row::Shape {
                     primitive,
@@ -62,17 +73,24 @@ impl Outlines {
                     style,
                     ..
                 } => {
-                    if primitive.enabled && !style.paint_only && cuts(primitive.operation) {
+                    if primitive.enabled
+                        && !style.paint_only
+                        && !matches!(primitive.operation, Operation::Shell { .. })
+                        && (!cutters_only || cuts(primitive.operation))
+                    {
                         for placement in copies(
                             operand_symmetry(primitive.symmetry, *mirror),
                             OperandSymmetry::None,
                         ) {
-                            draw(Cutter {
-                                primitive: *primitive,
-                                rotation: primitive.shape.rotation(),
-                                placement,
-                                selected: header,
-                            });
+                            draw(
+                                Selection(row, None),
+                                Guide {
+                                    primitive: *primitive,
+                                    rotation: primitive.shape.rotation(),
+                                    placement,
+                                    selected: header,
+                                },
+                            );
                         }
                     }
                 }
@@ -96,11 +114,11 @@ impl Outlines {
                     {
                         let selected = header || doc.selected == Some(Selection(row, Some(child)));
                         let p = member.primitive;
-                        if (!selected && self == Self::Selected)
+                        if focus.and_then(|id| id.1).is_some_and(|i| i != child)
                             || !p.enabled
                             || member.style.paint_only
                             || matches!(p.operation, Operation::Shell { .. })
-                            || !(cuts(group.operation) || cuts(p.operation))
+                            || (cutters_only && !cuts(group.operation) && !cuts(p.operation))
                         {
                             continue;
                         }
@@ -109,26 +127,40 @@ impl Outlines {
                             operand_symmetry(p.symmetry, member.mirror),
                             operand_symmetry(group.symmetry, *mirror),
                         ) {
-                            draw(Cutter {
-                                primitive,
-                                rotation,
-                                placement,
-                                selected,
-                            });
+                            draw(
+                                Selection(row, Some(child)),
+                                Guide {
+                                    primitive,
+                                    rotation,
+                                    placement,
+                                    selected,
+                                },
+                            );
                         }
                     }
                 }
             }
         }
     }
+}
 
-    pub fn paint(self, painter: &Painter, rect: Rect, camera: &Camera, doc: &Snapshot) {
+impl Outlines {
+    pub fn paint(
+        self,
+        painter: &Painter,
+        rect: Rect,
+        camera: &Camera,
+        doc: &Snapshot,
+        pointer: Option<Pos2>,
+    ) -> Option<Selection> {
+        let mut hit = None;
+        let mut best = 4.0;
         if rect.width() < 1.0 || rect.height() < 1.0 {
-            return;
+            return None;
         }
         let painter = painter.with_clip_rect(rect);
         let matrix = camera.view_projection(rect.aspect_ratio());
-        self.visit(doc, |cutter| {
+        Scope::Cutters(self).visit(doc, |id, cutter| {
             let color = if cutter.selected {
                 Color32::from_rgb(255, 200, 129)
             } else {
@@ -141,6 +173,19 @@ impl Outlines {
                 };
                 if points.len() < 3 {
                     return;
+                }
+                if let Some(pointer) = pointer {
+                    let mut previous = points[points.len() - 1];
+                    for &point in &points {
+                        let edge = point - previous;
+                        let t = (pointer - previous).dot(edge) / edge.length_sq().max(f32::EPSILON);
+                        let distance = pointer.distance(previous + edge * t.clamp(0., 1.));
+                        if distance < best {
+                            best = distance;
+                            hit = Some(id);
+                        }
+                        previous = point;
+                    }
                 }
                 let line = |path, width, color| {
                     eframe::egui::Shape::closed_line(path, Stroke::new(width, color))
@@ -157,7 +202,48 @@ impl Outlines {
                 }
             });
         });
+        hit
     }
+}
+
+pub fn highlight(
+    painter: &Painter,
+    rect: Rect,
+    camera: &Camera,
+    doc: &Snapshot,
+    target: Selection,
+) {
+    let painter = painter.with_clip_rect(rect);
+    let matrix = camera.view_projection(rect.aspect_ratio());
+    Scope::Operand(target).visit(doc, |_, guide| {
+        guide.paths(camera, |points, path| {
+            if path != Path::Rim
+                && let Some(line) = project(points, path, matrix, rect)
+                && line.len() >= 3
+            {
+                let closed_line = eframe::egui::Shape::closed_line;
+                painter.add(closed_line(
+                    line.clone(),
+                    Stroke::new(4., Color32::from_black_alpha(140)),
+                ));
+                painter.add(closed_line(line, Stroke::new(2., crate::ACCENT)));
+            }
+        });
+    });
+}
+
+pub fn selection_bounds(doc: &Snapshot) -> Option<Aabb> {
+    let mut bounds = Aabb::EMPTY;
+    Scope::Operand(doc.selected?).visit(doc, |_, g| {
+        let half = g.primitive.local_half_size();
+        let axes = g.placement * Mat3::from_quat(g.rotation);
+        let extent =
+            axes.x_axis.abs() * half.x + axes.y_axis.abs() * half.y + axes.z_axis.abs() * half.z;
+        let center = g.placement * g.primitive.center;
+        bounds.grow(center - extent);
+        bounds.grow(center + extent);
+    });
+    (!bounds.is_empty()).then_some(bounds)
 }
 
 // Project all samples through one camera matrix. A path crossing the eye plane
@@ -238,7 +324,7 @@ fn horizon(view: Vec3, orthographic: bool, center: Vec3, radius: f32) -> (Vec3, 
     )
 }
 
-impl Cutter {
+impl Guide {
     fn world(&self, point: Vec3) -> Vec3 {
         self.placement
             * (self.primitive.center + self.rotation * (point * self.primitive.local_scale))
