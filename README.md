@@ -134,6 +134,23 @@ Deselect locked or disabled rows and individual Shell steps before
 arranging the selection. [How bounds work](docs/rfcs/0028-align-distribute.md)
 · [Spacing rules](docs/rfcs/0032-edge-spacing.md)
 
+### Align to the active object
+
+To line up parts with a specific mount, select the parts first. **Ctrl-click**
+the mount last on Windows or Linux, or **Command-click** it on macOS.
+An orange line marks the active row in the stack.
+
+1. In **Align & distribute**, choose **Align to → Active**. Check the
+   reference name and row path. For example, `1.2` is the second member
+   of the first group in the stack.
+2. Click **Min**, **Center** or **Max** on X, Y or Z. The other rows line
+   up with that edge or center of the reference's world bounds. The
+   reference stays in place, even with an offset pivot.
+3. Choose **Selection** to return to the combined bounds. **Distribute**,
+   **Equal gaps** and **Gap** keep their usual spacing rules in both modes.
+
+![Aligning four groups to the upper Y edge of Mount B](docs/images/align-active.png)
+
 ### Scale by a number
 
 Select the starter cylinder. In **Local scale**, set **X** to `1.5`,

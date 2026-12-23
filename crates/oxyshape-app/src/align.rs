@@ -1,12 +1,37 @@
 //! Align editable sources in world space. Generated copies follow their
 //! source, just as they do during a shared gizmo drag.
-use crate::{editor::Selection, session::Snapshot};
+use crate::{
+    editor::{Selection, primitive_name},
+    selection::SelectionSet,
+    session::Snapshot,
+};
 use eframe::egui::{self, emath::Rangef};
 use glam::Vec3;
 use oxyshape_core::{
     Aabb, Project, Row,
     sdf::{EdgeProfile, GroupTransform, Operation, Shape},
 };
+
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Target {
+    #[default]
+    Selection,
+    Active,
+}
+
+// Include the one-based stack path so identical or unnamed rows remain distinct.
+fn active_label(project: &Project, id: Selection) -> Option<String> {
+    let row = id.get(project)?;
+    let name = row
+        .name()
+        .unwrap_or_else(|| row.primitive().map_or("Group", primitive_name));
+    let mut path: Vec<_> = std::iter::once(id)
+        .chain(id.ancestors())
+        .map(|id| (id.index() + 1).to_string())
+        .collect();
+    path.reverse();
+    Some(format!("{} · {name}", path.join(".")))
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
@@ -33,13 +58,33 @@ pub struct Command {
     mode: Mode,
 }
 
-pub fn controls(ui: &mut egui::Ui, count: usize, gap: &mut f32) -> Option<Command> {
+pub fn controls(
+    ui: &mut egui::Ui,
+    project: &Project,
+    selected: &SelectionSet,
+    target: &mut Target,
+    gap: &mut f32,
+) -> Option<Command> {
+    let count = selected.len();
     let mut command = None;
     let axes = [("X", Vec3::X), ("Y", Vec3::Y), ("Z", Vec3::Z)];
     ui.heading("Align & distribute");
     ui.weak("World axes · Source bounds").on_hover_text(
         "Measure each source before arrays and symmetry. Groups include enabled members and cutters.",
     );
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Align to");
+        ui.selectable_value(target, Target::Selection, "Selection")
+            .on_hover_text("Use the combined bounds of all selected objects.");
+        ui.selectable_value(target, Target::Active, "Active")
+            .on_hover_text("Min, Center and Max keep the last selected object fixed.");
+    });
+    let active = *target == Target::Active;
+    if active && let Some(label) = selected.active().and_then(|id| active_label(project, id)) {
+        ui.add(egui::Label::new(format!("Reference  {label}")).truncate())
+            .on_hover_text("Select the reference last. Distribution uses the whole selection.");
+    }
+    let reference = if active { "active object" } else { "selection" };
     egui::Grid::new("align")
         .min_col_width(0.)
         .spacing([5., 3.])
@@ -50,22 +95,23 @@ pub fn controls(ui: &mut egui::Ui, count: usize, gap: &mut f32) -> Option<Comman
                     (
                         Mode::Min,
                         "Min",
-                        "Align minimum edges to the selection minimum",
+                        format!("Align low edges to the {reference} minimum"),
                     ),
                     (
                         Mode::Center,
                         "Center",
-                        "Align centers to the middle of the selection bounds",
+                        format!("Align centers to the {reference} center"),
                     ),
                     (
                         Mode::Max,
                         "Max",
-                        "Align maximum edges to the selection maximum",
+                        format!("Align high edges to the {reference} maximum"),
                     ),
                     (
                         Mode::Distribute,
                         "Distribute",
-                        "Space centers evenly. Keep the outermost centers fixed",
+                        "Space all selected centers evenly. Keep the outermost centers fixed"
+                            .into(),
                     ),
                 ] {
                     if ui
@@ -131,7 +177,7 @@ pub fn controls(ui: &mut egui::Ui, count: usize, gap: &mut f32) -> Option<Comman
 }
 
 impl Command {
-    pub fn apply(self, doc: &mut Snapshot) -> Result<String, String> {
+    pub fn apply(self, doc: &mut Snapshot, target: Target) -> Result<String, String> {
         if doc.protected() {
             return Err("Unlock the selection before arranging it.".into());
         }
@@ -139,6 +185,10 @@ impl Command {
         if !doc.selected.multi() || (fixed_ends && doc.selected.len() < 3) {
             return Err("Select two rows to align or set a gap, or three to distribute.".into());
         }
+        let reference = match (target, self.mode) {
+            (Target::Active, Mode::Min | Mode::Center | Mode::Max) => doc.selected.active(),
+            _ => None,
+        };
         let project = &doc.project;
         let mut rows = Vec::new();
         let mut bounds = Rangef::NOTHING;
@@ -148,7 +198,14 @@ impl Command {
                     "Select enabled shapes or groups with geometry. Deselect Shell steps.".into(),
                 );
             };
-            bounds = bounds.union(span);
+            if reference == Some(id) {
+                // Keep the reference out of the move list, even under transformed parents.
+                bounds = span;
+                continue;
+            }
+            if reference.is_none() {
+                bounds = bounds.union(span);
+            }
             rows.push((id, span));
         }
 
