@@ -46,7 +46,7 @@ impl Handle {
         rows: &SelectionSet,
         drag: egui::Vec2,
         local: bool,
-        snap: bool,
+        snap: Option<Snap>,
     ) -> bool {
         let Some((pivot, basis)) = frame(project, rows, local) else {
             return false;
@@ -64,7 +64,7 @@ impl Handle {
             }
             Handle::Axis(handle) => {
                 axis = basis * AXES[handle.axis];
-                let amount = handle.amount(drag, snap);
+                let amount = handle.amount(drag, snap, pivot, 1.);
                 match handle.mode {
                     Mode::Move => offset = axis * amount,
                     Mode::Rotate => angle = amount,
@@ -161,7 +161,7 @@ mod tests {
             &set,
             egui::vec2(angle, 0.),
             false,
-            false
+            None
         ));
         for id in set.iter() {
             let (center, rotation) = pose(&p, id);
@@ -191,7 +191,7 @@ mod tests {
             &set,
             egui::vec2(0.31, 0.),
             true,
-            true
+            Some(Snap::default())
         ));
         let mut scaled = p.clone();
         let (pivot, _) = frame(&p, &set, false).unwrap();
@@ -200,7 +200,7 @@ mod tests {
             &set,
             egui::vec2(0.5, 0.),
             false,
-            false
+            None
         ));
         for id in set.iter() {
             let center = pose(&p, id).0;
@@ -226,7 +226,7 @@ mod tests {
             &set,
             egui::vec2(-1., 0.),
             true,
-            false
+            None
         ));
     }
 
@@ -248,7 +248,7 @@ mod tests {
             &set,
             egui::vec2(0.4, 0.),
             false,
-            false
+            None
         ));
         assert!(matches!(
             p.rows[0].primitive().unwrap().shape,

@@ -10,6 +10,7 @@ use oxyshape_core::{
 };
 
 use crate::editor::{Item, Selection, item};
+use crate::precision::Snap;
 
 const AXES: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
 pub(crate) const COLORS: [egui::Color32; 3] = [
@@ -277,7 +278,7 @@ impl Handle {
         selection: Selection,
         drag: egui::Vec2,
         local: bool,
-        snap: bool,
+        snap: Option<Snap>,
     ) -> bool {
         match self {
             Self::Plane(plane) => plane.transform(project, selection, drag, snap),
@@ -290,14 +291,13 @@ impl Handle {
 }
 
 impl AxisHandle {
-    fn amount(self, drag: egui::Vec2, snap: bool) -> f32 {
+    fn amount(self, drag: egui::Vec2, snap: Option<Snap>, pivot: Vec3, scale: f32) -> f32 {
         let value = drag.dot(self.direction) * self.units;
-        if !snap {
-            return value;
-        }
+        let Some(snap) = snap else { return value };
         let step = match self.mode {
-            Mode::Rotate => std::f32::consts::PI / 12.,
-            Mode::Scale | Mode::Move => 0.1,
+            Mode::Move => return snap.movement(value, pivot[self.axis], scale),
+            Mode::Rotate => snap.degrees.to_radians(),
+            Mode::Scale => snap.percent / 100.,
         };
         (value / step).round() * step
     }
@@ -308,15 +308,19 @@ impl AxisHandle {
         selection: Selection,
         drag: egui::Vec2,
         local: bool,
-        snap: bool,
+        snap: Option<Snap>,
     ) {
-        let parent = selection.transform(project).rotation;
-        let amount = self.amount(drag, snap);
+        let parent = selection.transform(project);
         let unit = AXES[self.axis];
-        let world_axis = parent.conjugate() * unit;
+        let world_axis = parent.rotation.conjugate() * unit;
         let Some(target) = item(project, selection) else {
             return;
         };
+        let center = match &target {
+            Item::Shape(p, ..) => p.center,
+            Item::Group(g, ..) => g.center,
+        };
+        let amount = self.amount(drag, snap, parent.point(center), parent.scale);
         match target {
             Item::Shape(p, ..) => match self.mode {
                 Mode::Move => {
@@ -394,6 +398,74 @@ mod tests {
     }
 
     #[test]
+    fn custom_increments_apply_to_signed_drag_amounts() {
+        let snap = Some(Snap {
+            degrees: 30.,
+            percent: 25.,
+            distance: 0.4,
+            ..Snap::default()
+        });
+        let amount = |mode, drag| {
+            AxisHandle {
+                mode,
+                axis: 0,
+                direction: egui::Vec2::X,
+                units: 1.,
+            }
+            .amount(egui::vec2(drag, 0.), snap, Vec3::splat(0.12), 1.8)
+        };
+        assert_eq!(amount(Mode::Move, -0.24), -0.4);
+        assert_eq!(amount(Mode::Scale, 0.32), 0.25);
+        assert!((amount(Mode::Rotate, -0.6).to_degrees() + 30.).abs() < 1e-5);
+    }
+
+    #[test]
+    fn snap_off_grid_member_to_world_axis_under_rotated_scaled_group() {
+        let mut doc = Session::new(Project::default(), None, "Grid".into(), false);
+        let p = &mut doc.current.project;
+        assert!(p.group_with_next(0));
+        let Row::Group { group, .. } = &mut p.rows[0] else {
+            unreachable!()
+        };
+        group.degrees = Vec3::new(13., 27., 16.);
+        group.center = Vec3::new(-0.12, 0.17, -0.22);
+        group.scale = 1.8;
+        let id = Selection::root(0).child(1);
+        let center = |p: &Project| {
+            id.transform(p)
+                .point(id.get(p).unwrap().primitive().unwrap().center)
+        };
+        let start = center(p);
+        let before = doc.current.clone();
+        let snap = Snap {
+            grid: true,
+            distance: 0.25,
+            ..Snap::default()
+        };
+        AxisHandle {
+            mode: Mode::Move,
+            axis: 0,
+            direction: egui::Vec2::X,
+            units: 1.,
+        }
+        .transform(
+            &mut doc.current.project,
+            id,
+            egui::vec2(0.18, 0.),
+            false,
+            Some(snap),
+        );
+        let mut expected = start;
+        expected.x = ((start.x + 0.18 * 1.8) / 0.25).round() * 0.25;
+        assert!(center(&doc.current.project).abs_diff_eq(expected, 1e-5));
+        doc.record(before.clone());
+        assert!(doc.undo() && !doc.can_undo());
+        assert_eq!(doc.current.project, before.project);
+        assert!(doc.redo());
+        assert!(center(&doc.current.project).abs_diff_eq(expected, 1e-5));
+    }
+
+    #[test]
     fn subgroup_world_axes_account_for_both_ancestors() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../oxyshape-core/tests/data/nested-groups-v29.oxb");
@@ -422,7 +494,7 @@ mod tests {
                 direction: egui::Vec2::X,
                 units,
             }
-            .transform(p, id, egui::vec2(amount, 0.), false, false);
+            .transform(p, id, egui::vec2(amount, 0.), false, None);
         };
         drag(&mut p, Mode::Move, 0.35);
         drag(&mut p, Mode::Rotate, 0.2);
@@ -537,7 +609,7 @@ mod tests {
             selection,
             handle.direction * 44.0,
             false,
-            true,
+            Some(Snap::default()),
         );
         assert_eq!(project, expected);
         for (distance, limit) in [(-200.0, 0.05), (4000.0, 20.0)] {
@@ -547,7 +619,7 @@ mod tests {
                 selection,
                 handle.direction * distance,
                 true,
-                false,
+                None,
             );
             assert_eq!(trial.recipe().primitives[1].local_scale.z, limit);
         }
@@ -588,7 +660,13 @@ mod tests {
                 let before = session.current.clone();
                 let gizmo = gizmo(&before.project, selected, &camera);
                 let handle = gizmo.hit(gizmo.origin + offset).unwrap();
-                handle.transform(&mut session.current.project, selected, delta, false, true);
+                handle.transform(
+                    &mut session.current.project,
+                    selected,
+                    delta,
+                    false,
+                    Some(Snap::default()),
+                );
                 assert_ne!(session.current.project, before.project);
                 session.record(before.clone());
                 assert!(session.undo());

@@ -4,7 +4,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use eframe::egui;
 use oxy_render::Camera;
 
-use crate::Action;
+use crate::{Action, precision::Precision};
 
 pub use oxyshape_core::StandardView as View;
 
@@ -72,12 +72,20 @@ pub fn choices(ui: &mut egui::Ui, camera: &Camera) -> Option<Action> {
     None
 }
 
-pub fn toolbar(ui: &mut egui::Ui, camera: &Camera, title: String) -> Option<Action> {
+pub fn toolbar(
+    ui: &mut egui::Ui,
+    camera: &Camera,
+    title: String,
+    precision: &mut Precision,
+) -> Option<Action> {
     const VIEW_WIDTH: f32 = 100.;
     const PROJECTION_WIDTH: f32 = 102.;
-    let width =
-        (ui.available_width() - VIEW_WIDTH - PROJECTION_WIDTH - ui.spacing().item_spacing.x * 2.)
-            .max(0.);
+    let width = (ui.available_width()
+        - VIEW_WIDTH
+        - PROJECTION_WIDTH
+        - Precision::BUTTON_WIDTH
+        - ui.spacing().item_spacing.x * 3.)
+        .max(0.);
     let size = egui::vec2(width, ui.spacing().interact_size.y);
     ui.allocate_ui_with_layout(
         size,
@@ -88,6 +96,7 @@ pub fn toolbar(ui: &mut egui::Ui, camera: &Camera, title: String) -> Option<Acti
         },
     );
 
+    precision.toolbar(ui);
     let name = VIEWS
         .iter()
         .find(|(_, v)| v.active(camera))
@@ -115,13 +124,13 @@ pub fn toolbar(ui: &mut egui::Ui, camera: &Camera, title: String) -> Option<Acti
     choice.inner.flatten()
 }
 
-// Accept a single unmodified press. Holding O must not cycle the projection,
+// Accept a single unmodified press. Holding a key must not cycle a toggle,
 // and Command/Ctrl+O belongs to Open (including the native macOS menu).
-pub fn projection_shortcut(input: &mut egui::InputState) -> bool {
-    let mut pressed = false;
+pub fn shortcut(input: &mut egui::InputState) -> Option<Action> {
+    let mut pressed = None;
     input.events.retain(|event| {
         if let egui::Event::Key {
-            key: egui::Key::O,
+            key: key @ (egui::Key::O | egui::Key::G),
             pressed: true,
             repeat,
             modifiers,
@@ -129,7 +138,13 @@ pub fn projection_shortcut(input: &mut egui::InputState) -> bool {
         } = event
             && modifiers.is_none()
         {
-            pressed |= !repeat;
+            if !repeat {
+                pressed = Some(if *key == egui::Key::G {
+                    Action::ToggleGrid
+                } else {
+                    Action::ToggleProjection
+                });
+            }
             return false;
         }
         true
@@ -204,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn projection_key_leaves_open_and_spline_keys_alone() {
+    fn view_toggles_ignore_repeats_and_leave_modified_and_spline_keys_alone() {
         use egui::{Event, Key, Modifiers};
         let mut input = egui::InputState::default();
         let press = |key, modifiers, repeat| Event::Key {
@@ -216,13 +231,22 @@ mod tests {
         };
         input.events = vec![
             press(Key::O, Modifiers::COMMAND, false),
+            press(Key::G, Modifiers::COMMAND, false),
+            press(Key::G, Modifiers::NONE, true),
             press(Key::Num1, Modifiers::NONE, false),
             press(Key::O, Modifiers::NONE, true),
         ];
-        assert!(!projection_shortcut(&mut input));
+        assert!(shortcut(&mut input).is_none());
+        input.events.push(press(Key::G, Modifiers::NONE, false));
+        assert!(matches!(shortcut(&mut input), Some(Action::ToggleGrid)));
+        assert!(shortcut(&mut input).is_none());
+        assert!(input.consume_key(Modifiers::COMMAND, Key::G));
         input.events.push(press(Key::O, Modifiers::NONE, false));
-        assert!(projection_shortcut(&mut input));
-        assert!(!projection_shortcut(&mut input));
+        assert!(matches!(
+            shortcut(&mut input),
+            Some(Action::ToggleProjection)
+        ));
+        assert!(shortcut(&mut input).is_none());
         assert!(input.consume_key(Modifiers::COMMAND, Key::O));
         assert!(input.consume_key(Modifiers::NONE, Key::Num1));
     }

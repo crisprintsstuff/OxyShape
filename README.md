@@ -35,7 +35,7 @@ images and custom stack names stay in the native project.
 
 1. Launch OxyShape to try a rounded box with a cylinder cut. Choose **File → New** for an empty stack.
 2. Use **Add shape** for a Sphere, Box, Cylinder, Capsule, Rounded box, or Spline. [Click a surface](#select-in-the-viewport) or select a row to edit its dimensions, transform, Boolean operation, and blend. The stack evaluates from top to bottom. Use the checkbox to disable a shape. See [Organize the stack](#organize-the-stack) for insertion, reordering, and grouping.
-3. Drag an arrow’s shaft or tip to move along one axis, a [plane handle](#move-on-a-plane) to move along two, an arc to rotate, or an outer square to scale. Groups scale uniformly. **View → Local gizmo axes** switches move and rotation to local coordinates. Scale uses the shape’s axes. Hold **Shift** to snap during a drag or press **Escape** to cancel. Use [Local scale](#scale-by-a-number) in the inspector for precise resizing.
+3. Drag an arrow’s shaft or tip to move along one axis, a [plane handle](#move-on-a-plane) to move along two, an arc to rotate, or an outer square to scale. Groups scale uniformly. **View → Local gizmo axes** switches move and rotation to local coordinates. Scale uses the shape’s axes. Hold **Shift** to [snap during a drag](#grid-and-snapping) or press **Escape** to cancel. Use [Local scale](#scale-by-a-number) in the inspector for precise resizing.
 4. Choose **File → Save** to keep the editable recipe in a `.oxyshape` project. To copy a saved SDF recipe from OxyBrush Beta, choose **File → Import OxyBrush recipe…** and select a piece. OxyShape reads the saved stack and warns about later sculpt or vertex paint edits. See [converted meshes](#edit-a-converted-mesh) for recipes that start with a mesh.
 5. Set the resolution in **Mesh bake** and choose **Bake GLB…**. In OxyBrush, choose **File → Import mesh as piece…** and open the GLB. The `.oxyshape` project remains editable for later bakes. If OxyBrush reports scaling the GLB to match a scene with very different units, undo the scale adjustment once to keep the baked size.
 
@@ -617,6 +617,29 @@ v14 project, use **File → Save as…** to preserve the original for
 older builds. Existing hard mirrors keep their original encoding. **Import
 OxyBrush recipe…** reads symmetry from SDFM v25.
 
+### Grid and snapping
+
+Press **G** to show or hide the grid. Open **Grid & snap** beside the
+view selector to change its spacing. **Auto** puts a floor under the
+model in orbit and faces the grid toward you in the six axis views.
+Choose **XZ**, **XY** or **YZ** to fix the plane and set its offset.
+
+![Grid and snap settings with a quarter-unit grid](docs/images/grid-snap.png)
+
+- Hold **Shift** during a gizmo drag to snap. The starting increments
+  are **0.1** units, **15°** and **10%** of the starting scale.
+  Click a value to type a new step.
+- Turn on **Snap transforms** to snap by default. Hold **Shift** for a
+  free drag. Hiding the grid leaves snapping available.
+- For an exact world position, enable **Snap pivot to grid** and snap
+  with an arrow or plane pad. For example, with spacing **0.25**, an
+  XY drag can land at X = 0.50 and Y = 0.75 while Z stays fixed.
+  Multiple rows move together by their shared pivot. With **Local gizmo
+  axes**, movement follows the rotated axes in grid-sized steps.
+
+Zooming out hides fine lines. The snap step stays the same. These
+settings last for the session and leave projects and exports unchanged.
+
 ### Move on a plane
 
 Select a shape, group or group member. Drag a shaded pad near the center
@@ -631,7 +654,7 @@ plane. Its color matches the axis that stays fixed.
 
 Use **View → Local gizmo axes** to follow the selection's rotation.
 If a plane is nearly edge-on, orbit the camera to reveal its pad.
-Hold **Shift** to snap both distances in 0.1-unit steps. For a group
+By default, hold **Shift** to snap both distances in 0.1-unit steps. For a group
 member these are units inside the group. Press **Escape** to cancel a
 drag or **Edit → Undo** to reverse a completed move.
 
