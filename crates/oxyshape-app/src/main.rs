@@ -15,6 +15,7 @@ mod measure;
 #[cfg(target_os = "macos")]
 mod native_menu;
 mod picking;
+mod pivot;
 mod precision;
 mod preview;
 mod references;
@@ -148,6 +149,7 @@ const EDIT_ACTIONS: &[(&str, Action)] = &[
 #[derive(Clone, Copy)]
 enum ViewportDrag {
     Transform(Handle),
+    Pivot(Handle),
     Point(PointDrag),
     Reference(references::Drag),
 }
@@ -162,6 +164,7 @@ struct OxyShapeApp {
     viewport_drag_cancelled: bool,
     precision: precision::Precision,
     measurements: measure::Measurements,
+    pivot: Option<pivot::Edit>,
     local_axes: bool,
     isolate: bool,
     symmetry_guides: bool,
@@ -194,6 +197,7 @@ impl OxyShapeApp {
             viewport_drag_cancelled: false,
             precision: Default::default(),
             measurements: Default::default(),
+            pivot: None,
             local_axes: false,
             isolate: false,
             symmetry_guides: true,
@@ -327,6 +331,7 @@ impl OxyShapeApp {
         self.find = None;
         self.isolate = false;
         self.measurements.ruler = measure::Ruler::Off;
+        self.pivot = None;
         self.rename = None;
         self.hovered = None;
         self.references = Default::default();
@@ -477,6 +482,7 @@ impl OxyShapeApp {
                 ctx.request_repaint();
             }
             Action::Measure => {
+                self.pivot = None;
                 self.measurements.ruler.toggle();
                 ctx.request_repaint();
             }
@@ -878,6 +884,13 @@ impl OxyShapeApp {
             *spline_point = 0;
         }
         ui.separator();
+        if self.pivot.is_some_and(|edit| {
+            project.rows != before.project.rows
+                || !edit.matches(project, selected.single())
+                || groups.locks(project).protects(edit.id)
+        }) {
+            self.pivot = None;
+        }
         let mut arrangement = None;
         egui::ScrollArea::vertical()
             .id_salt("properties")
@@ -898,6 +911,18 @@ impl OxyShapeApp {
                     let mut copy = locked.then(|| project.clone());
                     let inspected = copy.as_mut().unwrap_or(&mut *project);
                     ui.add_enabled_ui(!locked, |ui| {
+                        let result = ui.push_id(("pivot", s), |ui| {
+                            pivot::controls(ui, inspected, s, &mut self.pivot)
+                        }).inner;
+                        if let Err(error) = result {
+                            self.status = Err(error);
+                        }
+                        if self.pivot.is_some() {
+                            if self.measurements.ruler.active() {
+                                self.measurements.ruler = measure::Ruler::Off;
+                            }
+                            return;
+                        }
                         ui.push_id(("array", s), |ui| {
                             array::controls(ui, inspected, s, groups);
                         });
@@ -1178,13 +1203,22 @@ impl OxyShapeApp {
         {
             return;
         }
-        if !matches!(self.measurements.ruler, measure::Ruler::Off)
+        if (self.pivot.is_some() || !matches!(self.measurements.ruler, measure::Ruler::Off))
             && !self.viewport_drag_cancelled
             && self.viewport_drag.is_none()
             && !egui::Popup::is_any_open(ctx)
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
-            self.request(Action::ClearRuler, ctx);
+            if let Some(edit) = &mut self.pivot {
+                if edit.picking {
+                    edit.picking = false;
+                } else {
+                    self.pivot = None;
+                }
+                ctx.request_repaint();
+            } else {
+                self.request(Action::ClearRuler, ctx);
+            }
             return;
         }
         if !self.measurements.ruler.active()
@@ -1311,6 +1345,12 @@ impl OxyShapeApp {
                 if self.measurements.ruler.active() {
                     return None;
                 }
+                if let Some(edit) = self.pivot {
+                    if edit.picking {
+                        return None;
+                    }
+                    return self.gizmo_for(rect)?.hit(pointer).map(ViewportDrag::Pivot);
+                }
                 self.spline_for()
                     .and_then(|spline| {
                         spline.drag(
@@ -1356,6 +1396,16 @@ impl OxyShapeApp {
                         ),
                     (ViewportDrag::Transform(handle), Some(selected)) => {
                         handle.transform(&mut project, selected, delta, self.local_axes, snap)
+                    }
+                    (ViewportDrag::Pivot(handle), Some(selected)) => {
+                        let valid =
+                            handle.move_pivot(&mut project, selected, delta, self.local_axes, snap);
+                        if !valid {
+                            self.status = Err(pivot::LIMIT.into());
+                        } else if matches!(&self.status, Err(e) if e == pivot::LIMIT) {
+                            self.status = Ok(String::new());
+                        }
+                        valid
                     }
                     (ViewportDrag::Point(point), Some(selected)) => {
                         point.apply(&mut project, selected, delta);
@@ -1421,6 +1471,12 @@ impl OxyShapeApp {
             &self.preview.camera,
             &response,
         ) {
+            if self.pivot.is_some() {
+                pivot::hint(
+                    &ui.painter().with_clip_rect(rect),
+                    "Lock the reference or close its panel to edit the pivot",
+                );
+            }
             if self.measurements.ruler.active() {
                 self.measurements.paint(
                     &ui.painter().with_clip_rect(rect),
@@ -1444,12 +1500,36 @@ impl OxyShapeApp {
         } else {
             None
         };
+        if let Some(edit) = self.pivot {
+            let painter = ui.painter().with_clip_rect(rect);
+            if edit.picking {
+                let point = pivot::surface(&painter, &mut self.preview, &scene.project, pointer);
+                if clicked && let Some(point) = point {
+                    let before = self.doc.current.clone();
+                    if edit
+                        .id
+                        .set_group_pivot(&mut self.doc.current.project, point)
+                    {
+                        self.pivot = Some(pivot::Edit {
+                            picking: false,
+                            ..edit
+                        });
+                        self.track_change(ui.ctx(), before);
+                    } else {
+                        self.status = Err(pivot::LIMIT.into());
+                    }
+                    ui.ctx().request_repaint();
+                }
+                return;
+            }
+            pivot::hint(&painter, "Edit pivot · Esc to finish");
+        }
         if self.measurements.ruler.active() {
             let grid = self.precision.grid;
             let on_grid = grid.visible && ui.input(|i| i.modifiers.shift);
             let point = pointer.filter(|_| rect.is_positive()).and_then(|pos| {
                 self.preview
-                    .ruler_point(&scene.project, rect, pos, on_grid.then_some(grid))
+                    .viewport_point(&scene.project, rect, pos, on_grid.then_some(grid))
             });
             if pointer.is_some() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -1498,7 +1578,8 @@ impl OxyShapeApp {
         // Controls take priority. Only pick on click release, never on
         // press: a primary drag over a surface must still orbit.
         let pick_at = pointer.filter(|_| {
-            hover.is_none()
+            self.pivot.is_none()
+                && hover.is_none()
                 && handle.is_none()
                 && !self.viewport_drag_cancelled
                 && rect.is_positive()
@@ -1542,7 +1623,9 @@ impl OxyShapeApp {
         }
         if let Some(gizmo) = gizmo {
             let active = match self.viewport_drag {
-                Some(ViewportDrag::Transform(handle)) => handle.plane(),
+                Some(ViewportDrag::Transform(handle) | ViewportDrag::Pivot(handle)) => {
+                    handle.plane()
+                }
                 None if hover.is_none() => {
                     if let Some(hint) = handle.and_then(Handle::hint) {
                         response
@@ -1555,6 +1638,9 @@ impl OxyShapeApp {
                 _ => None,
             };
             gizmo.paint(ui.painter(), active);
+            if self.pivot.is_some() {
+                gizmo.mark_pivot(ui.painter());
+            }
         }
         if let Some(overlay) = overlay {
             overlay.paint(
@@ -1617,13 +1703,18 @@ impl OxyShapeApp {
                 self.local_axes,
             );
         }
-        Gizmo::new(
+        let gizmo = Gizmo::new(
             &self.doc.current.project,
             self.doc.current.selected.single()?,
             &self.preview.camera,
             rect,
             self.local_axes,
-        )
+        )?;
+        Some(if self.pivot.is_some() {
+            gizmo.for_pivot()
+        } else {
+            gizmo
+        })
     }
 }
 

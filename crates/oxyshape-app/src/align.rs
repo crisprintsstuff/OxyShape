@@ -4,7 +4,7 @@ use crate::{editor::Selection, session::Snapshot};
 use eframe::egui::{self, emath::Rangef};
 use glam::Vec3;
 use oxyshape_core::{
-    Row,
+    Aabb, Project, Row,
     sdf::{EdgeProfile, GroupTransform, Operation, Shape},
 };
 
@@ -96,7 +96,7 @@ impl Command {
         let mut rows = Vec::new();
         let mut bounds = Rangef::NOTHING;
         for id in doc.selected.iter() {
-            let Some(span) = source_span(doc, id, self.axis) else {
+            let Some(span) = source_span(project, id, self.axis) else {
                 return Err(
                     "Select enabled shapes or groups with geometry. Deselect Shell steps.".into(),
                 );
@@ -148,9 +148,17 @@ impl Command {
     }
 }
 
+pub fn source_bounds(project: &Project, id: Selection) -> Option<Aabb> {
+    let [x, y, z] = Vec3::AXES.map(|axis| source_span(project, id, axis));
+    let (x, y, z) = (x?, y?, z?);
+    Some(Aabb {
+        min: Vec3::new(x.min, y.min, z.min),
+        max: Vec3::new(x.max, y.max, z.max),
+    })
+}
+
 // Use identical geometry and eligibility for alignment and viewport dimensions.
-pub fn source_span(doc: &Snapshot, id: Selection, axis: Vec3) -> Option<Rangef> {
-    let project = &doc.project;
+fn source_span(project: &Project, id: Selection, axis: Vec3) -> Option<Rangef> {
     let row = id.get(project)?;
     if !id.has_geometry(project)
         || !id

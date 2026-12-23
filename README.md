@@ -617,6 +617,31 @@ v14 project, use **File → Save as…** to preserve the original for
 older builds. Existing hard mirrors keep their original encoding. **Import
 OxyBrush recipe…** reads symmetry from SDFM v25.
 
+### Edit a group pivot
+
+To rotate a door around its hinge, select its group and choose **Edit
+pivot**. Move the target to the hinge. The door stays in place. Choose
+**Done** and drag a rotation arc to swing the door around the new pivot.
+Scaling also uses that point.
+
+![Group pivot centered on the middle bore of a rail](docs/images/group-pivot.png)
+
+- Drag an arrow or plane with the usual [snapping](#grid-and-snapping)
+  and local axes, or enter world X, Y and Z even for a nested group.
+- **Center on geometry** uses the center of the same source bounds as
+  [selection dimensions](#measure-in-the-viewport). Enabled cutters count.
+  Generated array and symmetry copies are excluded. **World origin**
+  places the pivot at (0, 0, 0).
+- Choose **Pick surface** and click a visible surface anywhere on the
+  model. Orbit between clicks to reach the other side. Wait for sampled
+  previews to settle. A miss leaves the pick active.
+- **Esc** cancels a drag or pending pick. Otherwise it finishes editing.
+  Undo and redo work on each placement. In normal mode **Position**
+  moves the whole group with its pivot.
+
+Select one unlocked group. Unlock protected members first. The pivot
+travels with the group in saved projects and editable OxyBrush recipes.
+
 ### Measure in the viewport
 
 Press **M** or choose **Measure → Measure two points**. Click a surface,

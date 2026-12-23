@@ -533,3 +533,9 @@ fn duplicate_preview_matches_glb() {
 fn nested_groups_preview_matches_glb() {
     compare_stack(super::array::nested_drills());
 }
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn edited_group_pivots_preview_matches_glb() {
+    compare_stack(super::array::pivoted_drills());
+}

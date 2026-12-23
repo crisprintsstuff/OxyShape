@@ -169,3 +169,70 @@ fn brush_v29_fixture_keeps_source_slots_when_edited_and_returned() {
     assert!(cutter.make_independent(p));
     assert_eq!(*p, reopened.independent_copy().unwrap());
 }
+
+#[test]
+fn rotation_and_scaling_use_the_new_pivot_under_transformed_parents() {
+    let mut p = wrapped();
+    let parent = RowPath::root(0);
+    let inner = parent.child(0).child(0);
+    let leaf = inner.child(0);
+    for (id, scale, angles) in [
+        (parent, 1.4, Vec3::new(24., 5., -39.)),
+        (parent.child(0), 0.6, Vec3::new(-6., 30., 9.)),
+        (inner, 1.2, Vec3::new(17., 21., -25.)),
+    ] {
+        let Row::Group { group, .. } = id.get_mut(&mut p).unwrap() else {
+            unreachable!()
+        };
+        group.degrees = angles;
+        group.scale = scale;
+        group.center = Vec3::new(0.5, -0.4, 0.23);
+    }
+    let original = leaf.transform(&p);
+    let anchor = Vec3::new(1.2, 0.35, -0.6);
+    assert!(inner.set_group_pivot(&mut p, anchor));
+    let placed = leaf.transform(&p);
+    for point in [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z] {
+        assert!(placed.point(point).abs_diff_eq(original.point(point), 1e-5));
+    }
+    let Row::Group { group, .. } = inner.get_mut(&mut p).unwrap() else {
+        unreachable!()
+    };
+    group.scale *= 2.;
+    group.degrees.y += 40.;
+    let after = leaf.transform(&p);
+    assert!(after.point(placed.pivot).abs_diff_eq(anchor, 1e-5));
+    let radius = original.point(Vec3::X).distance(anchor);
+    assert!((after.point(Vec3::X).distance(anchor) - 2. * radius).abs() < 1e-5);
+    assert!(inner.set_group_pivot(&mut p, Vec3::ZERO));
+    assert!(leaf.transform(&p).center.abs_diff_eq(Vec3::ZERO, 1e-5));
+    assert!(
+        leaf.transform(&p)
+            .point(Vec3::X)
+            .abs_diff_eq(after.point(Vec3::X), 1e-5)
+    );
+}
+
+#[test]
+fn invalid_or_non_group_pivot_edit_is_atomic() {
+    let mut p = wrapped();
+    let root = RowPath::root(0);
+    let Row::Group { group, .. } = root.get_mut(&mut p).unwrap() else {
+        unreachable!()
+    };
+    group.scale = 0.05;
+    let before = p.clone();
+    for target in [Vec3::splat(f32::NAN), Vec3::X * 1e6, Vec3::X * 1000.] {
+        assert!(!root.set_group_pivot(&mut p, target));
+        assert_eq!(p, before);
+    }
+    assert!(!RowPath::root(1).set_group_pivot(&mut p, Vec3::ZERO));
+    assert_eq!(p, before);
+    let Row::Group { group, .. } = root.get_mut(&mut p).unwrap() else {
+        unreachable!()
+    };
+    group.operation = Operation::Shell { thickness: 0.2 };
+    let before = p.clone();
+    assert!(!root.child(0).set_group_pivot(&mut p, Vec3::X));
+    assert_eq!(p, before);
+}

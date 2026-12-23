@@ -172,6 +172,16 @@ impl Gizmo {
         })
     }
 
+    pub fn for_pivot(mut self) -> Self {
+        self.handles.retain(|grip| grip.handle.mode == Mode::Move);
+        self
+    }
+
+    pub fn mark_pivot(&self, painter: &egui::Painter) {
+        painter.circle(self.origin, 6., egui::Color32::BLACK, (2., crate::ACCENT));
+        painter.circle_filled(self.origin, 2., egui::Color32::WHITE);
+    }
+
     pub fn hit(&self, point: egui::Pos2) -> Option<Handle> {
         const HIT_RADIUS: f32 = 9.0;
         const SHAFT_RADIUS: f32 = 4.0;
@@ -281,6 +291,39 @@ impl Handle {
 
     pub fn hint(self) -> Option<&'static str> {
         self.plane().map(|index| planes::NAMES[index])
+    }
+
+    pub fn move_pivot(
+        self,
+        project: &mut Project,
+        id: Selection,
+        drag: egui::Vec2,
+        local: bool,
+        snap: Option<Snap>,
+    ) -> bool {
+        let Some(Row::Group { group, .. }) = id.get(project) else {
+            return false;
+        };
+        let parent = id.transform(project);
+        let start = parent.point(group.center);
+        // The existing handles report world directions in parent units.
+        let delta = match self {
+            Self::Plane(plane) => {
+                let Some(delta) = plane.movement(drag, snap, parent.scale) else {
+                    return false;
+                };
+                delta
+            }
+            Self::Axis(axis) if axis.mode == Mode::Move => {
+                let mut unit = AXES[axis.axis];
+                if local {
+                    unit = parent.child(*group).rotation * unit;
+                }
+                unit * axis.amount(drag, snap, start, parent.scale)
+            }
+            _ => return false,
+        };
+        id.set_group_pivot(project, start + delta * parent.scale)
     }
 
     pub fn transform(
@@ -406,6 +449,58 @@ mod tests {
     fn gizmo(project: &Project, selection: Selection, camera: &Camera) -> Gizmo {
         let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(800.0, 600.0));
         Gizmo::new(project, selection, camera, rect, false).unwrap()
+    }
+
+    #[test]
+    fn pivot_mode_snaps_only_the_origin_and_undo_restores_it() {
+        let mut p = Project::default();
+        assert!(p.group_with_next(0));
+        let id = Selection::root(0);
+        let Row::Group { group, .. } = &mut p.rows[0] else {
+            unreachable!()
+        };
+        group.degrees = Vec3::new(15., 25., 30.);
+        group.center = Vec3::new(0.11, 0.17, -0.22);
+        group.scale = 1.5;
+        let pivot = gizmo(&p, id, &Camera::default()).for_pivot();
+        assert!(!pivot.handles.is_empty());
+        assert!(pivot.handles.iter().all(|g| g.handle.mode == Mode::Move));
+        let start = id.child(0).transform(&p);
+        let mut doc = Session::new(p, None, "Pivot".into(), false);
+        let before = doc.current.clone();
+        let arrow = Handle::Axis(AxisHandle {
+            mode: Mode::Move,
+            axis: 0,
+            direction: egui::Vec2::X,
+            units: 1.,
+        });
+        let snap = Snap {
+            distance: 0.25,
+            grid: true,
+            ..Snap::default()
+        };
+        assert!(arrow.move_pivot(
+            &mut doc.current.project,
+            id,
+            egui::vec2(0.18, 0.),
+            false,
+            Some(snap)
+        ));
+        let placed = id.child(0).transform(&doc.current.project);
+        assert_eq!(placed.center, Vec3::new(0.25, 0.17, -0.22));
+        assert!(
+            placed
+                .point(Vec3::X)
+                .abs_diff_eq(start.point(Vec3::X), 1e-5)
+        );
+        doc.record(before.clone());
+        assert!(doc.undo() && !doc.can_undo());
+        assert_eq!(doc.current.project, before.project);
+        assert!(doc.redo());
+        assert_eq!(
+            id.child(0).transform(&doc.current.project).center,
+            placed.center
+        );
     }
 
     #[test]
