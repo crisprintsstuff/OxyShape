@@ -539,3 +539,39 @@ fn nested_groups_preview_matches_glb() {
 fn edited_group_pivots_preview_matches_glb() {
     compare_stack(super::array::pivoted_drills());
 }
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn relief_edge_preview_matches_glb() {
+    use oxyshape_core::{
+        Row, RowPath,
+        sdf::{Operation, Primitive, Shape},
+    };
+    // Intersect a slice through both stamps and turn it towards the camera.
+    // The floor and top now affect the silhouette, even on a solid plate.
+    let mut case = super::relief::edges();
+    let p = &mut case.project;
+    let slice = Shape::Box {
+        size: Vec3::new(3., 0.2, 1.2),
+        degrees: Vec3::ZERO,
+    };
+    p.add(
+        Primitive::new(slice, Vec3::ZERO, Operation::Intersect),
+        None,
+    )
+    .unwrap();
+    assert!(RowPath::root(0).group_range(p, 4));
+    let Row::Group { group, .. } = &mut p.rows[0] else {
+        unreachable!()
+    };
+    group.pivot = Vec3::ZERO;
+    group.center = Vec3::ZERO;
+    group.degrees.x = -90.;
+    case.probes = vec![
+        (-0.5, 0.36, Some(0.1)),
+        (-0.31, 0.375, None),
+        (0.5, 0.04, None),
+        (0.735, 0.025, Some(0.1)),
+    ];
+    compare_stack(case);
+}

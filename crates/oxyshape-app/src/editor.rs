@@ -2,7 +2,7 @@ use eframe::egui;
 use glam::Vec3;
 use oxyshape_core::sdf::{
     BlendProfile, EdgeProfile, Group, MAX_POSITION, MAX_SIZE, MAX_SPLINE_CONTROLS, MIN_SIZE,
-    OperandStyle, Operation, Primitive, Shape, SplinePoints,
+    OperandStyle, Operation, Primitive, ReliefEdge, Shape, SplinePoints,
 };
 use oxyshape_core::{BAKE_RESOLUTIONS, MirrorPlane, Project, Row};
 
@@ -154,6 +154,7 @@ pub fn inspector(
                 &mut p.operation,
                 &mut p.blend,
                 &mut p.blend_profile,
+                &mut p.relief_edge,
                 style,
             );
             crate::symmetry::controls(
@@ -178,6 +179,7 @@ pub fn inspector(
                 &mut g.operation,
                 &mut g.blend,
                 &mut g.blend_profile,
+                &mut g.relief_edge,
                 style,
             );
             crate::symmetry::controls(
@@ -200,8 +202,10 @@ fn operation_controls(
     operation: &mut Operation,
     blend: &mut f32,
     profile: &mut BlendProfile,
+    edge: &mut Option<ReliefEdge>,
     style: &mut OperandStyle,
 ) {
+    let previous = *operation;
     // Switching between an empty socket and an insert keeps the distance,
     // including zero. Unrelated operations start with the usual clearance.
     let gap = match *operation {
@@ -281,6 +285,9 @@ fn operation_controls(
             style.color.get_or_insert([71, 153, 229]);
         }
     });
+    if *operation != previous && !operation.is_relief() {
+        *edge = None;
+    }
     if style.paint_only {
         scalar(ui, "Color falloff", blend, 0.0..=MAX_SIZE);
     } else {
@@ -291,22 +298,20 @@ fn operation_controls(
             Operation::Push { clearance } => scalar(ui, "Clearance", clearance, 0.0..=f32::MAX),
             _ => {}
         }
-        ui.horizontal_wrapped(|ui| {
-            if matches!(operation, Operation::RetainedPush { gap: 0.0 }) {
+        match *operation {
+            Operation::RetainedPush { gap: 0.0 } => {
                 ui.weak("Zero gap joins the solids without a blend.");
-                return;
             }
-            ui.label("Blend");
-            ui.selectable_value(profile, BlendProfile::Smooth, "Smooth");
-            ui.selectable_value(profile, BlendProfile::Chamfer, "Chamfer");
-            ui.add(
-                egui::DragValue::new(blend)
-                    .range(0.0..=MAX_SIZE)
-                    .speed(0.015)
-                    .max_decimals(3),
-            )
-            .on_hover_text("Blend width in model units. Zero gives a sharp join.");
-        });
+            Operation::Emboss { height } => {
+                blend_controls(ui, "Base", blend, profile);
+                relief_controls(ui, "Top edge", height, edge);
+            }
+            Operation::Engrave { depth } => {
+                blend_controls(ui, "Rim", blend, profile);
+                relief_controls(ui, "Floor edge", depth, edge);
+            }
+            _ => blend_controls(ui, "Blend", blend, profile),
+        }
     }
     ui.horizontal(|ui| {
         let mut custom = style.color.is_some();
@@ -317,6 +322,41 @@ fn operation_controls(
             ui.color_edit_button_srgb(color);
         }
     });
+}
+
+fn blend_controls(ui: &mut egui::Ui, label: &str, width: &mut f32, profile: &mut BlendProfile) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(label);
+        ui.selectable_value(profile, BlendProfile::Smooth, "Smooth");
+        ui.selectable_value(profile, BlendProfile::Chamfer, "Chamfer");
+        ui.add(
+            egui::DragValue::new(width)
+                .range(0.0..=MAX_SIZE)
+                .speed(0.015)
+                .max_decimals(3),
+        )
+        .on_hover_text("Width in model units. Zero gives a sharp edge.");
+    });
+}
+
+fn relief_controls(ui: &mut egui::Ui, label: &str, amount: f32, edge: &mut Option<ReliefEdge>) {
+    let mut enabled = edge.is_some();
+    if ui
+        .checkbox(&mut enabled, label)
+        .on_hover_text("Off keeps this edge sharp. The height or depth limits the effective width.")
+        .changed()
+    {
+        *edge = enabled.then_some(ReliefEdge {
+            width: amount * 0.25,
+            profile: BlendProfile::Smooth,
+        });
+    }
+    if let Some(edge) = edge {
+        blend_controls(ui, "Width", &mut edge.width, &mut edge.profile);
+        if edge.width > amount {
+            ui.weak(format!("Effective width {amount:.3}"));
+        }
+    }
 }
 
 fn position(ui: &mut egui::Ui, value: &mut Vec3) {

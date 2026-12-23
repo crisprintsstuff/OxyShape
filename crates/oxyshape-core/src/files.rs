@@ -30,6 +30,7 @@ const LARGE_STACK_VERSION: u32 = 18;
 const REFERENCE_VERSION: u32 = 19;
 const NAME_VERSION: u32 = 20;
 const NESTED_VERSION: u32 = 21;
+const RELIEF_EDGE_VERSION: u32 = 22;
 const MAX_FILE_BYTES: u64 = MAX_SOURCE_BYTES + crate::reference::PNG_BUDGET as u64 / 3 * 4 + 4096;
 const LEGACY_SLOTS: usize = 16;
 // Compact JSON for up to 250k positions and 250k indexed triangles.
@@ -76,7 +77,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     {
         return Err("The OxyShape file exceeds the project size limit.".into());
     }
-    if !(BASE_VERSION..=NESTED_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=RELIEF_EDGE_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -98,6 +99,9 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     if file.version == REFERENCE_VERSION && file.project.references.is_empty() {
         return Err("Version 19 requires a reference image.".into());
     }
+    if file.version == RELIEF_EDGE_VERSION && !file.project.rows.iter().any(has_relief_edge) {
+        return Err("Version 22 requires a top or floor edge setting.".into());
+    }
     if file.version == NESTED_VERSION && !file.project.nested() {
         return Err("Version 21 requires a nested group.".into());
     }
@@ -117,7 +121,19 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     Ok(file.project)
 }
 
+fn has_relief_edge(row: &Row) -> bool {
+    match row {
+        Row::Shape { primitive, .. } => primitive.relief_edge.is_some(),
+        Row::Group { group, members, .. } => {
+            group.relief_edge.is_some() || members.iter().any(has_relief_edge)
+        }
+    }
+}
+
 fn project_version(project: &Project) -> u32 {
+    if project.rows.iter().any(has_relief_edge) {
+        return RELIEF_EDGE_VERSION;
+    }
     if project.nested() {
         return NESTED_VERSION;
     }

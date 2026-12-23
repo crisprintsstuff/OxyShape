@@ -240,7 +240,7 @@ fn blends_relief_caps_and_clearance_have_stable_owners() {
     };
     let tool = |d| Field { d, owner: tool_id };
     for profile in [BlendProfile::Smooth, BlendProfile::Chamfer] {
-        let compose = |op, d| box_field.apply(tool(d), op, 0.1, profile);
+        let compose = |op, d| box_field.apply(tool(d), op, 0.1, profile, None);
         assert_eq!(compose(Operation::Add, -0.01).owner, tool_id);
         assert_eq!(compose(Operation::Add, 0.01).owner, box_id);
         assert_eq!(compose(Operation::Intersect, 0.02).owner, tool_id);
@@ -345,4 +345,39 @@ fn nested_brush_array_picks_one_source_on_both_cutter_walls() {
     }
     assert_eq!(picked, 2);
     assert_eq!(scene.stack.styles[0].color, Some([15, 118, 218]));
+}
+
+#[test]
+fn relief_picking_matches_the_capped_edge_and_preserves_the_surrounding_surface() {
+    let base = Field {
+        d: 0.,
+        owner: Some(Selection::root(0)),
+    };
+    let stamp = Field {
+        d: -0.2,
+        owner: Some(Selection::root(1)),
+    };
+    for (op, sign) in [
+        (Operation::Emboss { height: 0.2 }, -1.),
+        (Operation::Engrave { depth: 0.2 }, 1.),
+    ] {
+        for (profile, fraction) in [(BlendProfile::Smooth, 0.25), (BlendProfile::Chamfer, 0.5)] {
+            for width in [0., 0.08, 0.6] {
+                let edge = Some(ReliefEdge { width, profile });
+                let hit = base.apply(stamp, op, 0.04, BlendProfile::Smooth, edge);
+                let expected = sign * (0.2 - width.min(0.2) * fraction);
+                assert!((hit.d - expected).abs() < 1e-6);
+                assert_eq!(hit.owner, stamp.owner);
+                let outside = base.apply(
+                    Field { d: 0.3, ..stamp },
+                    op,
+                    0.04,
+                    BlendProfile::Smooth,
+                    edge,
+                );
+                assert_eq!(outside.owner, base.owner);
+                assert_eq!(outside.d, base.d);
+            }
+        }
+    }
 }
