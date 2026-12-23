@@ -7,15 +7,18 @@ or bake a mesh for sculpting.
 
 ## Testing the alpha
 
-The [0.1.0-alpha.7 notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.7.md)
-cover packages and setup for the optional [Blender bridge](#blender-bridge).
-Try [tandem modeling](#tandem-modeling) with a linked source mesh or stack,
-then enable [live sync](#live-sync) to update the same Blender result
-after edits settle. Find the prerelease on the
-[Releases page](https://github.com/crisprintsstuff/OxyShape/releases).
+Download **0.1.0-alpha.8** from [Releases](https://github.com/crisprintsstuff/OxyShape/releases).
+The [release notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.8.md)
+include installation steps and a short exercise with three drilled blocks.
 
-Alpha.7 keeps the alpha.6 project and OxyBrush formats. Blender is optional.
-Save the bridge add-on from **File → Blender bridge…** in OxyShape.
+[Pick a cutter in the viewport](#select-in-the-viewport), name it and
+[find it in a folded group](#find-in-stack). Use **I** to inspect it
+on its own. [Select several rows](#edit-several-rows-together) to move
+them together or [line them up](#align-and-distribute). Groups can now
+nest three levels deep.
+
+For nested [tandem modeling](#tandem-modeling), reinstall the optional
+**OxyShape Bridge 1.3.0** add-on from **File → Blender bridge…**.
 
 **Use File → Save as… to keep a copy for older builds.** Save a copy
 before nesting groups (v21) or [naming rows](#organize-the-stack) (v20).

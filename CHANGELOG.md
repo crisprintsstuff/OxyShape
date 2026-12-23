@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.1.0-alpha.8](docs/releases/v0.1.0-alpha.8.md)
+
 - [Align and distribute](README.md#align-and-distribute) shapes and
   groups along world X, Y or Z. Match edges or centers, or space
   centers evenly while keeping the two ends fixed.
@@ -21,9 +23,9 @@
   Search by name, parent group, shape or operation and jump to any
   matching row, including disabled rows and folded members.
 - [Rename shapes, groups and members](README.md#organize-the-stack)
-  with F2 or a double-click. Projects with custom names use v20.
-  Clear the names to save a copy for alpha.7. OxyBrush and GLB
-  exports omit stack names.
+  with F2 or a double-click. Names require v20 or later. To keep a
+  copy for alpha.7, save before naming rows or nesting groups.
+  OxyBrush and GLB exports omit stack names.
 - [Select shapes in the viewport](README.md#select-in-the-viewport).
   Hover to highlight a shape and its stack row, click a surface or
   cutter outline, and Shift-click for the group. Use Shift+F to frame
