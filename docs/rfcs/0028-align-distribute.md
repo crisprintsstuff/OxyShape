@@ -16,6 +16,26 @@ fixed and interpolate the interior centers at equal intervals. A zero
 span leaves the selection in place. The stack order, selection order and
 active row stay intact.
 
+## Active object
+
+Default to **Selection**. With **Active**, measure the same source
+bounds for all selected rows but use only the last picked row's interval
+as the reference for Min, Center and Max. Exclude it from the move list.
+Its pivot can be anywhere. Distribution keeps its existing rules.
+
+Use the [ordered selection](0025-multi-selection.md) shared with local
+gizmo axes. Mark its active row in the stack. Show the reference name
+and one-based stack path to distinguish identical labels. Resolve that
+path each frame so a range selection, toggle, fold or undo cannot leave
+a stale reference. The target choice lasts for the session. Changing it
+alone creates no history or project changes.
+
+Reject the entire edit if a protected row or an unmeasurable source is
+selected, including the reference. Test reversed ranges, switching the
+reference, nested cutters and groups with relocated pivots, limits and
+undo/redo. Check the [four-mount example](../../README.md#align-to-the-active-object)
+after native and editable OxyBrush round trips.
+
 ## Source bounds
 
 A cutter may have no visible surface, and a group's pivot may be well

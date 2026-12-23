@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- [Align to the active object](README.md#align-to-the-active-object).
+  Keep the last selected shape or group fixed while matching its
+  minimum, center or maximum on a world axis.
 - [Space shapes and groups by their edges](README.md#align-and-distribute).
   **Equal gaps** holds both ends fixed. Enter a **Gap** in model units
   to keep the first object in place and move the others along X, Y or Z.

@@ -368,6 +368,7 @@ fn row_ui(
                     }
                 }
             });
+            let active = selected.multi() && selected.active() == Some(id);
             let button = egui::Button::selectable(selected.contains(id), name)
                 .truncate()
                 .right_text((
@@ -393,12 +394,19 @@ fn row_ui(
                         return;
                     }
                     ui.label("Double-click to rename (F2)");
+                    if active {
+                        ui.label("Active object for alignment and local axes.");
+                    }
                     if selected.multi() {
                         ui.label("Select one row to drag it.");
                     } else {
                         ui.label("Drag between siblings to reorder. Drop on a sibling header to group the pair.");
                     }
                 });
+            if active {
+                let center = response.rect.left_center() + vec2(1., 0.);
+                ui.painter().vline(center.x, center.y - 7. ..=center.y + 7., (2., crate::ACCENT));
+            }
             if response.clicked() {
                 click.click = Some((id, !protected && response.double_clicked()));
             }

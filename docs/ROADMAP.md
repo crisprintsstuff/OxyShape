@@ -106,6 +106,10 @@ image while modeling. [Placement and file format](rfcs/0018-reference-images.md)
 groups, transform them together and apply stack commands in one undo
 step. [Selection and shared pivots](rfcs/0025-multi-selection.md)
 
+[Align to the active object](../README.md#align-to-the-active-object)
+to match a specific shape or group's low edge, center or high edge.
+[Reference selection](rfcs/0028-align-distribute.md#active-object)
+
 [Align and distribute](../README.md#align-and-distribute) selected
 shapes and groups along world axes, including members under different
 parent transforms. Space centers evenly, equalize edge gaps between

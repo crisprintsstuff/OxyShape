@@ -167,6 +167,7 @@ struct OxyShapeApp {
     exact_gap: f32,
     pivot: Option<pivot::Edit>,
     local_axes: bool,
+    align_target: align::Target,
     isolate: bool,
     symmetry_guides: bool,
     outlines: Outlines,
@@ -201,6 +202,7 @@ impl OxyShapeApp {
             exact_gap: 0.1,
             pivot: None,
             local_axes: false,
+            align_target: Default::default(),
             isolate: false,
             symmetry_guides: true,
             outlines: Outlines::Selected,
@@ -899,7 +901,7 @@ impl OxyShapeApp {
             .show(ui, |ui| {
                 if !blocked && selected.multi() {
                     if selected.iter().all(|id| id.has_geometry(project)) {
-                        arrangement = align::controls(ui, selected.len(), &mut self.exact_gap);
+                        arrangement = align::controls(ui, project, selected, &mut self.align_target, &mut self.exact_gap);
                         ui.weak("Drag the gizmo to move or rotate together. Square grips scale uniformly.");
                     } else {
                         ui.weak("Deselect Shell steps to transform together.");
@@ -956,7 +958,7 @@ impl OxyShapeApp {
                 });
             });
         if let Some(command) = arrangement {
-            self.status = command.apply(&mut self.doc.current);
+            self.status = command.apply(&mut self.doc.current, self.align_target);
         }
         self.track_change(ui.ctx(), before);
         action
