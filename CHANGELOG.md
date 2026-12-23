@@ -8,6 +8,8 @@
   members. Drag or snap the pivot, type world coordinates, center it on
   geometry, reset it to the world origin or pick a visible surface.
   Pivot edits persist in native projects and editable OxyBrush recipes.
+- Undo a typed XYZ value in one step, including pivot coordinates,
+  position, rotation and array spacing.
 - [Measure in the viewport](README.md#measure-in-the-viewport). Press
   **M** to measure between surfaces or grid points. Show live selection
   dimensions, move distances and spacing between two source centers.

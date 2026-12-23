@@ -594,6 +594,7 @@ pub(super) fn vector(
             ui.add_sized(
                 [width, 20.0],
                 egui::DragValue::new(&mut value[index])
+                    .update_while_editing(false)
                     .range(range.clone())
                     .prefix(axis)
                     .speed(speed)
