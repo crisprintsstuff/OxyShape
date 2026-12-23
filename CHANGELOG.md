@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- [Measure in the viewport](README.md#measure-in-the-viewport). Press
+  **M** to measure between surfaces or grid points. Show live selection
+  dimensions, move distances and spacing between two source centers.
+
 - Press **G** to toggle the [viewport grid](README.md#grid-and-snapping).
   Choose a plane, offset and spacing. Set move, rotation and scale
   increments, snap a pivot to the grid or hold Shift to switch between

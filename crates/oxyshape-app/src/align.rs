@@ -1,6 +1,6 @@
 //! Align editable sources in world space. Generated copies follow their
 //! source, just as they do during a shared gizmo drag.
-use crate::session::Snapshot;
+use crate::{editor::Selection, session::Snapshot};
 use eframe::egui::{self, emath::Rangef};
 use glam::Vec3;
 use oxyshape_core::{
@@ -96,22 +96,11 @@ impl Command {
         let mut rows = Vec::new();
         let mut bounds = Rangef::NOTHING;
         for id in doc.selected.iter() {
-            let parent = id.transform(project);
-            let span = id
-                .get(project)
-                .filter(|_| {
-                    id.has_geometry(project)
-                        && id
-                            .ancestors()
-                            .all(|a| a.get(project).is_some_and(Row::enabled))
-                })
-                .map(|row| measure(row, parent, self.axis))
-                .unwrap_or(Rangef::NOTHING);
-            if span.min > span.max {
+            let Some(span) = source_span(doc, id, self.axis) else {
                 return Err(
                     "Select enabled shapes or groups with geometry. Deselect Shell steps.".into(),
                 );
-            }
+            };
             bounds = bounds.union(span);
             rows.push((id, span));
         }
@@ -157,6 +146,21 @@ impl Command {
         }
         .into())
     }
+}
+
+// Use identical geometry and eligibility for alignment and viewport dimensions.
+pub fn source_span(doc: &Snapshot, id: Selection, axis: Vec3) -> Option<Rangef> {
+    let project = &doc.project;
+    let row = id.get(project)?;
+    if !id.has_geometry(project)
+        || !id
+            .ancestors()
+            .all(|a| a.get(project).is_some_and(Row::enabled))
+    {
+        return None;
+    }
+    let span = measure(row, id.transform(project), axis);
+    (span.min <= span.max).then_some(span)
 }
 
 fn measure(row: &Row, world: GroupTransform, axis: Vec3) -> Rangef {

@@ -11,6 +11,7 @@ mod cutters;
 mod editor;
 mod gizmo;
 mod isolation;
+mod measure;
 #[cfg(target_os = "macos")]
 mod native_menu;
 mod picking;
@@ -74,6 +75,8 @@ enum Action {
     References,
     ReferenceView(views::View),
     ImportReference,
+    Measure,
+    ClearRuler,
     ToggleGrid,
     ToggleSnap,
     ToggleAxes,
@@ -158,6 +161,7 @@ struct OxyShapeApp {
     viewport_drag: Option<ViewportDrag>,
     viewport_drag_cancelled: bool,
     precision: precision::Precision,
+    measurements: measure::Measurements,
     local_axes: bool,
     isolate: bool,
     symmetry_guides: bool,
@@ -189,6 +193,7 @@ impl OxyShapeApp {
             viewport_drag: None,
             viewport_drag_cancelled: false,
             precision: Default::default(),
+            measurements: Default::default(),
             local_axes: false,
             isolate: false,
             symmetry_guides: true,
@@ -283,6 +288,8 @@ impl OxyShapeApp {
                 | Action::Isolate
                 | Action::SetView(_)
                 | Action::ReferenceView(_)
+                | Action::Measure
+                | Action::ClearRuler
                 | Action::ToggleGrid
                 | Action::ToggleSnap
                 | Action::ToggleProjection
@@ -319,6 +326,7 @@ impl OxyShapeApp {
         self.doc = session;
         self.find = None;
         self.isolate = false;
+        self.measurements.ruler = measure::Ruler::Off;
         self.rename = None;
         self.hovered = None;
         self.references = Default::default();
@@ -466,6 +474,14 @@ impl OxyShapeApp {
             Action::ToggleProjection => {
                 self.preview.camera.orthographic = !self.preview.camera.orthographic;
                 self.preview.redraw();
+                ctx.request_repaint();
+            }
+            Action::Measure => {
+                self.measurements.ruler.toggle();
+                ctx.request_repaint();
+            }
+            Action::ClearRuler => {
+                self.measurements.ruler = measure::Ruler::Off;
                 ctx.request_repaint();
             }
             Action::ToggleGrid => {
@@ -1057,7 +1073,13 @@ impl OxyShapeApp {
             self.doc.name.clone()
         };
         let grid = self.precision.grid;
-        let choice = views::toolbar(ui, &self.preview.camera, title, &mut self.precision);
+        let choice = views::toolbar(
+            ui,
+            &self.preview.camera,
+            title,
+            &mut self.precision,
+            &mut self.measurements,
+        );
         if self.precision.grid != grid {
             self.preview.redraw();
         }
@@ -1156,7 +1178,17 @@ impl OxyShapeApp {
         {
             return;
         }
-        if self.viewport_drag.is_none()
+        if !matches!(self.measurements.ruler, measure::Ruler::Off)
+            && !self.viewport_drag_cancelled
+            && self.viewport_drag.is_none()
+            && !egui::Popup::is_any_open(ctx)
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.request(Action::ClearRuler, ctx);
+            return;
+        }
+        if !self.measurements.ruler.active()
+            && self.viewport_drag.is_none()
             && !self
                 .references
                 .editing(&self.doc.current.project, &self.preview.camera)
@@ -1276,6 +1308,9 @@ impl OxyShapeApp {
                         .hit(&self.doc.current.project, &self.preview.camera, pointer)
                         .map(ViewportDrag::Reference);
                 }
+                if self.measurements.ruler.active() {
+                    return None;
+                }
                 self.spline_for()
                     .and_then(|spline| {
                         spline.drag(
@@ -1386,6 +1421,64 @@ impl OxyShapeApp {
             &self.preview.camera,
             &response,
         ) {
+            if self.measurements.ruler.active() {
+                self.measurements.paint(
+                    &ui.painter().with_clip_rect(rect),
+                    &self.preview.camera,
+                    &self.doc.current,
+                    None,
+                    "Lock the reference or close its panel",
+                    None,
+                );
+            }
+            if previous_hover.is_some() {
+                ui.ctx().request_repaint();
+            }
+            return;
+        }
+        let clicked = response.clicked_by(egui::PointerButton::Primary);
+        let pointer = if clicked {
+            response.interact_pointer_pos()
+        } else if !navigated && !response.dragged() && self.viewport_drag.is_none() {
+            response.hover_pos()
+        } else {
+            None
+        };
+        if self.measurements.ruler.active() {
+            let grid = self.precision.grid;
+            let on_grid = grid.visible && ui.input(|i| i.modifiers.shift);
+            let point = pointer.filter(|_| rect.is_positive()).and_then(|pos| {
+                self.preview
+                    .ruler_point(&scene.project, rect, pos, on_grid.then_some(grid))
+            });
+            if pointer.is_some() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+            if clicked && let Some(point) = point {
+                self.measurements.ruler.place(point);
+                ui.ctx().request_repaint();
+            }
+            let hint = if on_grid {
+                if point.is_some() {
+                    "Grid"
+                } else {
+                    "Aim at the grid"
+                }
+            } else if !self.preview.pick_ready(&scene.project) {
+                "Waiting for settled mesh"
+            } else if grid.visible {
+                "Surface or Shift for grid"
+            } else {
+                "Pick a surface"
+            };
+            self.measurements.paint(
+                &ui.painter().with_clip_rect(rect),
+                &self.preview.camera,
+                &self.doc.current,
+                point,
+                hint,
+                None,
+            );
             if previous_hover.is_some() {
                 ui.ctx().request_repaint();
             }
@@ -1397,14 +1490,6 @@ impl OxyShapeApp {
         let overlay = self
             .spline_for()
             .map(|s| s.overlay(&self.preview.camera, rect));
-        let clicked = response.clicked_by(egui::PointerButton::Primary);
-        let pointer = if clicked {
-            response.interact_pointer_pos()
-        } else if !navigated && !response.dragged() && self.viewport_drag.is_none() {
-            response.hover_pos()
-        } else {
-            None
-        };
         let hover = overlay
             .as_ref()
             .and_then(|s| s.hit(pointer?, self.doc.current.spline_point));
@@ -1496,6 +1581,17 @@ impl OxyShapeApp {
                 }
             }
         }
+        self.measurements.paint(
+            &ui.painter().with_clip_rect(rect),
+            &self.preview.camera,
+            &self.doc.current,
+            None,
+            "",
+            match self.viewport_drag {
+                Some(ViewportDrag::Transform(handle)) if handle.moves() => self.gesture.as_ref(),
+                _ => None,
+            },
+        );
     }
 
     fn spline_for(&self) -> Option<SplinePlacement> {

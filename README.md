@@ -617,6 +617,43 @@ v14 project, use **File → Save as…** to preserve the original for
 older builds. Existing hard mirrors keep their original encoding. **Import
 OxyBrush recipe…** reads symmetry from SDFM v25.
 
+### Measure in the viewport
+
+Press **M** or choose **Measure → Measure two points**. Click a surface,
+then move the pointer to preview the distance. Orbit to reach the other
+side of a part and click again to finish. The orange line shows the
+straight-line distance in model units. X, Y and Z show the signed change
+from the first point to the second.
+
+![Two surface points on the starter model with the ruler and dimensions visible](docs/images/measure-ruler.png)
+
+- For a grid endpoint, show the [grid](#grid-and-snapping) with **G**
+  and hold **Shift** while clicking. This targets the nearest grid
+  intersection on the active plane, even through a part.
+- The ruler stays at those world positions as you edit. **M** starts a
+  new measurement. **Esc** cancels or clears it. Opening another project
+  clears the points.
+- Surface measurements follow visible geometry, including Boolean walls
+  and generated copies. Wait for sampled previews to settle. A ray can
+  miss a thin edge or graze a curved surface, so zoom in for a closer look.
+
+Open **Measure** to toggle either live overlay independently.
+
+- **Selection dimensions** shows the world X, Y and Z size of the
+  selected shape, group or combined selection. Drag a gizmo arrow or
+  plane to see how far the selection has moved since the drag started.
+- **Center distance** draws a blue line between the centers of two
+  selected rows' bounds. The offsets run from the first selection to
+  the second. This measures center spacing. Use the ruler for a gap
+  between surfaces.
+
+![Two nested groups with 3.750 units between their centers](docs/images/measure-centers.png)
+
+Both overlays follow [Align and distribute](#align-and-distribute).
+They measure enabled source geometry, including cutters, before Boolean
+operations, arrays and symmetry. Deselect disabled rows and Shell steps.
+Measurements stay out of history, saved files and exports.
+
 ### Grid and snapping
 
 Press **G** to show or hide the grid. Open **Grid & snap** beside the

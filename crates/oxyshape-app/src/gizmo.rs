@@ -261,6 +261,17 @@ impl Gizmo {
 }
 
 impl Handle {
+    pub fn moves(self) -> bool {
+        matches!(
+            self,
+            Self::Plane(_)
+                | Self::Axis(AxisHandle {
+                    mode: Mode::Move,
+                    ..
+                })
+        )
+    }
+
     pub fn plane(self) -> Option<usize> {
         match self {
             Self::Plane(drag) => Some(drag.normal),

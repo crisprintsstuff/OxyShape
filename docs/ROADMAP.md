@@ -74,6 +74,10 @@ edits, update changed surface regions and refine the mesh after modeling drags.
 
 ## Viewport tools
 
+[Measure in the viewport](../README.md#measure-in-the-viewport) with a
+two-point ruler, live source dimensions and center distances.
+[Surface and grid measurements](rfcs/0030-measurements.md)
+
 [Select in the viewport](../README.md#select-in-the-viewport) using
 surface and cutter outline hits. Hover to find the stack row, select
 a member or its whole group, and frame the selection.

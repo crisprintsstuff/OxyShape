@@ -3,7 +3,7 @@ mod sampled;
 
 use std::time::{Duration, Instant};
 
-use crate::{editor::Selection, picking::Scene, selection::SelectionSet};
+use crate::{editor::Selection, picking::Scene, precision::Grid, selection::SelectionSet};
 use eframe::{
     egui,
     egui_wgpu::{RenderState, wgpu},
@@ -195,17 +195,55 @@ impl Preview {
             || (!self.sampler.busy() && self.quality.edit_until.is_none() && self.message.is_none())
     }
 
+    fn ray(&self, rect: egui::Rect, pointer: egui::Pos2) -> (glam::Vec3, glam::Vec3) {
+        let pos = pointer - rect.min;
+        self.camera.ray(
+            glam::vec2(pos.x, pos.y),
+            glam::vec2(rect.width(), rect.height()),
+        )
+    }
+
+    pub fn ruler_point(
+        &mut self,
+        project: &Project,
+        rect: egui::Rect,
+        pointer: egui::Pos2,
+        grid: Option<Grid>,
+    ) -> Option<glam::Vec3> {
+        let (origin, direction) = self.ray(rect, pointer);
+        if let Some(grid) = grid {
+            let floor = grid.floor(&self.camera, rect.size(), || {
+                *self
+                    .grid_bounds
+                    .get_or_insert_with(|| project.recipe().bounds())
+            })?;
+            return grid.ruler_point(&self.camera, floor, origin, direction);
+        }
+        if !self.pick_ready(project) {
+            return None;
+        }
+        if project.requires_sampling() {
+            // The settled surface counts even when no editable row owns it.
+            return self.pages.hit(origin, direction);
+        }
+        let scene = self
+            .picker
+            .get_or_insert_with(|| Box::new(Scene::new(project)));
+        let pixel = self
+            .camera
+            .world_per_pixel(self.camera.target, rect.height());
+        scene
+            .hit(origin, direction, (0.01 * pixel).clamp(1e-6, 0.0001))
+            .map(|(point, _)| point)
+    }
+
     pub fn pick(
         &mut self,
         project: &Project,
         rect: egui::Rect,
         pointer: egui::Pos2,
     ) -> Option<Selection> {
-        let pos = pointer - rect.min;
-        let (origin, direction) = self.camera.ray(
-            glam::vec2(pos.x, pos.y),
-            glam::vec2(rect.width(), rect.height()),
-        );
+        let (origin, direction) = self.ray(rect, pointer);
         let scene = self
             .picker
             .get_or_insert_with(|| Box::new(Scene::new(project)));
@@ -240,13 +278,7 @@ impl Preview {
         self.dirty = true;
     }
 
-    pub fn show(
-        &mut self,
-        ui: &egui::Ui,
-        rect: egui::Rect,
-        project: &Project,
-        grid: crate::precision::Grid,
-    ) {
+    pub fn show(&mut self, ui: &egui::Ui, rect: egui::Rect, project: &Project, grid: Grid) {
         if rect.width() < 1.0 || rect.height() < 1.0 {
             return;
         }
