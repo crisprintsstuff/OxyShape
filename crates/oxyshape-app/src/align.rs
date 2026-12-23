@@ -14,12 +14,14 @@ enum Mode {
     Center,
     Max,
     Distribute,
+    EqualGaps,
+    ExactGap(f32),
 }
 
 impl Mode {
     fn coordinate(self, span: Rangef) -> f32 {
         match self {
-            Self::Min => span.min,
+            Self::Min | Self::EqualGaps | Self::ExactGap(_) => span.min,
             Self::Center | Self::Distribute => span.center(),
             Self::Max => span.max,
         }
@@ -31,8 +33,9 @@ pub struct Command {
     mode: Mode,
 }
 
-pub fn controls(ui: &mut egui::Ui, count: usize) -> Option<Command> {
+pub fn controls(ui: &mut egui::Ui, count: usize, gap: &mut f32) -> Option<Command> {
     let mut command = None;
+    let axes = [("X", Vec3::X), ("Y", Vec3::Y), ("Z", Vec3::Z)];
     ui.heading("Align & distribute");
     ui.weak("World axes · Source bounds").on_hover_text(
         "Measure each source before arrays and symmetry. Groups include enabled members and cutters.",
@@ -41,7 +44,7 @@ pub fn controls(ui: &mut egui::Ui, count: usize) -> Option<Command> {
         .min_col_width(0.)
         .spacing([5., 3.])
         .show(ui, |ui| {
-            for (name, axis) in [("X", Vec3::X), ("Y", Vec3::Y), ("Z", Vec3::Z)] {
+            for (name, axis) in axes {
                 ui.strong(name);
                 for (mode, label, hint) in [
                     (
@@ -80,6 +83,50 @@ pub fn controls(ui: &mut egui::Ui, count: usize) -> Option<Command> {
                 ui.end_row();
             }
         });
+    ui.separator();
+    let mut gap_buttons = |ui: &mut egui::Ui, mode: Mode, hint: &str| {
+        for (name, axis) in axes {
+            if ui
+                .add_enabled(
+                    count >= 3 || mode != Mode::EqualGaps,
+                    egui::Button::new(name).min_size(egui::vec2(28., 20.)),
+                )
+                .on_hover_text(format!("{hint} along {name}."))
+                .on_disabled_hover_text("Select at least three rows to equalize gaps.")
+                .clicked()
+            {
+                command = Some(Command { axis, mode });
+            }
+        }
+        ui.end_row();
+    };
+    egui::Grid::new("edge_spacing")
+        .min_col_width(0.)
+        .spacing([5., 3.])
+        .show(ui, |ui| {
+            ui.label("Equal gaps");
+            gap_buttons(
+                ui,
+                Mode::EqualGaps,
+                "Keep both ends fixed and equalize the gaps",
+            );
+            ui.horizontal(|ui| {
+                ui.label("Gap");
+                ui.add_sized(
+                    [66., 20.],
+                    egui::DragValue::new(gap)
+                        .speed(0.01)
+                        .max_decimals(4)
+                        .update_while_editing(false),
+                )
+                .on_hover_text("Edge gap in model units. Zero places adjacent bounds in contact.");
+            });
+            gap_buttons(
+                ui,
+                Mode::ExactGap(*gap),
+                "Keep the first object fixed and apply this gap",
+            );
+        });
     command
 }
 
@@ -88,9 +135,9 @@ impl Command {
         if doc.protected() {
             return Err("Unlock the selection before arranging it.".into());
         }
-        let distribute = self.mode == Mode::Distribute;
-        if !doc.selected.multi() || (distribute && doc.selected.len() < 3) {
-            return Err("Select two rows to align or three to distribute.".into());
+        let fixed_ends = matches!(self.mode, Mode::Distribute | Mode::EqualGaps);
+        if !doc.selected.multi() || (fixed_ends && doc.selected.len() < 3) {
+            return Err("Select two rows to align or set a gap, or three to distribute.".into());
         }
         let project = &doc.project;
         let mut rows = Vec::new();
@@ -105,25 +152,41 @@ impl Command {
             rows.push((id, span));
         }
 
-        if distribute {
+        if fixed_ends || matches!(self.mode, Mode::ExactGap(_)) {
             // Break ties in stack order without changing either stack or selection.
             rows.sort_by(|(a, x), (b, y)| x.center().total_cmp(&y.center()).then(a.cmp(b)));
         }
         let last = rows.len() - 1;
-        let centers = Rangef::new(rows[0].1.center(), rows[last].1.center());
+        let first = rows[0].1;
+        let end = rows[last].1;
+        let gap = match self.mode {
+            Mode::EqualGaps => equal_gap(&rows, bounds)?,
+            Mode::ExactGap(value) if value.is_finite() && value >= 0. => f64::from(value),
+            Mode::ExactGap(_) => return Err("Enter a finite gap of zero or more.".into()),
+            _ => 0.,
+        };
         let mut next = project.clone();
+        let mut edge = f64::from(first.max);
         for (i, (id, span)) in rows.into_iter().enumerate() {
-            let target = if distribute {
-                if i == 0 || i == last {
-                    continue;
+            let offset = match self.mode {
+                Mode::Distribute if i == 0 || i == last => continue,
+                Mode::Distribute => {
+                    first.center() + (end.center() - first.center()) * (i as f32 / last as f32)
+                        - span.center()
                 }
-                centers.min + centers.span() * (i as f32 / last as f32)
-            } else {
-                self.mode.coordinate(bounds)
+                Mode::EqualGaps | Mode::ExactGap(_) => {
+                    if i == 0 || (fixed_ends && i == last) {
+                        continue;
+                    }
+                    // Accumulate target edges in double precision across a long stack.
+                    let offset = edge + gap - f64::from(span.min);
+                    edge = f64::from(span.max) + offset;
+                    offset as f32
+                }
+                mode => mode.coordinate(bounds) - mode.coordinate(span),
             };
-            let offset = target - self.mode.coordinate(span);
             // Avoid history entries for roundoff on a repeated command.
-            if offset.abs() <= 4. * f32::EPSILON * span.min.abs().max(span.max.abs()).max(1.) {
+            if offset.abs() <= tolerance(span) {
                 continue;
             }
             let delta = id.transform(project).inverse_delta(self.axis * offset);
@@ -139,13 +202,28 @@ impl Command {
             return Err("Placement exceeds the model limits. No rows moved.".into());
         }
         doc.project = next;
-        Ok(if distribute {
-            "Distributed centers."
-        } else {
-            "Aligned selection."
-        }
-        .into())
+        Ok(match self.mode {
+            Mode::Distribute => "Distributed centers.".into(),
+            Mode::EqualGaps | Mode::ExactGap(_) => format!("Edge gap: {gap:.4} model units."),
+            _ => "Aligned selection.".into(),
+        })
     }
+}
+
+// Overlaps subtract from the space between the two fixed end objects.
+fn equal_gap(rows: &[(Selection, Rangef)], bounds: Rangef) -> Result<f64, String> {
+    let free: f64 = rows
+        .windows(2)
+        .map(|pair| f64::from(pair[1].1.min) - f64::from(pair[0].1.max))
+        .sum();
+    if free < -f64::from(tolerance(bounds)) {
+        return Err("Not enough room between the ends. Set a gap to move the last row too.".into());
+    }
+    Ok(free.max(0.) / (rows.len() - 1) as f64)
+}
+
+fn tolerance(span: Rangef) -> f32 {
+    4. * f32::EPSILON * span.min.abs().max(span.max.abs()).max(1.)
 }
 
 pub fn source_bounds(project: &Project, id: Selection) -> Option<Aabb> {

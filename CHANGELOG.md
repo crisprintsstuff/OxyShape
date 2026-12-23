@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- [Space shapes and groups by their edges](README.md#align-and-distribute).
+  **Equal gaps** holds both ends fixed. Enter a **Gap** in model units
+  to keep the first object in place and move the others along X, Y or Z.
+
 ## [0.1.0-alpha.9](docs/releases/v0.1.0-alpha.9.md)
 
 - [Edit a group pivot](README.md#edit-a-group-pivot) without moving its
