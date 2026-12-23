@@ -7,15 +7,15 @@ or bake a mesh for sculpting.
 
 ## Testing the alpha
 
-Download **0.1.0-alpha.8** from [Releases](https://github.com/crisprintsstuff/OxyShape/releases).
-The [release notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.8.md)
-include installation steps and a short exercise with three drilled blocks.
+Download **0.1.0-alpha.9** from [Releases](https://github.com/crisprintsstuff/OxyShape/releases).
+The [release notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.9.md)
+include installation steps and a short exercise with the starter model.
 
-[Pick a cutter in the viewport](#select-in-the-viewport), name it and
-[find it in a folded group](#find-in-stack). Use **I** to inspect it
-on its own. [Select several rows](#edit-several-rows-together) to move
-them together or [line them up](#align-and-distribute). Groups can now
-nest three levels deep.
+Press **G** to show the [grid](#grid-and-snapping) and **M** to
+[measure between points](#measure-in-the-viewport). Select a group
+and choose **[Edit pivot](#edit-a-group-pivot)** to change where it
+rotates and scales while keeping its members in place. Alpha.9 uses
+the same project and editable OxyBrush formats as alpha.8.
 
 For nested [tandem modeling](#tandem-modeling), reinstall the optional
 **OxyShape Bridge 1.3.0** add-on from **File → Blender bridge…**.

@@ -2,14 +2,15 @@
 
 ## Unreleased
 
+## [0.1.0-alpha.9](docs/releases/v0.1.0-alpha.9.md)
+
 - [Edit a group pivot](README.md#edit-a-group-pivot) without moving its
   members. Drag or snap the pivot, type world coordinates, center it on
   geometry, reset it to the world origin or pick a visible surface.
-
+  Pivot edits persist in native projects and editable OxyBrush recipes.
 - [Measure in the viewport](README.md#measure-in-the-viewport). Press
   **M** to measure between surfaces or grid points. Show live selection
   dimensions, move distances and spacing between two source centers.
-
 - Press **G** to toggle the [viewport grid](README.md#grid-and-snapping).
   Choose a plane, offset and spacing. Set move, rotation and scale
   increments, snap a pivot to the grid or hold Shift to switch between
