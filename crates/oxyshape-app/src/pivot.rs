@@ -141,3 +141,68 @@ pub fn controls(
     }
     Ok(())
 }
+
+#[test]
+fn typed_pivot_is_one_undo_step() {
+    use crate::session::Session;
+    use egui::{Event, Modifiers};
+
+    let mut project = Project::default();
+    assert!(project.group_with_next(0));
+    let mut doc = Session::new(project.clone(), None, "Hinge".into(), false);
+    let id = Selection::root(0);
+    let mut edit = Some(Edit { id, picking: false });
+    let ctx = egui::Context::default();
+    let mut frame = |doc: &mut Session, events| {
+        let before = doc.current.clone();
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                ui.set_width(260.);
+                controls(ui, &mut doc.current.project, id, &mut edit).unwrap();
+            },
+        );
+        output.textures_delta.clear();
+        doc.record(before);
+        output.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text().starts_with("X ") => {
+                Some(t.visual_bounding_rect().center())
+            }
+            _ => None,
+        })
+    };
+    let pos = frame(&mut doc, vec![]).unwrap();
+    let click = |pressed| Event::PointerButton {
+        pos,
+        pressed,
+        button: egui::PointerButton::Primary,
+        modifiers: Modifiers::NONE,
+    };
+    frame(&mut doc, vec![Event::PointerMoved(pos), click(true)]);
+    frame(&mut doc, vec![click(false)]);
+    frame(&mut doc, vec![]);
+    for part in ["0.9", "5"] {
+        frame(&mut doc, vec![Event::Text(part.into())]);
+        assert!(!doc.can_undo());
+    }
+    frame(
+        &mut doc,
+        vec![Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    frame(&mut doc, vec![]);
+    assert_eq!(
+        id.child(0).transform(&doc.current.project).center,
+        Vec3::X * 0.95
+    );
+    assert!(doc.undo() && !doc.can_undo());
+    assert_eq!(doc.current.project, project);
+}
