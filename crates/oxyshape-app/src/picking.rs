@@ -6,7 +6,7 @@ use crate::editor::Selection;
 use glam::Vec3;
 use oxyshape_core::{
     Aabb, Project,
-    sdf::{BlendProfile, OperandSymmetry, Operation, PreparedStack},
+    sdf::{BlendProfile, OperandSymmetry, Operation, PreparedStack, ReliefEdge},
 };
 
 pub struct Scene {
@@ -45,7 +45,44 @@ impl Field {
         Self { d: -self.d, ..self }
     }
 
-    fn apply(self, other: Self, op: Operation, width: f32, profile: BlendProfile) -> Self {
+    // Intersect the blended footprint with the offset surface. Even when
+    // the cap wins, a displaced surface belongs to the stamp.
+    fn relief(
+        self,
+        stamp: Self,
+        amount: f32,
+        width: f32,
+        profile: BlendProfile,
+        edge: Option<ReliefEdge>,
+    ) -> Self {
+        if amount == 0. {
+            return self;
+        }
+        let side = self.join(stamp, width, profile);
+        let cap = Self {
+            d: self.d - amount,
+            ..self
+        };
+        let edge = edge.unwrap_or_default();
+        let d = -side
+            .flipped()
+            .join(cap.flipped(), edge.width.min(amount), edge.profile)
+            .d;
+        if d < self.d {
+            Self { d, ..stamp }
+        } else {
+            self
+        }
+    }
+
+    fn apply(
+        self,
+        other: Self,
+        op: Operation,
+        width: f32,
+        profile: BlendProfile,
+        edge: Option<ReliefEdge>,
+    ) -> Self {
         let cut = |offset| {
             self.flipped()
                 .join(
@@ -69,22 +106,11 @@ impl Field {
                 let socket = if gap > 0. { cut(gap) } else { self };
                 socket.join(other, 0., profile)
             }
-            Operation::Emboss { height } => {
-                let d = self.join(other, width, profile).d.max(self.d - height);
-                if d < self.d {
-                    Self { d, ..other }
-                } else {
-                    self
-                }
-            }
-            Operation::Engrave { depth } => {
-                let d = cut(0.).d.min(self.d + depth);
-                if d > self.d {
-                    Self { d, ..other }
-                } else {
-                    self
-                }
-            }
+            Operation::Emboss { height } => self.relief(other, height, width, profile, edge),
+            Operation::Engrave { depth } => self
+                .flipped()
+                .relief(other, depth, width, profile, edge)
+                .flipped(),
             // Shell has no spatial carrier. Both walls belong to the source.
             Operation::Shell { thickness } if thickness > 0. => Self {
                 d: self.d.max(-self.d - thickness),
@@ -138,7 +164,13 @@ impl Scene {
                 d: distance::distance(&self.stack, index, sample),
                 owner,
             });
-            field = field.apply(operand, p.operation, p.blend, p.blend_profile);
+            field = field.apply(
+                operand,
+                p.operation,
+                p.blend,
+                p.blend_profile,
+                p.relief_edge,
+            );
         }
         field
     }
@@ -178,7 +210,13 @@ impl Scene {
                     children.clone(),
                 )
             });
-            field = field.apply(operand, group.operation, group.blend, group.blend_profile);
+            field = field.apply(
+                operand,
+                group.operation,
+                group.blend,
+                group.blend_profile,
+                group.relief_edge,
+            );
         }
         self.span(field, next..shapes.end, point)
     }

@@ -24,6 +24,21 @@ surface positions to within 0.02 model units.
 | Smooth seam | A width of 0.4 joins the two spheres. The surface on the centerline reaches Z ≈ 0.196. |
 | Chamfer seam | The same width produces a beveled join reaching Z ≈ 0.385 on the centerline. |
 
+## Relief edges
+
+The workspace tests probe a raised pad and a grouped recess, each with a
+0.12 secondary width. At equal side and cap distances the top chamfer
+retreats by 0.06 and the smooth floor rises by 0.03. Check these points in
+the GLB after native and editable OxyBrush exchange.
+
+Run the section check on a wgpu adapter. A thin slice exposes both
+profiles in silhouette. Compare interactive and settled previews to the
+GLB from the front and at an angle.
+
+```sh
+cargo test --locked -p oxyshape-core --test modeling relief_edge_preview -- --ignored --nocapture
+```
+
 ## Sampled preview edits
 
 Run the timing check separately on an idle machine.

@@ -1,7 +1,7 @@
 use glam::Vec3;
 use oxy_mesh::sdf::{
-    BlendProfile, EdgeProfile, Group, OperandStyle, OperandSymmetry, Operation, Primitive, Shape,
-    SplinePoints,
+    BlendProfile, EdgeProfile, Group, OperandStyle, OperandSymmetry, Operation, Primitive,
+    ReliefEdge, Shape, SplinePoints,
 };
 use oxy_mesh::symmetry::Axis;
 use serde::{Deserialize, Serialize};
@@ -185,6 +185,12 @@ pub(super) struct PrimitiveDef {
     blend: f32,
     #[serde(default, skip_serializing_if = "is_smooth", with = "BlendProfileDef")]
     blend_profile: BlendProfile,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "optional_edge"
+    )]
+    relief_edge: Option<ReliefEdge>,
     #[serde(default, skip_serializing_if = "no_symmetry", with = "SymmetryDef")]
     symmetry: OperandSymmetry,
     enabled: bool,
@@ -212,6 +218,12 @@ pub(super) struct GroupDef {
     blend: f32,
     #[serde(default, skip_serializing_if = "is_smooth", with = "BlendProfileDef")]
     blend_profile: BlendProfile,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "optional_edge"
+    )]
+    relief_edge: Option<ReliefEdge>,
     #[serde(default, skip_serializing_if = "no_symmetry", with = "SymmetryDef")]
     symmetry: OperandSymmetry,
     enabled: bool,
@@ -269,5 +281,34 @@ pub(super) mod optional_array {
         deserializer: D,
     ) -> Result<Option<LinearArray>, D::Error> {
         Ok(Option::<Modifier>::deserialize(deserializer)?.map(|m| m.0))
+    }
+}
+
+mod optional_edge {
+    use super::{BlendProfile, BlendProfileDef, ReliefEdge};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(remote = "ReliefEdge", deny_unknown_fields)]
+    struct Edge {
+        width: f32,
+        #[serde(with = "BlendProfileDef")]
+        profile: BlendProfile,
+    }
+
+    #[derive(Serialize, Deserialize)]
+    struct Setting(#[serde(with = "Edge")] ReliefEdge);
+
+    pub fn serialize<S: Serializer>(
+        value: &Option<ReliefEdge>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.map(Setting).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<ReliefEdge>, D::Error> {
+        Ok(Option::<Setting>::deserialize(deserializer)?.map(|s| s.0))
     }
 }

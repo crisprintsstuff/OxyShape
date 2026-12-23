@@ -175,7 +175,7 @@ impl RowPath {
         let mut next = p.clone();
         let rows = self.siblings_mut(&mut next).unwrap();
         let mut members: Vec<_> = rows.drain(self.index()..end).collect();
-        let (center, operation, blend, profile, style) = match &mut members[0] {
+        let (center, operation, blend, profile, edge, style) = match &mut members[0] {
             Row::Shape {
                 primitive: v,
                 style,
@@ -185,6 +185,7 @@ impl RowPath {
                 &mut v.operation,
                 &mut v.blend,
                 &mut v.blend_profile,
+                &mut v.relief_edge,
                 style,
             ),
             Row::Group {
@@ -194,6 +195,7 @@ impl RowPath {
                 &mut v.operation,
                 &mut v.blend,
                 &mut v.blend_profile,
+                &mut v.relief_edge,
                 style,
             ),
         };
@@ -201,6 +203,7 @@ impl RowPath {
             operation: std::mem::replace(operation, Operation::Add),
             blend: std::mem::take(blend),
             blend_profile: std::mem::replace(profile, BlendProfile::Smooth),
+            relief_edge: edge.take(),
             ..Group::new(0, 0, center)
         };
         let paint_only = std::mem::take(&mut style.paint_only);
@@ -245,9 +248,12 @@ impl RowPath {
                 }
                 child.blend *= group.scale;
                 // Use the engine's displacement scaling for relief, Push and Shell.
-                let carrier =
+                let mut carrier =
                     Primitive::new(Shape::Sphere { radius: 1. }, Vec3::ZERO, child.operation);
-                child.operation = group.transform_shape(carrier).0.operation;
+                carrier.relief_edge = child.relief_edge;
+                let scaled = group.transform_shape(carrier).0;
+                child.operation = scaled.operation;
+                child.relief_edge = scaled.relief_edge;
             }
         }
         members.remove(self.index());

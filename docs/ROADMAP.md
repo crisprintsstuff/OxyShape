@@ -162,7 +162,8 @@ point. [Spline controls](rfcs/0008-spline-controls.md)
   spline sweeps. Shapes and groups can mirror across world X, Y, and Z planes.
 - Set colors per shape or group, paint with color-only operands, and bake GLB vertex colors.
 - Shapes and groups can [emboss or engrave](../README.md#emboss-and-engrave)
-  a surface with a height or depth in model units.
+  a surface with a height or depth in model units. Set the
+  [top or floor edge](rfcs/0033-relief-edges.md) independently of the base or rim.
 - [Clearance cut](../README.md#clearance-cut) leaves an empty socket around a shape or group.
 - [Shell](../README.md#shell) hollows the preceding result with a wall thickness in model units.
 - List OxyShape in OxyStudio after a tested prerelease is available.

@@ -21,15 +21,17 @@ For nested [tandem modeling](#tandem-modeling), reinstall the optional
 **OxyShape Bridge 1.3.0** add-on from **File → Blender bridge…**.
 
 **Use File → Save as… to keep a copy for older builds.** Save a copy
-before nesting groups (v21) or [naming rows](#organize-the-stack) (v20).
+before enabling a [top or floor edge](#emboss-and-engrave) (v22),
+nesting groups (v21) or [naming rows](#organize-the-stack) (v20).
 For alpha.7, move subgroups out to the top level and clear custom names
 before saving. Moving a subgroup can change the Boolean result. Alpha.5
 and earlier also require 16 slots or fewer and no embedded references.
 
 [Editable OxyBrush exchange](#edit-a-stack-in-both-apps) requires SDFM
-v29 for nested groups, v28 for stacks above 16 slots or v27 for linear
-arrays. Use a build that supports the highest required version. Reference
-images and custom stack names stay in the native project.
+v30 for top or floor edges, v29 for nested groups, v28 for stacks
+above 16 slots or v27 for linear arrays. Use a build that supports the
+highest required version. Reference images and custom stack names stay
+in the native project.
 
 ## First modeling milestone
 
@@ -281,6 +283,7 @@ which solid a cut or Shell affects.
    masks require SDFM v26 or later. Editable [linear arrays](#linear-arrays)
    require SDFM v27 or later. Stacks with more than 16 expanded shape
    slots require SDFM v28 or later. Nested groups require v29 or later.
+   Independent [top and floor edges](#emboss-and-engrave) require v30 or later.
 3. In OxyShape, choose **File → Import OxyBrush recipe…**, open the
    saved `.oxb` and select the piece. Save the returned stack as a new
    `.oxyshape` project. If you see a warning, importing the saved recipe
@@ -459,11 +462,25 @@ unchanged.
 Place the shape or group below the solid in the stack. It must cross the
 surface and extend far enough to cover the requested height or depth.
 The starter cylinder crosses both faces. Move it up along Y to affect only
-the top. Use **Blend** to soften or chamfer the join. Scaling a group
-changes its footprint and scales any relief inside it. The group's own
-height or depth stays fixed.
+the top.
 
-Emboss and Engrave require project version 8 or later.
+- For **Emboss**, use **Base** where the pad meets the surface. Enable
+  **Top edge** to round or bevel the upper edge separately. Try a height
+  of 0.2, a Smooth base of 0.04 and a Chamfer top of 0.08.
+- For **Engrave**, use **Rim** at the opening and enable **Floor edge**
+  where the wall meets the bottom. Switching between the operations keeps
+  both profiles and widths.
+
+![A red pad with a chamfered top and a blue recess with a smooth floor](docs/images/relief-edges.png)
+
+Each width is in model units. Zero gives a sharp edge. If the top or floor
+width exceeds the height or depth, the inspector shows the effective width
+and keeps your entry for later. Scaling a group scales relief inside it.
+The group's own height, depth and edge widths stay fixed.
+
+Basic relief requires project v8 or later. Enabling a top or floor edge,
+even at zero width, requires project v22 and editable OxyBrush SDFM v30.
+Uncheck the edge to remove the setting before saving for an older build.
 
 ### Push
 
