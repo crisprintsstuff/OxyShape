@@ -2,10 +2,11 @@
 
 ## Unreleased
 
+## [0.1.0-alpha.10](docs/releases/v0.1.0-alpha.10.md)
+
 - [Round or chamfer Emboss tops and Engrave floors](README.md#emboss-and-engrave)
   independently of the base or rim. Projects with these optional settings
   use v22 and editable OxyBrush exchange requires SDFM v30.
-
 - [Align to the active object](README.md#align-to-the-active-object).
   Keep the last selected shape or group fixed while matching its
   minimum, center or maximum on a world axis.
