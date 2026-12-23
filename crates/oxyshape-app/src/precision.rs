@@ -34,15 +34,7 @@ impl Default for Grid {
 }
 
 impl Grid {
-    pub fn floor(
-        self,
-        camera: &Camera,
-        size: egui::Vec2,
-        bounds: impl FnOnce() -> Aabb,
-    ) -> Option<FloorGrid> {
-        if !self.visible || !self.spacing.is_finite() || self.spacing <= 0. {
-            return None;
-        }
+    fn axes(self, camera: &Camera) -> (Vec3, [f32; 2]) {
         let plane = match self.plane {
             Plane::Auto => match views::current(camera) {
                 Some(View::Front | View::Back) => Plane::Xy,
@@ -52,11 +44,51 @@ impl Grid {
             plane => plane,
         };
         let target = camera.target;
-        let (normal, center) = match plane {
+        match plane {
             Plane::Xy => (Vec3::Z, [target.x, target.y]),
             Plane::Yz => (Vec3::X, [target.z, target.y]),
             _ => (Vec3::Y, [target.x, target.z]),
-        };
+        }
+    }
+
+    // Intersect the same finite plane as the renderer. Use the chosen spacing
+    // even when the shader suppresses minor lines at distant zoom levels.
+    pub fn ruler_point(
+        self,
+        camera: &Camera,
+        floor: FloorGrid,
+        origin: Vec3,
+        direction: Vec3,
+    ) -> Option<Vec3> {
+        let normal = self.axes(camera).0;
+        let dot = normal.dot(direction);
+        if dot.abs() < 1e-5 {
+            return None;
+        }
+        let t = (floor.height - normal.dot(origin)) / dot;
+        let point = origin + direction * t;
+        let delta = point - camera.target;
+        if t < 0.
+            || !point.is_finite()
+            || (delta - normal * normal.dot(delta)).length() > floor.radius
+        {
+            return None;
+        }
+        let rounded = (point / self.spacing).round() * self.spacing;
+        Some(rounded * (Vec3::ONE - normal) + floor.height * normal)
+    }
+
+    pub fn floor(
+        self,
+        camera: &Camera,
+        size: egui::Vec2,
+        bounds: impl FnOnce() -> Aabb,
+    ) -> Option<FloorGrid> {
+        if !self.visible || !self.spacing.is_finite() || self.spacing <= 0. {
+            return None;
+        }
+        let target = camera.target;
+        let (normal, center) = self.axes(camera);
         let automatic = self.plane == Plane::Auto;
         let extent = if automatic { bounds() } else { Aabb::EMPTY };
         let empty = extent.is_empty();
@@ -245,6 +277,36 @@ mod tests {
     use super::*;
     use crate::views::ViewExt;
     const SIZE: egui::Vec2 = egui::vec2(800., 600.);
+
+    #[test]
+    fn ruler_uses_rendered_plane_and_rounds_only_in_plane_coordinates() {
+        let camera = Camera::default();
+        for (plane, normal) in [
+            (Plane::Xy, Vec3::Z),
+            (Plane::Xz, Vec3::Y),
+            (Plane::Yz, Vec3::X),
+        ] {
+            let grid = Grid {
+                visible: true,
+                plane,
+                spacing: 0.25,
+                offset: -0.17,
+            };
+            let floor = grid.floor(&camera, SIZE, || panic!()).unwrap();
+            let start = Vec3::splat(0.32) + normal;
+            let hit = grid.ruler_point(&camera, floor, start, -normal).unwrap();
+            assert!(hit.abs_diff_eq(Vec3::splat(0.25) - normal * 0.42, 1e-5));
+            assert!(grid.ruler_point(&camera, floor, start, normal).is_none());
+            assert!(
+                grid.ruler_point(&camera, floor, start, normal.any_orthogonal_vector())
+                    .is_none()
+            );
+            assert!(
+                grid.ruler_point(&camera, floor, Vec3::splat(1e4), -normal)
+                    .is_none()
+            );
+        }
+    }
 
     #[test]
     fn shift_inverts_the_session_choice_and_preserves_custom_steps() {

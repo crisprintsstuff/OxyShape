@@ -4,7 +4,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use eframe::egui;
 use oxy_render::Camera;
 
-use crate::{Action, precision::Precision};
+use crate::{Action, measure::Measurements, precision::Precision};
 
 pub use oxyshape_core::StandardView as View;
 
@@ -77,6 +77,7 @@ pub fn toolbar(
     camera: &Camera,
     title: String,
     precision: &mut Precision,
+    measurements: &mut Measurements,
 ) -> Option<Action> {
     const VIEW_WIDTH: f32 = 100.;
     const PROJECTION_WIDTH: f32 = 102.;
@@ -84,7 +85,8 @@ pub fn toolbar(
         - VIEW_WIDTH
         - PROJECTION_WIDTH
         - Precision::BUTTON_WIDTH
-        - ui.spacing().item_spacing.x * 3.)
+        - Measurements::WIDTH
+        - ui.spacing().item_spacing.x * 4.)
         .max(0.);
     let size = egui::vec2(width, ui.spacing().interact_size.y);
     ui.allocate_ui_with_layout(
@@ -96,6 +98,7 @@ pub fn toolbar(
         },
     );
 
+    let measure = measurements.toolbar(ui);
     precision.toolbar(ui);
     let name = VIEWS
         .iter()
@@ -121,7 +124,7 @@ pub fn toolbar(
     {
         return Some(Action::ToggleProjection);
     }
-    choice.inner.flatten()
+    measure.or(choice.inner.flatten())
 }
 
 // Accept a single unmodified press. Holding a key must not cycle a toggle,
@@ -130,7 +133,7 @@ pub fn shortcut(input: &mut egui::InputState) -> Option<Action> {
     let mut pressed = None;
     input.events.retain(|event| {
         if let egui::Event::Key {
-            key: key @ (egui::Key::O | egui::Key::G),
+            key: key @ (egui::Key::O | egui::Key::G | egui::Key::M),
             pressed: true,
             repeat,
             modifiers,
@@ -139,10 +142,10 @@ pub fn shortcut(input: &mut egui::InputState) -> Option<Action> {
             && modifiers.is_none()
         {
             if !repeat {
-                pressed = Some(if *key == egui::Key::G {
-                    Action::ToggleGrid
-                } else {
-                    Action::ToggleProjection
+                pressed = Some(match key {
+                    egui::Key::G => Action::ToggleGrid,
+                    egui::Key::M => Action::Measure,
+                    _ => Action::ToggleProjection,
                 });
             }
             return false;
@@ -231,12 +234,17 @@ mod tests {
         };
         input.events = vec![
             press(Key::O, Modifiers::COMMAND, false),
+            press(Key::M, Modifiers::COMMAND, false),
+            press(Key::M, Modifiers::NONE, true),
             press(Key::G, Modifiers::COMMAND, false),
             press(Key::G, Modifiers::NONE, true),
             press(Key::Num1, Modifiers::NONE, false),
             press(Key::O, Modifiers::NONE, true),
         ];
         assert!(shortcut(&mut input).is_none());
+        input.events.push(press(Key::M, Modifiers::NONE, false));
+        assert!(matches!(shortcut(&mut input), Some(Action::Measure)));
+        assert!(input.consume_key(Modifiers::COMMAND, Key::M));
         input.events.push(press(Key::G, Modifiers::NONE, false));
         assert!(matches!(shortcut(&mut input), Some(Action::ToggleGrid)));
         assert!(shortcut(&mut input).is_none());

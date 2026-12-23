@@ -184,17 +184,22 @@ impl Scene {
     }
 
     pub fn trace(&self, origin: Vec3, direction: Vec3, pixel: f32) -> Option<Selection> {
+        self.hit(origin, direction, (0.25 * pixel).clamp(1e-6, 0.001))
+            .map(|(_, id)| id)
+    }
+
+    pub fn hit(&self, origin: Vec3, direction: Vec3, epsilon: f32) -> Option<(Vec3, Selection)> {
         let bounds = self.bounds;
         if bounds.is_empty() {
             return None;
         }
         let mut t = bounds.ray_entry(origin, direction.recip())?;
         let end = t + bounds.extent().length();
-        let epsilon = (0.25 * pixel).clamp(1e-6, 0.001);
         for _ in 0..256 {
-            let hit = self.sample(origin + direction * t, Field::EMPTY);
+            let point = origin + direction * t;
+            let hit = self.sample(point, Field::EMPTY);
             if hit.d.abs() < epsilon {
-                return hit.owner;
+                return Some((point, hit.owner?));
             }
             t += hit.d.abs();
             if !t.is_finite() || t > end {
