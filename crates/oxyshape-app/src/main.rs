@@ -164,6 +164,7 @@ struct OxyShapeApp {
     viewport_drag_cancelled: bool,
     precision: precision::Precision,
     measurements: measure::Measurements,
+    exact_gap: f32,
     pivot: Option<pivot::Edit>,
     local_axes: bool,
     isolate: bool,
@@ -197,6 +198,7 @@ impl OxyShapeApp {
             viewport_drag_cancelled: false,
             precision: Default::default(),
             measurements: Default::default(),
+            exact_gap: 0.1,
             pivot: None,
             local_axes: false,
             isolate: false,
@@ -897,7 +899,7 @@ impl OxyShapeApp {
             .show(ui, |ui| {
                 if !blocked && selected.multi() {
                     if selected.iter().all(|id| id.has_geometry(project)) {
-                        arrangement = align::controls(ui, selected.len());
+                        arrangement = align::controls(ui, selected.len(), &mut self.exact_gap);
                         ui.weak("Drag the gizmo to move or rotate together. Square grips scale uniformly.");
                     } else {
                         ui.weak("Deselect Shell steps to transform together.");

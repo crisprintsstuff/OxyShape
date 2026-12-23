@@ -116,6 +116,23 @@ fn nested_cutter_and_group_move_in_world_space_with_modifiers_intact() {
     let extent = span(&p, cutter, Vec3::X);
     // Rotated elliptical profile, measured once despite the array and mirror.
     assert!((extent.span() - 2. * 0.36 * 1.8 * 2.5_f32.sqrt()).abs() < 1e-5);
+    // Measure the group's source bounds independently of its pivot.
+    let mut spaced = doc.current.clone();
+    assert!(right.set_group_pivot(&mut spaced.project, Vec3::new(-9., 1., 0.)));
+    let right_members = right.get(&spaced.project).unwrap().members().to_vec();
+    Command {
+        axis: Vec3::X,
+        mode: Mode::ExactGap(0.35),
+    }
+    .apply(&mut spaced)
+    .unwrap();
+    let placed = &spaced.project;
+    assert!((span(placed, right, Vec3::X).min - extent.max - 0.35).abs() < 1e-5);
+    assert_eq!(left.get(placed), left.get(&p));
+    assert_eq!(right.get(placed).unwrap().members(), right_members);
+    for axis in [Vec3::Y, Vec3::Z] {
+        assert!((span(placed, right, axis).center() - span(&p, right, axis).center()).abs() < 1e-5);
+    }
     let target = (extent.min + span(&p, right, Vec3::X).max) * 0.5;
     Command {
         axis: Vec3::X,
@@ -167,12 +184,12 @@ fn tapered_and_swept_shapes_use_asymmetric_extents() {
 
 #[test]
 fn locks_shell_disabled_rows_and_limits_reject_the_entire_edit() {
-    let align = |doc: &mut Session| {
+    let reject = |doc: &mut Session, mode| {
         let before = doc.current.project.clone();
         assert!(
             Command {
                 axis: Vec3::X,
-                mode: Mode::Min
+                mode
             }
             .apply(&mut doc.current)
             .is_err()
@@ -186,18 +203,23 @@ fn locks_shell_disabled_rows_and_limits_reject_the_entire_edit() {
     doc.current
         .groups
         .set_locked(&p, &Some(root(1).child(0)).into(), true);
-    align(&mut doc);
+    reject(&mut doc, Mode::Min);
+    reject(&mut doc, Mode::ExactGap(1.));
     let Row::Group { group, .. } = &mut p.rows[1] else {
         unreachable!()
     };
     group.enabled = false;
-    align(&mut selected(p, &[root(0), root(1).child(1)]));
+    let mut doc = selected(p, &[root(0), root(1).child(1)]);
+    reject(&mut doc, Mode::Min);
+    reject(&mut doc, Mode::ExactGap(1.));
     let mut p = balls(&[-3., 2.]);
     p.insert_shell_after(1, None, 0.1).unwrap();
-    align(&mut selected(p, &[root(0), root(1), root(2)]));
+    let mut doc = selected(p, &[root(0), root(1), root(2)]);
+    reject(&mut doc, Mode::Min);
+    reject(&mut doc, Mode::EqualGaps);
     let mut p = balls(&[-MAX_POSITION, 0., 1.]);
     p.rows[0].primitive_mut().unwrap().local_scale = Vec3::splat(3.);
-    align(&mut selected(p, &[root(0), root(1), root(2)]));
+    reject(&mut selected(p, &[root(0), root(1), root(2)]), Mode::Min);
 }
 
 #[test]
@@ -220,4 +242,92 @@ fn distribute_a_full_stack_and_reject_a_pair() {
     for (i, r) in doc.current.project.rows.iter().enumerate() {
         assert!((r.primitive().unwrap().center.x - i as f32).abs() < 1e-5);
     }
+}
+
+#[test]
+fn equal_gaps_preserve_both_ends_and_exact_spacing_moves_the_far_end() {
+    for axis in Vec3::AXES {
+        let mut p = balls(&[0.; 4]);
+        // Select across stack order with two overlapping middle sources.
+        for (row, (center, width)) in
+            p.rows
+                .iter_mut()
+                .zip([(9., 3.), (1., 2.), (0., 1.), (1., 1.)])
+        {
+            let primitive = row.primitive_mut().unwrap();
+            primitive.center = axis * center;
+            primitive.local_scale = Vec3::splat(width);
+        }
+        let ids = [root(3), root(0), root(2), root(1)];
+        let mut doc = selected(p.clone(), &ids);
+        for (mode, gap) in [
+            (Mode::EqualGaps, 4. / 3.),
+            (Mode::ExactGap(0.25), 0.25),
+            (Mode::ExactGap(0.), 0.),
+        ] {
+            let before = doc.current.clone();
+            Command { axis, mode }.apply(&mut doc.current).unwrap();
+            let after = doc.current.project.clone();
+            assert_eq!(after.rows[2], p.rows[2]);
+            assert_eq!(after.rows[0] == p.rows[0], mode == Mode::EqualGaps);
+            for [a, b] in [[2, 1], [1, 3], [3, 0]] {
+                let actual = span(&after, root(b), axis).min - span(&after, root(a), axis).max;
+                assert!((actual - gap).abs() < 1e-5);
+            }
+            assert_eq!(doc.current.selected, before.selected);
+            doc.record(before.clone());
+            assert!(doc.undo());
+            assert_eq!(doc.current.project, before.project);
+            assert!(doc.redo());
+            Command { axis, mode }.apply(&mut doc.current).unwrap();
+            assert_eq!(doc.current.project, after);
+        }
+    }
+}
+
+#[test]
+fn spacing_rejects_invalid_edits_atomically_and_can_separate_coincident_rows() {
+    let mut doc = selected(balls(&[0., 0., 0.]), &[root(2), root(1), root(0)]);
+    let apply = |doc: &mut Session, mode| {
+        Command {
+            axis: Vec3::X,
+            mode,
+        }
+        .apply(&mut doc.current)
+    };
+    let before = doc.current.clone();
+    for mode in [
+        Mode::EqualGaps,
+        Mode::ExactGap(-1.),
+        Mode::ExactGap(f32::NAN),
+        Mode::ExactGap(f32::INFINITY),
+        Mode::ExactGap(MAX_POSITION * 0.6),
+    ] {
+        assert!(apply(&mut doc, mode).is_err());
+        assert_eq!(doc.current.project, before.project);
+    }
+    doc.current.selected.pick(Some(root(2)), true);
+    assert!(apply(&mut doc, Mode::EqualGaps).is_err());
+    apply(&mut doc, Mode::ExactGap(0.125)).unwrap();
+    assert_eq!(doc.current.project, balls(&[0., 1.125, 0.]));
+}
+
+#[test]
+fn exact_spacing_handles_a_full_stack_in_one_edit() {
+    let ids: Vec<_> = (0..MAX_SHAPES).rev().map(root).collect();
+    let mut doc = selected(balls(&[0.; MAX_SHAPES]), &ids);
+    let before = doc.current.clone();
+    Command {
+        axis: Vec3::X,
+        mode: Mode::ExactGap(0.1),
+    }
+    .apply(&mut doc.current)
+    .unwrap();
+    doc.record(before.clone());
+    for (i, r) in doc.current.project.rows.iter().enumerate() {
+        let x = r.primitive().unwrap().center.x;
+        assert!((x - 1.1 * i as f32).abs() < 1e-5);
+    }
+    assert!(doc.undo() && !doc.can_undo());
+    assert_eq!(doc.current.project, before.project);
 }

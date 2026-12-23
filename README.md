@@ -108,11 +108,31 @@ one undo step.
 
 ![Four nested mounts centered on Y and distributed on X](docs/images/align-distribute.png)
 
+For parts of different widths, use the two rows below the alignment
+buttons. Each axis button applies one undoable edit.
+
+- **Equal gaps** needs at least three rows. Choose **X**, **Y** or **Z**
+  to leave the two end objects in place and equalize the space between
+  adjacent edges. If the parts won't fit, nothing moves.
+- **Gap** works with two or more rows. Enter a distance in model units,
+  press **Enter**, then click an axis beside the value. The object with
+  the lowest center on that axis stays put. The rest line up toward the
+  positive end of the axis to make the requested gaps. Use **0** to
+  make neighboring bounds touch.
+
+For example, select four mounts on a rail and enter `0.375` in **Gap**.
+Click **X** beside the value to leave 0.375 units between each pair of
+mounts. The final mount can move. To keep the rail's endpoints fixed,
+use **X** beside **Equal gaps** instead.
+
+![Four mounts of different widths spaced 0.375 units apart](docs/images/edge-spacing.png)
+
 OxyShape measures the source shapes before arrays, symmetry and Boolean
 operations. Copies follow their source. A group moves as one unit and
 includes its enabled shapes, cutters and color masks in its bounds.
 Deselect locked or disabled rows and individual Shell steps before
 arranging the selection. [How bounds work](docs/rfcs/0028-align-distribute.md)
+· [Spacing rules](docs/rfcs/0032-edge-spacing.md)
 
 ### Scale by a number
 
