@@ -9,7 +9,7 @@ use eframe::{
     egui_wgpu::{RenderState, wgpu},
 };
 use oxy_render::{Camera, RenderTarget, SdfPreview, ViewSettings, ViewportRenderer};
-use oxyshape_core::Project;
+use oxyshape_core::{Aabb, Project};
 
 const SETTLE_TIME: Duration = Duration::from_millis(140);
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -110,6 +110,7 @@ pub struct Preview {
     pub quality: Quality,
     // None means the scene changed. Camera-only redraws can reuse the uploaded stack.
     scene_interactive: Option<bool>,
+    grid_bounds: Option<Aabb>,
     picker: Option<Box<Scene>>,
     isolated: Option<SelectionSet>,
     sampler: sampled::Sampler,
@@ -133,6 +134,7 @@ impl Preview {
             dirty: true,
             quality: Quality::default(),
             scene_interactive: None,
+            grid_bounds: None,
             picker: None,
             isolated: None,
             sampler: sampled::Sampler::default(),
@@ -221,6 +223,7 @@ impl Preview {
 
     pub fn change(&mut self) {
         self.picker = None;
+        self.grid_bounds = None;
         self.dirty = true;
         self.quality.until = None;
         self.quality.edit_until = None;
@@ -237,7 +240,13 @@ impl Preview {
         self.dirty = true;
     }
 
-    pub fn show(&mut self, ui: &egui::Ui, rect: egui::Rect, project: &Project) {
+    pub fn show(
+        &mut self,
+        ui: &egui::Ui,
+        rect: egui::Rect,
+        project: &Project,
+        grid: crate::precision::Grid,
+    ) {
         if rect.width() < 1.0 || rect.height() < 1.0 {
             return;
         }
@@ -293,7 +302,12 @@ impl Preview {
         if self.dirty {
             let mut encoder =
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-            let settings = view_settings(self.ambient_occlusion);
+            let mut settings = view_settings(self.ambient_occlusion);
+            settings.floor = grid.floor(&self.camera, rect.size(), || {
+                *self
+                    .grid_bounds
+                    .get_or_insert_with(|| project.recipe().bounds())
+            });
             let target = RenderTarget {
                 view: &image.view,
                 size,

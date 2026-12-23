@@ -14,6 +14,7 @@ mod isolation;
 #[cfg(target_os = "macos")]
 mod native_menu;
 mod picking;
+mod precision;
 mod preview;
 mod references;
 mod scale;
@@ -73,6 +74,8 @@ enum Action {
     References,
     ReferenceView(views::View),
     ImportReference,
+    ToggleGrid,
+    ToggleSnap,
     ToggleAxes,
     Isolate,
     ToggleSymmetryGuides,
@@ -85,6 +88,8 @@ enum Action {
 const VIEW_TOGGLES: &[(&str, Action)] = &[
     ("Reference images", Action::References),
     ("Isolate selection", Action::Isolate),
+    ("Show grid", Action::ToggleGrid),
+    ("Snap transforms", Action::ToggleSnap),
     ("Local gizmo axes", Action::ToggleAxes),
     ("Ambient occlusion", Action::ToggleAmbientOcclusion),
     ("Symmetry guides", Action::ToggleSymmetryGuides),
@@ -152,6 +157,7 @@ struct OxyShapeApp {
     hovered: Option<Selection>,
     viewport_drag: Option<ViewportDrag>,
     viewport_drag_cancelled: bool,
+    precision: precision::Precision,
     local_axes: bool,
     isolate: bool,
     symmetry_guides: bool,
@@ -182,6 +188,7 @@ impl OxyShapeApp {
             hovered: None,
             viewport_drag: None,
             viewport_drag_cancelled: false,
+            precision: Default::default(),
             local_axes: false,
             isolate: false,
             symmetry_guides: true,
@@ -247,6 +254,8 @@ impl OxyShapeApp {
             Action::References => self.references.open,
             Action::ToggleProjection => self.preview.camera.orthographic,
             Action::Isolate => self.isolate,
+            Action::ToggleGrid => self.precision.grid.visible,
+            Action::ToggleSnap => self.precision.always,
             Action::ToggleAxes => self.local_axes,
             Action::ToggleSymmetryGuides => self.symmetry_guides,
             Action::ToggleAmbientOcclusion => self.preview.ambient_occlusion(),
@@ -274,6 +283,8 @@ impl OxyShapeApp {
                 | Action::Isolate
                 | Action::SetView(_)
                 | Action::ReferenceView(_)
+                | Action::ToggleGrid
+                | Action::ToggleSnap
                 | Action::ToggleProjection
                 | Action::References
                 | Action::ImportReference
@@ -455,6 +466,15 @@ impl OxyShapeApp {
             Action::ToggleProjection => {
                 self.preview.camera.orthographic = !self.preview.camera.orthographic;
                 self.preview.redraw();
+                ctx.request_repaint();
+            }
+            Action::ToggleGrid => {
+                self.precision.grid.visible = !self.precision.grid.visible;
+                self.preview.redraw();
+                ctx.request_repaint();
+            }
+            Action::ToggleSnap => {
+                self.precision.always = !self.precision.always;
                 ctx.request_repaint();
             }
             Action::ToggleAxes => self.local_axes = !self.local_axes,
@@ -1030,13 +1050,18 @@ impl OxyShapeApp {
         next
     }
 
-    fn document_bar(&self, ui: &mut egui::Ui) -> Option<Action> {
+    fn document_bar(&mut self, ui: &mut egui::Ui) -> Option<Action> {
         let title = if self.doc.dirty() {
             format!("{} *", self.doc.name)
         } else {
             self.doc.name.clone()
         };
-        views::toolbar(ui, &self.preview.camera, title)
+        let grid = self.precision.grid;
+        let choice = views::toolbar(ui, &self.preview.camera, title, &mut self.precision);
+        if self.precision.grid != grid {
+            self.preview.redraw();
+        }
+        choice
     }
 }
 
@@ -1167,10 +1192,7 @@ impl OxyShapeApp {
             .into_iter()
             .find_map(|(mods, key, action)| input.consume_key(mods, key).then_some(action))
         });
-        let next = next.or_else(|| {
-            ctx.input_mut(views::projection_shortcut)
-                .then_some(Action::ToggleProjection)
-        });
+        let next = next.or_else(|| ctx.input_mut(views::shortcut));
         if let Some(action) = next {
             self.request(action, ctx);
         }
@@ -1281,6 +1303,9 @@ impl OxyShapeApp {
         if primary && let Some(drag) = self.viewport_drag {
             if let (Some(before), Some(delta)) = (&self.gesture, response.total_drag_delta()) {
                 let mut project = before.project.clone();
+                let snap = self
+                    .precision
+                    .snap(ui.input(|i| i.modifiers.shift), self.local_axes);
                 let model_edit = match (drag, before.selected.active()) {
                     (ViewportDrag::Reference(drag), _) => {
                         drag.apply(&before.project, &mut self.doc.current.project, delta);
@@ -1292,15 +1317,11 @@ impl OxyShapeApp {
                             &before.selected,
                             delta,
                             self.local_axes,
-                            ui.input(|i| i.modifiers.shift),
+                            snap,
                         ),
-                    (ViewportDrag::Transform(handle), Some(selected)) => handle.transform(
-                        &mut project,
-                        selected,
-                        delta,
-                        self.local_axes,
-                        ui.input(|i| i.modifiers.shift),
-                    ),
+                    (ViewportDrag::Transform(handle), Some(selected)) => {
+                        handle.transform(&mut project, selected, delta, self.local_axes, snap)
+                    }
                     (ViewportDrag::Point(point), Some(selected)) => {
                         point.apply(&mut project, selected, delta);
                         true
@@ -1347,7 +1368,8 @@ impl OxyShapeApp {
         self.preview
             .isolation(isolated.as_ref().map(|s| &s.selected));
         let scene = isolated.as_ref().unwrap_or(&self.doc.current);
-        self.preview.show(ui, rect, &scene.project);
+        self.preview
+            .show(ui, rect, &scene.project, self.precision.grid);
         if self.isolate {
             ui.painter().text(
                 rect.left_top() + egui::vec2(12., 10.),

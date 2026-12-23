@@ -33,6 +33,10 @@ mesh as a fixed base for new SDF edits. [Local transport and limits](rfcs/0019-b
 
 ## Transform gizmo
 
+[Grid and snapping](../README.md#grid-and-snapping) provides a
+view-aware floor, fixed planes and adjustable gizmo increments.
+[Pivot and local-axis behavior](rfcs/0029-grid-snap.md)
+
 [Move on a plane](../README.md#move-on-a-plane) using XY, XZ and YZ
 handles in world or local axes. [Plane drag behavior](rfcs/0005-plane-moves.md)
 

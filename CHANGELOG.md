@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Press **G** to toggle the [viewport grid](README.md#grid-and-snapping).
+  Choose a plane, offset and spacing. Set move, rotation and scale
+  increments, snap a pivot to the grid or hold Shift to switch between
+  free and snapped drags.
+
 ## [0.1.0-alpha.8](docs/releases/v0.1.0-alpha.8.md)
 
 - [Align and distribute](README.md#align-and-distribute) shapes and
