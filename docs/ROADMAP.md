@@ -33,6 +33,10 @@ mesh as a fixed base for new SDF edits. [Local transport and limits](rfcs/0019-b
 
 ## Transform gizmo
 
+[Edit a group pivot](../README.md#edit-a-group-pivot) to set the origin
+for rotation and scaling while keeping the members in place.
+[Placement and persistence](rfcs/0031-group-pivots.md)
+
 [Grid and snapping](../README.md#grid-and-snapping) provides a
 view-aware floor, fixed planes and adjustable gizmo increments.
 [Pivot and local-axis behavior](rfcs/0029-grid-snap.md)

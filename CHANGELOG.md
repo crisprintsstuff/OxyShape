@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- [Edit a group pivot](README.md#edit-a-group-pivot) without moving its
+  members. Drag or snap the pivot, type world coordinates, center it on
+  geometry, reset it to the world origin or pick a visible surface.
+
 - [Measure in the viewport](README.md#measure-in-the-viewport). Press
   **M** to measure between surfaces or grid points. Show live selection
   dimensions, move distances and spacing between two source centers.

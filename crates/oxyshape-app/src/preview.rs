@@ -203,7 +203,7 @@ impl Preview {
         )
     }
 
-    pub fn ruler_point(
+    pub fn viewport_point(
         &mut self,
         project: &Project,
         rect: egui::Rect,

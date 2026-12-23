@@ -335,6 +335,35 @@ mod tests {
     }
 
     #[test]
+    fn local_pivot_pad_tracks_world_distance_under_a_scaled_parent() {
+        let mut p = Project::default();
+        assert!(p.group_with_next(0));
+        p.rows.push(p.rows[0].clone());
+        assert!(p.group_with_next(0));
+        let root = Selection::root(0);
+        let id = root.child(0);
+        for (path, angle, scale) in [(root, 12., 1.7), (id, -18., 0.6)] {
+            let Row::Group { group, .. } = path.get_mut(&mut p).unwrap() else {
+                unreachable!()
+            };
+            group.degrees.y = angle;
+            group.scale = scale;
+        }
+        let start = id.child(0).transform(&p);
+        let drag = pick(&make(&p, id, &view(), true).for_pivot(), 2);
+        let offset = start.rotation * Vec3::new(-0.24, 0.42, 0.);
+        let delta = pixels(drag, offset);
+        assert!(Handle::Plane(drag).move_pivot(&mut p, id, delta, true, None));
+        let placed = id.child(0).transform(&p);
+        assert!(placed.center.abs_diff_eq(start.center + offset, 1e-5));
+        assert!(
+            placed
+                .point(Vec3::Y)
+                .abs_diff_eq(start.point(Vec3::Y), 1e-5)
+        );
+    }
+
+    #[test]
     fn grid_steps_keep_the_local_plane_and_ignore_parent_scale() {
         let mut p = Project::default();
         assert!(p.group_with_next(0));

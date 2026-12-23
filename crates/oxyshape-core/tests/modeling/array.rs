@@ -147,3 +147,46 @@ fn nested_cutters_round_trip_with_array_transforms_colors_and_disabled_siblings(
     bake_glb(&explicit, &copies, case.name).unwrap();
     assert!(std::fs::read(glb).unwrap() == std::fs::read(copies).unwrap());
 }
+
+pub(super) fn pivoted_drills() -> Case {
+    let mut case = nested_drills();
+    case.name = "Relocated cutter pivots";
+    let root = oxyshape_core::RowPath::root(1);
+    let middle = root.child(0);
+    let inner = middle.child(0);
+    let p = &mut case.project;
+    let original = p.clone();
+    for (id, target) in [
+        (root, Vec3::new(0.25, 0.1, -0.3)),
+        (middle, Vec3::new(-0.4, 0.15, 0.21)),
+        (inner, Vec3::new(0.3, 0.4, 0.1)),
+    ] {
+        let members = id.get(p).unwrap().members().to_vec();
+        assert!(id.set_group_pivot(p, target));
+        assert_eq!(id.get(p).unwrap().members(), members);
+        let transform = id.child(0).transform(p);
+        assert!(transform.center.abs_diff_eq(target, 1e-5));
+        for leaf in p.paths().0 {
+            let point = leaf.get(p).unwrap().primitive().unwrap().center;
+            let start = leaf.transform(&original).point(point);
+            assert!(leaf.transform(p).point(point).abs_diff_eq(start, 1e-5));
+        }
+    }
+    case
+}
+
+#[test]
+fn edited_pivots_preserve_nested_cuts_after_native_and_brush_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let case = pivoted_drills();
+    let project = case.reopen(dir.path());
+    let brush = dir.path().join("pivots.oxb");
+    export_brush_project(&project, &brush, case.name).unwrap();
+    let returned = open_brush_recipes(&brush).unwrap().remove(0);
+    assert!(!returned.diverged);
+    assert_eq!(returned.project, project);
+    let path = dir.path().join("relocated.glb");
+    bake_glb(&returned.project, &path, case.name).unwrap();
+    // The probes are identical to the original three through holes.
+    case.check_glb(&path);
+}

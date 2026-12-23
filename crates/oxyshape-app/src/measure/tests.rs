@@ -1,5 +1,5 @@
 use super::*;
-use crate::{picking::Scene, session::Session};
+use crate::{editor::Selection, picking::Scene, session::Session};
 use glam::vec3;
 use oxyshape_core::{ArraySpace, LinearArray, Project, Row, sdf::Operation};
 
@@ -73,20 +73,20 @@ fn world_dimensions_follow_a_stretched_member_inside_rotated_parents() {
         group.scale = scale;
     }
     let mut doc = Session::new(p, None, "Nested".into(), false);
-    let bounds = source(&doc.current, child.child(0)).unwrap();
+    let bounds = source_bounds(&doc.current.project, child.child(0)).unwrap();
     assert!(
         bounds
             .extent()
             .abs_diff_eq(vec3(1.35, 3.8, 0.825) * 3., 1e-5)
     );
-    let group = source(&doc.current, child).unwrap();
+    let group = source_bounds(&doc.current.project, child).unwrap();
     // The enabled cutter extends beyond the box in local Y.
     assert!((group.extent().x - 6.).abs() < 1e-5);
     let Row::Group { group, .. } = &mut doc.current.project.rows[0] else {
         unreachable!()
     };
     group.enabled = false;
-    assert!(source(&doc.current, child).is_none());
+    assert!(source_bounds(&doc.current.project, child).is_none());
 }
 
 #[test]

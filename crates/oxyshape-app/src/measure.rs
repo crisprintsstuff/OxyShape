@@ -1,6 +1,6 @@
 //! Session-only world measurements. The ruler stores fixed points. Selection
 //! overlays are derived from the current editable rows on every frame.
-use crate::{ACCENT, Action, align, editor::Selection, gizmo::COLORS, session::Snapshot};
+use crate::{ACCENT, Action, align::source_bounds, gizmo::COLORS, session::Snapshot};
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
 use glam::Vec3;
 use oxy_render::Camera;
@@ -44,22 +44,13 @@ pub struct Measurements {
     pub centers: bool,
 }
 
-fn source(doc: &Snapshot, id: Selection) -> Option<Aabb> {
-    let [x, y, z] = Vec3::AXES.map(|axis| align::source_span(doc, id, axis));
-    let (x, y, z) = (x?, y?, z?);
-    Some(Aabb {
-        min: Vec3::new(x.min, y.min, z.min),
-        max: Vec3::new(x.max, y.max, z.max),
-    })
-}
-
 fn selection(doc: &Snapshot) -> Option<(Aabb, Option<[Vec3; 2]>)> {
     let mut ids = doc.selected.iter();
-    let first = source(doc, ids.next()?)?;
+    let first = source_bounds(&doc.project, ids.next()?)?;
     let mut bounds = first;
     let mut pair = None;
     for id in ids {
-        let next = source(doc, id)?;
+        let next = source_bounds(&doc.project, id)?;
         bounds = bounds.union(&next);
         if doc.selected.len() == 2 {
             pair = Some([first.center(), next.center()]);

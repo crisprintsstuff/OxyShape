@@ -94,6 +94,32 @@ impl RowPath {
         })
     }
 
+    /// Place a group's rotation and scaling origin in world space while
+    /// preserving its transform for every member, including disabled ones.
+    pub fn set_group_pivot(self, project: &mut Project, world: Vec3) -> bool {
+        if !world.is_finite() || !self.has_geometry(project) {
+            return false;
+        }
+        let parent = self.transform(project);
+        let mut next = project.clone();
+        let Some(Row::Group { group, .. }) = self.get_mut(&mut next) else {
+            return false;
+        };
+        // A member maps to center + rotation * ((point - pivot) * scale).
+        // Cancel the center displacement in the group's own coordinates.
+        if world == parent.point(group.center) {
+            return true;
+        }
+        let center = parent.pivot + parent.inverse_delta(world - parent.center);
+        group.pivot += group.rotation().conjugate() * (center - group.center) / group.scale;
+        group.center = center;
+        if !next.valid() {
+            return false;
+        }
+        *project = next;
+        true
+    }
+
     pub fn insert(self, p: &mut Project, row: Row) -> Option<Self> {
         let mut next = p.clone();
         let rows = self.siblings_mut(&mut next)?;
