@@ -7,27 +7,25 @@ or bake a mesh for sculpting.
 
 ## Testing the alpha
 
-Download **0.1.0-alpha.10** from [Releases](https://github.com/crisprintsstuff/OxyShape/releases).
-The [release notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.10.md)
+Download **0.1.0-alpha.11** from [Releases](https://github.com/crisprintsstuff/OxyShape/releases).
+The [release notes](https://github.com/crisprintsstuff/OxyShape/blob/main/docs/releases/v0.1.0-alpha.11.md)
 include installation steps and a short exercise with the starter model.
 
-[Space parts by their edges](#align-and-distribute) with **Equal gaps**
-or enter a **Gap** in model units. To keep one part fixed while aligning
-the others, select it last and choose
-**[Align to → Active](#align-to-the-active-object)**.
-On a raised pad or recess, [round or chamfer the top or floor](#emboss-and-engrave)
-independently of the base or rim.
+Choose a [bake quality](#choose-a-bake-quality) and turn on
+**[Baked preview](#inspect-the-baked-mesh)**. Check the wireframe,
+dimensions and mesh health before exporting. Try two passes of
+[mesh smoothing](#smooth-the-baked-mesh) on a curve, or compare
+[Continuous and Legacy colors](#blend-boolean-colors) across a chamfer.
 
 For nested [tandem modeling](#tandem-modeling), reinstall the optional
 **OxyShape Bridge 1.3.0** add-on from **File → Blender bridge…**.
 
-**Use File → Save as… to keep a copy for older builds.** Save a copy
-before switching to [Continuous colors](#blend-boolean-colors) (v24),
-enabling [mesh smoothing](#smooth-the-baked-mesh) (v23),
-adding a [top or floor edge](#emboss-and-engrave) (v22),
-nesting groups (v21) or [naming rows](#organize-the-stack) (v20).
+**Use File → Save as… to keep a copy for older builds.** New documents
+use Continuous colors (v24). Older projects keep their original colors.
 For alpha.10 and earlier, choose **Color blending → Legacy** and set
-**Smoothing** to **Off** before saving.
+**Smoothing** to **Off** before saving a copy. Smoothing with Legacy
+colors requires v23.
+
 For alpha.9 and alpha.8, turn off **Top edge** and **Floor edge** on
 all shapes and groups before saving. A width of zero still stores the
 setting. For alpha.7, also move subgroups out to the top level and clear
@@ -37,10 +35,9 @@ embedded references.
 
 [Editable OxyBrush exchange](#edit-a-stack-in-both-apps) requires SDFM
 v32 for Continuous colors, v31 for smoothing, v30 for top or floor
-edges, v29 for nested groups, v28 for stacks
-above 16 slots or v27 for linear arrays. Use a build that supports the
-highest required version. Reference images and custom stack names stay
-in the native project.
+edges, v29 for nested groups, v28 for stacks above 16 slots or v27 for
+linear arrays. Use a build that supports the highest required version.
+Reference images and custom stack names stay in the native project.
 
 ## First modeling milestone
 
