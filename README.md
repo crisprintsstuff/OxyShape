@@ -22,10 +22,12 @@ For nested [tandem modeling](#tandem-modeling), reinstall the optional
 **OxyShape Bridge 1.3.0** add-on from **File → Blender bridge…**.
 
 **Use File → Save as… to keep a copy for older builds.** Save a copy
-before enabling [mesh smoothing](#smooth-the-baked-mesh) (v23),
+before switching to [Continuous colors](#blend-boolean-colors) (v24),
+enabling [mesh smoothing](#smooth-the-baked-mesh) (v23),
 adding a [top or floor edge](#emboss-and-engrave) (v22),
 nesting groups (v21) or [naming rows](#organize-the-stack) (v20).
-For alpha.10 and earlier, set **Smoothing** to **Off** before saving.
+For alpha.10 and earlier, choose **Color blending → Legacy** and set
+**Smoothing** to **Off** before saving.
 For alpha.9 and alpha.8, turn off **Top edge** and **Floor edge** on
 all shapes and groups before saving. A width of zero still stores the
 setting. For alpha.7, also move subgroups out to the top level and clear
@@ -34,7 +36,8 @@ result. Alpha.5 and earlier also require 16 slots or fewer and no
 embedded references.
 
 [Editable OxyBrush exchange](#edit-a-stack-in-both-apps) requires SDFM
-v31 for smoothing, v30 for top or floor edges, v29 for nested groups, v28 for stacks
+v32 for Continuous colors, v31 for smoothing, v30 for top or floor
+edges, v29 for nested groups, v28 for stacks
 above 16 slots or v27 for linear arrays. Use a build that supports the
 highest required version. Reference images and custom stack names stay
 in the native project.
@@ -46,6 +49,32 @@ in the native project.
 3. Drag an arrow’s shaft or tip to move along one axis, a [plane handle](#move-on-a-plane) to move along two, an arc to rotate, or an outer square to scale. Groups scale uniformly. **View → Local gizmo axes** switches move and rotation to local coordinates. Scale uses the shape’s axes. Hold **Shift** to [snap during a drag](#grid-and-snapping) or press **Escape** to cancel. Use [Local scale](#scale-by-a-number) in the inspector for precise resizing.
 4. Choose **File → Save** to keep the editable recipe in a `.oxyshape` project. To copy a saved SDF recipe from OxyBrush Beta, choose **File → Import OxyBrush recipe…** and select a piece. OxyShape reads the saved stack and warns about later sculpt or vertex paint edits. See [converted meshes](#edit-a-converted-mesh) for recipes that start with a mesh.
 5. Set the resolution in **Mesh bake**, [inspect the surface](#inspect-the-baked-mesh) and choose **Bake GLB…**. In OxyBrush, choose **File → Import mesh as piece…** and open the GLB. The `.oxyshape` project remains editable for later bakes. If OxyBrush reports scaling the GLB to match a scene with very different units, undo the scale adjustment once to keep the baked size.
+
+### Blend Boolean colors
+
+Use **Color blending** above **Mesh bake** to change how colors meet
+across the whole stack. To compare the modes, give two overlapping shapes
+different colors and increase the second shape's **Blend** above zero.
+Switch between **Smooth** and **Chamfer** and watch the join.
+
+| Legacy | Continuous |
+| --- | --- |
+| ![Legacy colors with a flat mix on the chamfer](docs/images/boolean-colors-legacy.png) | ![Continuous colors across the same chamfer](docs/images/boolean-colors-continuous.png) |
+
+- **Continuous** eases colors across smooth and chamfer joins. New
+  documents start here, including the starter model.
+- **Legacy** preserves the original smooth blend and the 50/50 mix
+  across chamfers. Older projects and older editable OxyBrush recipes
+  open in this mode.
+
+Switching modes is undoable. The shape, hard boundaries, explicit group
+colors and **Color only** mask falloff stay the same. If a narrow
+transition looks uneven in **Baked preview**, try a higher resolution
+to give the mesh more vertices to carry the colors.
+
+Continuous requires native project v24 and OxyBrush SDFM v32 even
+before adding swatches. Choose Legacy to save using the earliest version
+needed by the other settings. Check the colors before sharing that copy.
 
 ### Choose a bake quality
 
@@ -105,7 +134,7 @@ strokes include smoothing at their preview resolution.
 
 The setting is undoable and travels with the project. With smoothing
 enabled, save a separate copy for older builds. Native projects require
-v23 and editable OxyBrush projects require SDFM v31. With **Off**, both
+at least v23 and editable OxyBrush projects require SDFM v31 or later. With **Off**, both
 formats use the earliest version required by the remaining features.
 
 ### Select in the viewport
@@ -352,6 +381,7 @@ which solid a cut or Shell affects.
    slots require SDFM v28 or later. Nested groups require v29 or later.
    Independent [top and floor edges](#emboss-and-engrave) require v30 or later.
    [Mesh smoothing](#smooth-the-baked-mesh) requires v31 or later.
+   [Continuous colors](#blend-boolean-colors) require v32 or later.
 3. In OxyShape, choose **File → Import OxyBrush recipe…**, open the
    saved `.oxb` and select the piece. Save the returned stack as a new
    `.oxyshape` project. If you see a warning, importing the saved recipe

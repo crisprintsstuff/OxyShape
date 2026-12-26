@@ -82,6 +82,7 @@ pub(super) struct Sampler {
 pub(super) fn same_recipe(input: &Project, project: &Project) -> bool {
     input.adaptive_detail == project.adaptive_detail
         && input.smooth_passes == project.smooth_passes
+        && input.color_blend_mode == project.color_blend_mode
         && input.rows == project.rows
         && input.source == project.source
         && input.brush_strokes == project.brush_strokes

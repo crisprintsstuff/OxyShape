@@ -2,11 +2,14 @@
 
 ## Unreleased
 
+- [Blend colors continuously](README.md#blend-boolean-colors) across
+  smooth and chamfer joins. New documents use Continuous. Older recipes
+  keep Legacy colors until you switch. Continuous requires native v24
+  and SDFM v32 for editable OxyBrush exchange.
 - Set [bake quality](README.md#choose-a-bake-quality) with Draft,
   Standard, High or Ultra. Expand **Mesh health** in the baked preview
   to check for open edges, non-manifold edges, triangle defects and
   winding conflicts.
-
 - [Preview the baked mesh](README.md#inspect-the-baked-mesh) before
   export. Toggle wireframe, check vertex and triangle counts, and
   measure the finished surface without writing a file.

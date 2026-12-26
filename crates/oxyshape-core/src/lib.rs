@@ -25,8 +25,8 @@ pub use oxy_mesh::symmetry::Axis;
 pub use oxy_mesh::topo::{ImportTopologyReport as MeshHealth, inspect_import as inspect_mesh};
 pub use oxy_mesh::{Aabb, Mesh, sdf};
 use sdf::{
-    BlendProfile, Group, MAX_SHAPES, OperandMirrors, OperandStyle, OperandStyles, OperandSymmetry,
-    Operation, Primitive, Shape, Stack,
+    BlendProfile, ColorBlendMode, Group, MAX_SHAPES, OperandMirrors, OperandStyle, OperandStyles,
+    OperandSymmetry, Operation, Primitive, Shape, Stack,
 };
 use serde::{Deserialize, Serialize};
 use serde_fields::{GroupDef, PrimitiveDef, StyleDef, style_is_default};
@@ -169,6 +169,12 @@ pub struct Project {
     pub adaptive_detail: bool,
     #[serde(default, skip_serializing_if = "no_smoothing")]
     pub smooth_passes: u8,
+    #[serde(
+        default,
+        with = "serde_fields::ColorBlendModeDef",
+        skip_serializing_if = "serde_fields::legacy_colors"
+    )]
+    pub color_blend_mode: ColorBlendMode,
 }
 
 fn no_smoothing(passes: &u8) -> bool {
@@ -214,6 +220,7 @@ impl Default for Project {
             bake_resolution: 128,
             adaptive_detail: false,
             smooth_passes: 0,
+            color_blend_mode: ColorBlendMode::Legacy,
         }
     }
 }
@@ -226,9 +233,14 @@ pub struct Recipe {
     pub groups: Vec<Group>,
     pub mirrors: OperandMirrors,
     pub styles: OperandStyles,
+    pub color_blend_mode: ColorBlendMode,
 }
 
 impl Recipe {
+    pub fn appearance(&self) -> sdf::Appearance<'_> {
+        self.styles.appearance(self.color_blend_mode)
+    }
+
     fn compile(&mut self, rows: &[Row], parent: Option<usize>) {
         for row in rows {
             match row {
@@ -314,6 +326,15 @@ impl Recipe {
 }
 
 impl Project {
+    /// Match new OxyBrush drafts. Missing fields and compatibility callers
+    /// using Project::default() keep their original Boolean color weights.
+    pub fn new_document() -> Self {
+        Self {
+            color_blend_mode: ColorBlendMode::Continuous,
+            ..Self::default()
+        }
+    }
+
     pub fn bake_options(&self) -> sdf::BakeOptions {
         sdf::BakeOptions {
             smooth_passes: self.smooth_passes,
@@ -339,6 +360,7 @@ impl Project {
     pub fn recipe(&self) -> Recipe {
         let mut recipe = Recipe {
             source: self.source.clone(),
+            color_blend_mode: self.color_blend_mode,
             brush_strokes: self.brush_strokes.clone(),
             ..Recipe::default()
         };

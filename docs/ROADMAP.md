@@ -78,6 +78,10 @@ edits, update changed surface regions and refine the mesh after modeling drags.
 
 ## Viewport tools
 
+[Blend Boolean colors](../README.md#blend-boolean-colors) continuously
+across smooth and chamfer joins or keep legacy colors. Exchange the
+setting with OxyBrush through [SDFM v32](rfcs/0037-boolean-colors.md).
+
 [Choose a bake quality](../README.md#choose-a-bake-quality) or adjust
 resolution and adaptive detail separately. Review edge and triangle
 warnings in the preview before exporting.

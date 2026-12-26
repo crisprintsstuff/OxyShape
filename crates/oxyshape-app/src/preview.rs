@@ -348,7 +348,7 @@ impl Preview {
             }
         } else if self.scene_interactive != Some(interactive) {
             let recipe = project.recipe();
-            self.renderer.set_sdf_preview_with_styles(
+            self.renderer.set_sdf_preview_with_appearance(
                 device,
                 Some(SdfPreview {
                     stack: recipe.stack(),
@@ -358,7 +358,7 @@ impl Preview {
                     interactive,
                 }),
                 recipe.mirrors,
-                &recipe.styles,
+                recipe.appearance(),
             );
             self.scene_interactive = Some(interactive);
             self.dirty = true;

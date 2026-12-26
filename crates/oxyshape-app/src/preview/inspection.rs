@@ -244,6 +244,10 @@ mod tests {
         project.smooth_passes = 2;
         assert!(!view.matches(&project));
         project.smooth_passes = 0;
+        project.color_blend_mode = oxyshape_core::sdf::ColorBlendMode::Continuous;
+        assert!(!view.matches(&project));
+        project.color_blend_mode = oxyshape_core::sdf::ColorBlendMode::Legacy;
+        assert!(view.matches(&project));
         project.rows[1].primitive_mut().unwrap().center.y += 1.;
         assert!(!view.matches(&project));
         project.rows = view.source.rows.clone();
