@@ -1,3 +1,4 @@
+mod inspection;
 mod pages;
 mod sampled;
 
@@ -113,6 +114,7 @@ pub struct Preview {
     grid_bounds: Option<Aabb>,
     picker: Option<Box<Scene>>,
     isolated: Option<SelectionSet>,
+    inspection: Option<inspection::Inspection>,
     sampler: sampled::Sampler,
     pages: pages::Pages,
     message: Option<String>,
@@ -137,6 +139,7 @@ impl Preview {
             grid_bounds: None,
             picker: None,
             isolated: None,
+            inspection: None,
             sampler: sampled::Sampler::default(),
             pages: pages::Pages::default(),
             message: None,
@@ -176,6 +179,7 @@ impl Preview {
     }
 
     fn reset_scene(&mut self) {
+        self.inspection = None;
         self.renderer.set_sdf_preview(&self.state.device, None);
         self.renderer.retain(|_| false);
         self.sampler.invalidate();
@@ -191,6 +195,9 @@ impl Preview {
 
     // A click while refining must not select a stale row or clear a selection.
     pub fn pick_ready(&self, project: &Project) -> bool {
+        if self.inspecting() {
+            return self.inspected_mesh().is_some();
+        }
         !project.requires_sampling()
             || (!self.sampler.busy() && self.quality.edit_until.is_none() && self.message.is_none())
     }
@@ -221,6 +228,9 @@ impl Preview {
         }
         if !self.pick_ready(project) {
             return None;
+        }
+        if let Some(mesh) = self.inspected_mesh() {
+            return mesh.raycast(origin, direction).map(|hit| hit.point);
         }
         if project.requires_sampling() {
             // The settled surface counts even when no editable row owns it.
@@ -297,8 +307,29 @@ impl Preview {
         let RenderState { device, queue, .. } = &self.state;
         let resolution = sampled::resolution(project, self.quality.edit_until.is_some());
         let dragging = self.quality.edit_until.is_some() && ui.input(|i| i.pointer.primary_down());
-        let sampled = self.sampler.update(ui.ctx(), project, resolution, dragging);
-        if project.requires_sampling() {
+        let sampled = if self.inspected_mesh().is_none() {
+            self.sampler.update(ui.ctx(), project, resolution, dragging)
+        } else {
+            None
+        };
+        let mut baked = None;
+        if let Some(view) = &mut self.inspection
+            && view.visible
+            && let Some(mesh) = &mut view.mesh
+        {
+            if view.upload {
+                self.renderer.sync(
+                    device,
+                    queue,
+                    inspection::MESH_ID,
+                    mesh,
+                    oxy_render::DEFAULT_SPLIT_ANGLE_DEG,
+                    view.wireframe,
+                );
+                view.upload = false;
+            }
+            baked = Some(pages::piece(inspection::MESH_ID));
+        } else if project.requires_sampling() {
             if let Some(update) = sampled {
                 self.message = self.pages.apply(update, |id, mesh| {
                     self.renderer.sync(
@@ -311,7 +342,8 @@ impl Preview {
                     );
                 });
                 let resident = self.pages.resident();
-                self.renderer.retain(|id| resident.contains(&id));
+                self.renderer
+                    .retain(|id| id == inspection::MESH_ID || resident.contains(&id));
                 self.dirty = true;
             }
         } else if self.scene_interactive != Some(interactive) {
@@ -335,6 +367,7 @@ impl Preview {
             let mut encoder =
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
             let mut settings = view_settings(self.ambient_occlusion);
+            settings.wireframe = self.wireframe();
             settings.floor = grid.floor(&self.camera, rect.size(), || {
                 *self
                     .grid_bounds
@@ -353,7 +386,11 @@ impl Preview {
                 &target,
                 &self.camera,
                 &settings,
-                &self.pages.items,
+                if baked.is_some() {
+                    baked.as_slice()
+                } else {
+                    &self.pages.items
+                },
             );
             queue.submit([encoder.finish()]);
             self.dirty = false;
@@ -364,7 +401,7 @@ impl Preview {
             egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
             egui::Color32::WHITE,
         );
-        if project.requires_sampling() {
+        if project.requires_sampling() && baked.is_none() {
             let message = if self.sampler.busy() {
                 Some("Updating sampled preview…")
             } else if resolution < project.sample_resolution() {

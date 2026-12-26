@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- [Preview the baked mesh](README.md#inspect-the-baked-mesh) before
+  export. Toggle wireframe, check vertex and triangle counts, and
+  measure the finished surface without writing a file.
+
 ## [0.1.0-alpha.10](docs/releases/v0.1.0-alpha.10.md)
 
 - [Round or chamfer Emboss tops and Engrave floors](README.md#emboss-and-engrave)

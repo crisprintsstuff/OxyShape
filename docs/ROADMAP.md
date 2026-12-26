@@ -78,6 +78,11 @@ edits, update changed surface regions and refine the mesh after modeling drags.
 
 ## Viewport tools
 
+[Inspect the baked mesh](../README.md#inspect-the-baked-mesh) before
+export. Compare the colored surface, wireframe, triangle and vertex
+counts and world dimensions at the chosen bake settings.
+[Baked mesh preview](rfcs/0034-baked-mesh-preview.md)
+
 [Measure in the viewport](../README.md#measure-in-the-viewport) with a
 two-point ruler, live source dimensions and center distances.
 [Surface and grid measurements](rfcs/0030-measurements.md)

@@ -79,7 +79,7 @@ pub(super) struct Sampler {
 
 // The worker's private snapshot stores the effective resolution. Changes
 // between bake settings above the preview ceiling need no new contour.
-fn same_recipe(input: &Project, project: &Project) -> bool {
+pub(super) fn same_recipe(input: &Project, project: &Project) -> bool {
     input.adaptive_detail == project.adaptive_detail
         && input.rows == project.rows
         && input.source == project.source

@@ -425,7 +425,6 @@ pub fn export_brush_project(project: &Project, path: &Path, name: &str) -> Resul
 }
 
 pub fn bake_glb(project: &Project, path: &Path, name: &str) -> Result<usize, String> {
-    validate(project)?;
     if !path
         .extension()
         .and_then(|ext| ext.to_str())
@@ -522,7 +521,10 @@ pub fn sampled_preview(project: &Project) -> Result<Option<oxy_mesh::Mesh>, Stri
     .map_err(String::from)
 }
 
-pub(crate) fn bake_mesh(project: &Project) -> Result<oxy_mesh::Mesh, String> {
+/// Build the same full-resolution, colored surface used by GLB export,
+/// without writing a file or changing the editable recipe.
+pub fn bake_mesh(project: &Project) -> Result<oxy_mesh::Mesh, String> {
+    validate(project)?;
     if project.requires_sampling() {
         return sample(
             &brush_recipe(project),
@@ -561,7 +563,6 @@ impl BrushLink {
 }
 
 pub fn bake_brush_link(project: &Project, name: &str) -> Result<BrushLink, String> {
-    validate(project)?;
     let mesh = bake_mesh(project)?;
     let mut builder = tempfile::Builder::new();
     builder.prefix("oxyshape-");

@@ -60,6 +60,8 @@ enum Action {
     SaveAs,
     ExportBrush,
     Bake,
+    Inspect,
+    Wireframe,
     Send,
     Blender,
     SendBlender,
@@ -92,6 +94,8 @@ enum Action {
 const VIEW_TOGGLES: &[(&str, Action)] = &[
     ("Reference images", Action::References),
     ("Isolate selection", Action::Isolate),
+    ("Baked mesh preview", Action::Inspect),
+    ("Baked mesh wireframe", Action::Wireframe),
     ("Show grid", Action::ToggleGrid),
     ("Snap transforms", Action::ToggleSnap),
     ("Local gizmo axes", Action::ToggleAxes),
@@ -154,6 +158,11 @@ enum ViewportDrag {
     Reference(references::Drag),
 }
 
+struct BakeJob {
+    inspection: bool,
+    result: mpsc::Receiver<Result<BakeOutput, String>>,
+}
+
 struct OxyShapeApp {
     doc: Session,
     preview: Preview,
@@ -177,7 +186,7 @@ struct OxyShapeApp {
     recipes: Vec<BrushRecipe>,
     blender: blender::Bridge,
     brush_path: Option<PathBuf>,
-    bake: Option<mpsc::Receiver<Result<BakeOutput, String>>>,
+    bake: Option<BakeJob>,
     status: Result<String, String>,
     allow_close: bool,
     #[cfg(target_os = "macos")]
@@ -230,6 +239,14 @@ impl OxyShapeApp {
                     && !self.doc.current.protected()
                     && self.viewport_drag.is_none()
             }
+            Action::Inspect => {
+                self.preview.inspecting()
+                    || (self.bake.is_none()
+                        && !self.isolate
+                        && self.pivot.is_none()
+                        && !self.doc.current.project.is_empty())
+            }
+            Action::Wireframe => self.preview.can_wireframe(),
             Action::FrameSelection => self.selection_bounds().is_some(),
             Action::Isolate => {
                 self.isolate
@@ -267,6 +284,8 @@ impl OxyShapeApp {
             Action::References => self.references.open,
             Action::ToggleProjection => self.preview.camera.orthographic,
             Action::Isolate => self.isolate,
+            Action::Inspect => self.preview.inspecting(),
+            Action::Wireframe => self.preview.wireframe(),
             Action::ToggleGrid => self.precision.grid.visible,
             Action::ToggleSnap => self.precision.always,
             Action::ToggleAxes => self.local_axes,
@@ -293,6 +312,7 @@ impl OxyShapeApp {
             Action::Frame
                 | Action::Find
                 | Action::FrameSelection
+                | Action::Inspect
                 | Action::Isolate
                 | Action::SetView(_)
                 | Action::ReferenceView(_)
@@ -410,6 +430,18 @@ impl OxyShapeApp {
             | Action::SendBlender
             | Action::PublishTandem
             | Action::ExportBrush => self.bake(ctx, action),
+            Action::Inspect => {
+                if self.enabled(action) {
+                    if self.preview.toggle_inspection(&self.doc.current.project) {
+                        self.start_bake(ctx, BakeTarget::Preview, self.doc.current.project.clone());
+                    }
+                    ctx.request_repaint();
+                }
+            }
+            Action::Wireframe => {
+                self.preview.toggle_wireframe();
+                ctx.request_repaint();
+            }
             Action::Undo | Action::Redo => {
                 let sampled = self.doc.current.project.requires_sampling();
                 let changed = if matches!(action, Action::Undo) {
@@ -601,14 +633,25 @@ impl OxyShapeApp {
                 return;
             }
         };
+        self.start_bake(ctx, target, project);
+    }
+
+    fn start_bake(&mut self, ctx: &egui::Context, target: BakeTarget, project: Project) {
         let name = self.doc.name.clone();
         let ctx = ctx.clone();
         let (tx, rx) = mpsc::channel();
-        self.bake = Some(rx);
-        self.status = Ok(format!(
-            "Baking {} at resolution {}…",
-            name, project.bake_resolution
-        ));
+        self.bake = Some(BakeJob {
+            inspection: matches!(target, BakeTarget::Preview),
+            result: rx,
+        });
+        self.status = if matches!(target, BakeTarget::Preview) {
+            Ok(String::new())
+        } else {
+            Ok(format!(
+                "Baking {} at resolution {}…",
+                name, project.bake_resolution
+            ))
+        };
         std::thread::spawn(move || {
             let result = target.run(&project, name);
             let _ = tx.send(result);
@@ -617,37 +660,46 @@ impl OxyShapeApp {
     }
 
     fn poll_bake(&mut self) {
-        if let Some(bake) = &self.bake {
-            match bake.try_recv() {
-                Ok(result) => {
-                    self.status = result.map(|output| match output {
-                        BakeOutput::Tandem(count) => format!(
-                            "Published {count} triangles. In Blender, choose Update result."
-                        ),
-                        BakeOutput::Blender(count) => format!(
-                            "Sent {count} triangles. In Blender’s OxyShape sidebar, choose Receive from OxyShape."
-                        ),
-                        BakeOutput::Glb(count) => format!(
-                            "Baked {count} triangles. In OxyBrush, choose File → Import mesh as piece…"
-                        ),
-                        BakeOutput::Editable(path) => format!(
-                            "Exported {}. In OxyBrush, choose Tools → SDF modeling…",
-                            path.display()
-                        ),
-                        BakeOutput::Sent { path, name } => {
-                            self.brush_path = Some(path);
-                            format!("Asked OxyBrush to open {name} (geometry only).")
-                        }
-                    });
-                    self.bake = None;
-                }
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.status = Err("The bake did not finish.".into());
-                    self.bake = None;
-                }
-                Err(mpsc::TryRecvError::Empty) => {}
+        let Some(job) = &self.bake else { return };
+        let result = match job.result.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => Err("The bake did not finish.".into()),
+            Ok(result) => result,
+        };
+        let inspection = job.inspection;
+        self.bake = None;
+        if inspection {
+            // An edit, Escape or a document switch may have retired this job.
+            if !self.preview.inspection_pending() {
+                return;
+            }
+            if result.is_err() {
+                self.preview.discard_inspection();
             }
         }
+        self.status = result.map(|output| match output {
+            BakeOutput::Preview(mesh) => {
+                self.preview.receive_mesh(mesh);
+                String::new()
+            }
+            BakeOutput::Tandem(count) => format!(
+                "Published {count} triangles. In Blender, choose Update result."
+            ),
+            BakeOutput::Blender(count) => format!(
+                "Sent {count} triangles. In Blender’s OxyShape sidebar, choose Receive from OxyShape."
+            ),
+            BakeOutput::Glb(count) => format!(
+                "Baked {count} triangles. In OxyBrush, choose File → Import mesh as piece…"
+            ),
+            BakeOutput::Editable(path) => format!(
+                "Exported {}. In OxyBrush, choose Tools → SDF modeling…",
+                path.display()
+            ),
+            BakeOutput::Sent { path, name } => {
+                self.brush_path = Some(path);
+                format!("Asked OxyBrush to open {name} (geometry only).")
+            }
+        });
     }
 }
 
@@ -671,6 +723,7 @@ fn output_path(mut path: PathBuf, extension: &str) -> Result<PathBuf, String> {
 
 impl OxyShapeApp {
     fn stack_panel(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        let can_inspect = self.enabled(Action::Inspect);
         let can_find = self.enabled(Action::Find);
         let can_duplicate = self.enabled(Action::Duplicate);
         let before = self.doc.current.clone();
@@ -944,6 +997,22 @@ impl OxyShapeApp {
                     ui.label("Saves and exports include the full stack.");
                 }
                 editor::bake_settings(ui, project);
+                ui.horizontal_wrapped(|ui| {
+                    let mut inspect = self.preview.inspecting();
+                    if ui.add_enabled(can_inspect, egui::Checkbox::new(&mut inspect, "Baked preview"))
+                        .on_hover_text("Inspect the full stack at export resolution without writing a file.")
+                        .on_disabled_hover_text("Finish baking or pivot editing and leave isolation to inspect the full stack.")
+                        .changed() {
+                        action = Some(Action::Inspect);
+                    }
+                    let mut wires = self.preview.wireframe();
+                    if ui.add_enabled(self.preview.can_wireframe(), egui::Checkbox::new(&mut wires, "Wireframe"))
+                        .on_hover_text("Overlay polygon edges on the baked surface.")
+                        .changed() {
+                        action = Some(Action::Wireframe);
+                    }
+                });
+                self.preview.mesh_statistics(ui);
                 ui.add_enabled_ui(self.bake.is_none() && !project.is_empty(), |ui| {
                     ui.horizontal_wrapped(|ui| {
                         if ui.button("Bake GLB…").clicked() {
@@ -1225,6 +1294,13 @@ impl OxyShapeApp {
             }
             return;
         }
+        if self.preview.inspecting()
+            && !egui::Popup::is_any_open(ctx)
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.request(Action::Inspect, ctx);
+            return;
+        }
         if !self.measurements.ruler.active()
             && self.viewport_drag.is_none()
             && !self
@@ -1302,6 +1378,9 @@ impl eframe::App for OxyShapeApp {
                     Err(error) => {
                         ui.colored_label(egui::Color32::LIGHT_RED, error);
                     }
+                    Ok(_) if self.preview.inspecting() => {
+                        ui.label("Drag to orbit · Middle or right drag to pan · Wheel to zoom · M to measure · Esc to return to live");
+                    }
                     Ok(_) => {
                         let toggle = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
                         ui.label(format!("{toggle}-click to toggle selection · Shift-click for group · Drag to orbit · Middle or right drag to pan · Wheel to zoom · F to frame"));
@@ -1332,6 +1411,12 @@ impl OxyShapeApp {
     fn viewport(&mut self, ui: &mut egui::Ui) {
         let (rect, response) =
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+        if self.preview.inspection_stale(&self.doc.current.project)
+            || (self.preview.inspecting() && (self.pivot.is_some() || self.isolate))
+        {
+            self.preview.discard_inspection();
+            ui.ctx().request_repaint();
+        }
         self.references.viewport = rect;
         let delta = response.drag_delta();
         let mut navigated = false;
@@ -1346,7 +1431,7 @@ impl OxyShapeApp {
                         .hit(&self.doc.current.project, &self.preview.camera, pointer)
                         .map(ViewportDrag::Reference);
                 }
-                if self.measurements.ruler.active() {
+                if self.preview.inspecting() || self.measurements.ruler.active() {
                     return None;
                 }
                 if let Some(edit) = self.pivot {
@@ -1568,6 +1653,19 @@ impl OxyShapeApp {
             }
             return;
         }
+        if self.preview.inspecting() {
+            let painter = ui.painter().with_clip_rect(rect);
+            pivot::hint(&painter, &self.preview.inspection_hint());
+            self.measurements.paint(
+                &painter,
+                &self.preview.camera,
+                &self.doc.current,
+                None,
+                "",
+                None,
+            );
+            return;
+        }
         if self.symmetry_guides {
             symmetry::paint(ui.painter(), rect, &self.preview.camera, scene);
         }
@@ -1685,7 +1783,7 @@ impl OxyShapeApp {
     }
 
     fn spline_for(&self) -> Option<SplinePlacement> {
-        if self.doc.current.protected() {
+        if self.preview.inspecting() || self.doc.current.protected() {
             return None;
         }
         SplinePlacement::selected(

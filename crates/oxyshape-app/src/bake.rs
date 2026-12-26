@@ -1,8 +1,9 @@
 use std::{path::PathBuf, process::Command};
 
-use oxyshape_core::{Project, bake_brush_link, bake_glb, export_brush_project};
+use oxyshape_core::{Mesh, Project, bake_brush_link, bake_glb, bake_mesh, export_brush_project};
 
 pub enum BakeTarget {
+    Preview,
     Glb(PathBuf),
     Editable(PathBuf),
     Brush(PathBuf),
@@ -11,6 +12,7 @@ pub enum BakeTarget {
 }
 
 pub enum BakeOutput {
+    Preview(Box<Mesh>),
     Glb(usize),
     Blender(usize),
     Tandem(usize),
@@ -21,6 +23,7 @@ pub enum BakeOutput {
 impl BakeTarget {
     pub fn run(self, project: &Project, name: String) -> Result<BakeOutput, String> {
         match self {
+            Self::Preview => bake_mesh(project).map(Box::new).map(BakeOutput::Preview),
             Self::Tandem(folder, link) => link.publish(project, &folder).map(BakeOutput::Tandem),
             Self::Blender(folder) => {
                 oxyshape_core::blender::send(project, &folder).map(BakeOutput::Blender)
@@ -78,6 +81,29 @@ pub fn executable(path: PathBuf) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inspect_in_memory_with_adaptive_detail_and_handle_missing_surfaces() {
+        let mut project = Project {
+            bake_resolution: 64,
+            adaptive_detail: true,
+            ..Project::default()
+        };
+        project.rows[0].style_mut().color = Some([239, 156, 91]);
+        let before = project.clone();
+        let BakeOutput::Preview(mesh) = BakeTarget::Preview.run(&project, "Study".into()).unwrap()
+        else {
+            panic!("expected a mesh")
+        };
+        assert!(mesh.is_painted());
+        assert!(mesh.vertex_count() > 0 && mesh.triangle_count() > 0);
+        assert!(mesh.bounds().extent().min_element() > 1.);
+        assert_eq!(before, project);
+
+        project.rows[0].primitive_mut().unwrap().enabled = false;
+        project.rows[1].primitive_mut().unwrap().enabled = false;
+        assert!(BakeTarget::Preview.run(&project, "Empty".into()).is_err());
+    }
 
     #[test]
     fn executable_must_be_an_explicit_local_file() {
