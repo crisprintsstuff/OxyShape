@@ -56,6 +56,25 @@ GLB from the front and at an angle.
 cargo test --locked -p oxyshape-core --test modeling relief_edge_preview -- --ignored --nocapture
 ```
 
+## Mesh smoothing
+
+Import the [two-pass plate](../crates/oxyshape-core/tests/data/smoothing-v31.oxb)
+with **File → Import OxyBrush recipe…**. Select **Smoothed plate** and
+check that **Smoothing** shows **2**. Inspect the colored boss, chamfer
+and open bore in **Baked preview**. Compare the wireframe at **Off** and
+**4**. The vertices can move while the triangle count stays fixed.
+Undo, redo, save and reopen. Export a fresh editable OXB, reimport it
+and check the pass count and colors.
+
+The workspace tests cover native version selection, invalid settings,
+editable exchange, sampled preview updates and Blender source returns.
+On a wgpu adapter, compare the four-pass GLB with the live field from
+the front and an oblique angle at both viewport qualities.
+
+```sh
+cargo test --locked -p oxyshape-core --test modeling smoothing_preserves -- --ignored --nocapture
+```
+
 ## Sampled preview edits
 
 Run the timing check separately on an idle machine.

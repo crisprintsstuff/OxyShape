@@ -620,6 +620,27 @@ fn scalar(ui: &mut egui::Ui, label: &str, value: &mut f32, range: std::ops::Rang
     });
 }
 
+pub fn smoothing(ui: &mut egui::Ui, project: &mut Project) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Smoothing").on_hover_text(
+            "Relax the mesh after baking. Turn on Baked preview to check edges and small details.",
+        );
+        for passes in 0..=oxyshape_core::sdf::BakeOptions::MAX_SMOOTH_PASSES {
+            let label = match passes {
+                0 => "Off".into(),
+                n => n.to_string(),
+            };
+            let hint = match passes {
+                0 => "Keep the original contour".to_owned(),
+                1 => "1 smoothing pass".to_owned(),
+                n => format!("{n} smoothing passes"),
+            };
+            ui.selectable_value(&mut project.smooth_passes, passes, label)
+                .on_hover_text(hint);
+        }
+    });
+}
+
 pub(super) fn vector(
     ui: &mut egui::Ui,
     label: &str,

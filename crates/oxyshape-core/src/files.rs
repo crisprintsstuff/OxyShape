@@ -31,6 +31,7 @@ const REFERENCE_VERSION: u32 = 19;
 const NAME_VERSION: u32 = 20;
 const NESTED_VERSION: u32 = 21;
 const RELIEF_EDGE_VERSION: u32 = 22;
+const SMOOTHING_VERSION: u32 = 23;
 const MAX_FILE_BYTES: u64 = MAX_SOURCE_BYTES + crate::reference::PNG_BUDGET as u64 / 3 * 4 + 4096;
 const LEGACY_SLOTS: usize = 16;
 // Compact JSON for up to 250k positions and 250k indexed triangles.
@@ -77,7 +78,7 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     {
         return Err("The OxyShape file exceeds the project size limit.".into());
     }
-    if !(BASE_VERSION..=RELIEF_EDGE_VERSION).contains(&header.version) {
+    if !(BASE_VERSION..=SMOOTHING_VERSION).contains(&header.version) {
         return Err(format!(
             "OxyShape project version {} is unsupported.",
             header.version
@@ -98,6 +99,9 @@ pub fn open_project(path: &Path) -> Result<Project, String> {
     }
     if file.version == REFERENCE_VERSION && file.project.references.is_empty() {
         return Err("Version 19 requires a reference image.".into());
+    }
+    if file.version == SMOOTHING_VERSION && file.project.smooth_passes == 0 {
+        return Err("Version 23 requires mesh smoothing.".into());
     }
     if file.version == RELIEF_EDGE_VERSION && !file.project.rows.iter().any(has_relief_edge) {
         return Err("Version 22 requires a top or floor edge setting.".into());
@@ -131,6 +135,9 @@ fn has_relief_edge(row: &Row) -> bool {
 }
 
 fn project_version(project: &Project) -> u32 {
+    if project.smooth_passes > 0 {
+        return SMOOTHING_VERSION;
+    }
     if project.rows.iter().any(has_relief_edge) {
         return RELIEF_EDGE_VERSION;
     }
@@ -344,6 +351,7 @@ pub fn open_brush_recipes(path: &Path) -> Result<Vec<BrushRecipe>, String> {
             rows,
             bake_resolution: model.resolution,
             adaptive_detail: model.adaptive_detail,
+            smooth_passes: model.bake_options.smooth_passes,
         };
         validate(&project)?;
         let piece = data.into_piece();
@@ -394,7 +402,7 @@ pub fn export_brush_project(project: &Project, path: &Path, name: &str) -> Resul
     }
 
     let recipe = brush_recipe(project);
-    let mesh = sample(&recipe, project.bake_resolution, project.adaptive_detail)?
+    let mesh = sample(&recipe, project, project.bake_resolution)?
         .ok_or_else(|| "The stack has no surface to export.".to_string())?;
     let mut model = SdfModel::new(recipe.primitives, project.bake_resolution, &mesh)
         .with_styles(recipe.styles, &mesh);
@@ -402,6 +410,7 @@ pub fn export_brush_project(project: &Project, path: &Path, name: &str) -> Resul
     model.brush_strokes = recipe.brush_strokes.as_slice().to_vec();
     model.groups = recipe.groups;
     model.adaptive_detail = project.adaptive_detail;
+    model.bake_options = project.bake_options();
     let mut piece = Piece::new(name, mesh);
     piece.sdf_model = Some(Box::new(model));
     let bytes = oxy_doc::format::encode(&Scene::new(piece).to_data());
@@ -455,16 +464,17 @@ fn brush_recipe(project: &Project) -> Recipe {
 
 fn sample(
     recipe: &Recipe,
+    project: &Project,
     resolution: u32,
-    adaptive_detail: bool,
 ) -> Result<Option<oxy_mesh::Mesh>, &'static str> {
-    oxy_vdb::model::bake_stack_with_styles(
+    oxy_vdb::model::bake_stack_with_styles_and_options(
         recipe.source.as_ref().map(|base| &base.0),
         recipe.stack(),
         &recipe.styles,
         recipe.brush_strokes.as_slice(),
         resolution,
-        adaptive_detail,
+        project.adaptive_detail,
+        project.bake_options(),
     )
 }
 
@@ -480,7 +490,7 @@ impl SampledPreviewCache {
         validate(project)?;
         let recipe = brush_recipe(project);
         self.0
-            .pages_with_styles(
+            .pages_with_styles_and_options(
                 recipe.source.as_ref().map(|base| &base.0),
                 recipe.stack(),
                 &recipe.styles,
@@ -488,6 +498,7 @@ impl SampledPreviewCache {
                 None,
                 project.sample_resolution(),
                 project.adaptive_detail,
+                project.bake_options(),
             )
             .map_err(String::from)
     }
@@ -496,7 +507,7 @@ impl SampledPreviewCache {
         validate(project)?;
         let recipe = brush_recipe(project);
         self.0
-            .mesh_with_styles(
+            .mesh_with_styles_and_options(
                 recipe.source.as_ref().map(|base| &base.0),
                 recipe.stack(),
                 &recipe.styles,
@@ -504,6 +515,7 @@ impl SampledPreviewCache {
                 None,
                 project.sample_resolution(),
                 project.adaptive_detail,
+                project.bake_options(),
             )
             .map_err(String::from)
     }
@@ -513,12 +525,7 @@ impl SampledPreviewCache {
 /// The viewport uses OxyBrush's editable resolution ceiling.
 pub fn sampled_preview(project: &Project) -> Result<Option<oxy_mesh::Mesh>, String> {
     validate(project)?;
-    sample(
-        &brush_recipe(project),
-        project.sample_resolution(),
-        project.adaptive_detail,
-    )
-    .map_err(String::from)
+    sample(&brush_recipe(project), project, project.sample_resolution()).map_err(String::from)
 }
 
 /// Build the same full-resolution, colored surface used by GLB export,
@@ -526,20 +533,17 @@ pub fn sampled_preview(project: &Project) -> Result<Option<oxy_mesh::Mesh>, Stri
 pub fn bake_mesh(project: &Project) -> Result<oxy_mesh::Mesh, String> {
     validate(project)?;
     if project.requires_sampling() {
-        return sample(
-            &brush_recipe(project),
-            project.bake_resolution,
-            project.adaptive_detail,
-        )?
-        .ok_or_else(|| "The stack has no surface to bake.".into());
+        return sample(&brush_recipe(project), project, project.bake_resolution)?
+            .ok_or_else(|| "The stack has no surface to bake.".into());
     }
     let recipe = project.recipe();
-    oxy_vdb::model::bake_colored_stack(
+    oxy_vdb::model::bake_colored_stack_with_options(
         recipe.stack(),
         recipe.mirrors,
         &recipe.styles,
         project.bake_resolution,
         project.adaptive_detail,
+        project.bake_options(),
     )?
     .ok_or_else(|| "The stack has no surface to bake.".into())
 }
@@ -599,6 +603,12 @@ pub fn bake_brush_link(project: &Project, name: &str) -> Result<BrushLink, Strin
 }
 
 pub(crate) fn validate(project: &Project) -> Result<(), String> {
+    if !project.bake_options().valid() {
+        return Err(format!(
+            "Choose 0 to {} smoothing passes.",
+            oxy_mesh::sdf::BakeOptions::MAX_SMOOTH_PASSES
+        ));
+    }
     project.valid().then_some(()).ok_or_else(|| {
         "One or more SDF shapes, groups, references, or bake settings are invalid.".into()
     })

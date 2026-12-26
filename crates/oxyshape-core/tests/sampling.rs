@@ -165,6 +165,8 @@ fn cached_edits_match_one_shot_geometry_and_colors() {
         compare(&mut cache, &project);
         project.adaptive_detail = true;
         compare(&mut cache, &project);
+        project.smooth_passes = 2;
+        compare(&mut cache, &project);
     }
 }
 
@@ -230,5 +232,10 @@ fn page_stream_matches_fresh_styled_surfaces_across_edits_and_resets() {
         check(&before, false);
         p.adaptive_detail = true;
         check(&p, true);
+        for passes in [2, 0] {
+            p.smooth_passes = passes;
+            check(&p, true);
+            assert_eq!(check(&p, false).0, 0);
+        }
     }
 }

@@ -81,6 +81,7 @@ pub(super) struct Sampler {
 // between bake settings above the preview ceiling need no new contour.
 pub(super) fn same_recipe(input: &Project, project: &Project) -> bool {
     input.adaptive_detail == project.adaptive_detail
+        && input.smooth_passes == project.smooth_passes
         && input.rows == project.rows
         && input.source == project.source
         && input.brush_strokes == project.brush_strokes

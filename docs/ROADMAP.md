@@ -83,6 +83,10 @@ export. Compare the colored surface, wireframe, triangle and vertex
 counts and world dimensions at the chosen bake settings.
 [Baked mesh preview](rfcs/0034-baked-mesh-preview.md)
 
+[Smooth the baked mesh](../README.md#smooth-the-baked-mesh) and keep
+the pass count editable in OxyShape and OxyBrush.
+[Bake settings and exchange](rfcs/0036-mesh-smoothing.md)
+
 [Measure in the viewport](../README.md#measure-in-the-viewport) with a
 two-point ruler, live source dimensions and center distances.
 [Surface and grid measurements](rfcs/0030-measurements.md)

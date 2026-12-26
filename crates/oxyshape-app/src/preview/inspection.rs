@@ -173,6 +173,9 @@ mod tests {
         project.adaptive_detail = !project.adaptive_detail;
         assert!(!view.matches(&project));
         project.adaptive_detail = !project.adaptive_detail;
+        project.smooth_passes = 2;
+        assert!(!view.matches(&project));
+        project.smooth_passes = 0;
         project.rows[1].primitive_mut().unwrap().center.y += 1.;
         assert!(!view.matches(&project));
         project.rows = view.source.rows.clone();

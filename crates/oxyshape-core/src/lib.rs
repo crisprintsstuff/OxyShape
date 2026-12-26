@@ -166,6 +166,12 @@ pub struct Project {
     pub bake_resolution: u32,
     #[serde(default)]
     pub adaptive_detail: bool,
+    #[serde(default, skip_serializing_if = "no_smoothing")]
+    pub smooth_passes: u8,
+}
+
+fn no_smoothing(passes: &u8) -> bool {
+    *passes == 0
 }
 
 impl Default for Project {
@@ -206,6 +212,7 @@ impl Default for Project {
             ],
             bake_resolution: 128,
             adaptive_detail: false,
+            smooth_passes: 0,
         }
     }
 }
@@ -306,6 +313,12 @@ impl Recipe {
 }
 
 impl Project {
+    pub fn bake_options(&self) -> sdf::BakeOptions {
+        sdf::BakeOptions {
+            smooth_passes: self.smooth_passes,
+        }
+    }
+
     pub fn sample_resolution(&self) -> u32 {
         self.bake_resolution.min(sdf::MAX_RESOLUTION)
     }
@@ -337,7 +350,8 @@ impl Project {
     }
 
     pub fn valid(&self) -> bool {
-        if self.reference_bytes() > reference::PNG_BUDGET
+        if !self.bake_options().valid()
+            || self.reference_bytes() > reference::PNG_BUDGET
             || !self.references.values().all(Reference::valid)
             || self.rows.len() > MAX_SHAPES
             || !self.rows.iter().all(Row::valid_names)
