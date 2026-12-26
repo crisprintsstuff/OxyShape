@@ -315,14 +315,14 @@ impl Preview {
         let mut baked = None;
         if let Some(view) = &mut self.inspection
             && view.visible
-            && let Some(mesh) = &mut view.mesh
+            && let Some(result) = &mut view.result
         {
             if view.upload {
                 self.renderer.sync(
                     device,
                     queue,
                     inspection::MESH_ID,
-                    mesh,
+                    &mut result.mesh,
                     oxy_render::DEFAULT_SPLIT_ANGLE_DEG,
                     view.wireframe,
                 );

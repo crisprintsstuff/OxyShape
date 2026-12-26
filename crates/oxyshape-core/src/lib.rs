@@ -22,6 +22,7 @@ pub use strokes::VolumeStrokes;
 
 use glam::{EulerRot, Vec3};
 pub use oxy_mesh::symmetry::Axis;
+pub use oxy_mesh::topo::{ImportTopologyReport as MeshHealth, inspect_import as inspect_mesh};
 pub use oxy_mesh::{Aabb, Mesh, sdf};
 use sdf::{
     BlendProfile, Group, MAX_SHAPES, OperandMirrors, OperandStyle, OperandStyles, OperandSymmetry,

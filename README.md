@@ -45,18 +45,38 @@ in the native project.
 4. Choose **File → Save** to keep the editable recipe in a `.oxyshape` project. To copy a saved SDF recipe from OxyBrush Beta, choose **File → Import OxyBrush recipe…** and select a piece. OxyShape reads the saved stack and warns about later sculpt or vertex paint edits. See [converted meshes](#edit-a-converted-mesh) for recipes that start with a mesh.
 5. Set the resolution in **Mesh bake**, [inspect the surface](#inspect-the-baked-mesh) and choose **Bake GLB…**. In OxyBrush, choose **File → Import mesh as piece…** and open the GLB. The `.oxyshape` project remains editable for later bakes. If OxyBrush reports scaling the GLB to match a scene with very different units, undo the scale adjustment once to keep the baked size.
 
+### Choose a bake quality
+
+Use **Mesh bake → Quality** to set resolution and adaptive detail together.
+
+| Quality | Resolution | Adaptive detail | Suggested use |
+| --- | ---: | --- | --- |
+| Draft | 64 | On | Quick checks with fewer triangles on smooth areas |
+| Standard | 128 | Off | New projects and editable OxyBrush exchange |
+| High | 256 | Off | Inspect smaller details before export |
+| Ultra | 512 | Off | Fine geometry when bake time and memory allow |
+
+Adjust **Resolution** or **Adaptive detail** separately at any time.
+**Custom** means the settings differ from all four presets. Undo restores
+both values in one step. Editable `.oxb` export requires 128 or lower.
+
 ### Inspect the baked mesh
 
-In **Mesh bake**, choose a resolution and **Adaptive detail**, then
-turn on **Baked preview**. The live view stays visible until the full
-stack finishes baking. Use **Wireframe** to see the polygon edges.
-Both switches are also in **View**.
+In **Mesh bake**, choose a [quality preset](#choose-a-bake-quality) or
+adjust the settings manually, then turn on **Baked preview**. The live
+view stays visible until the full stack finishes baking. Use **Wireframe**
+to see the polygon edges. Both switches are also in **View**.
 
-![A colored embossed pad with polygon edges and bake statistics](docs/images/baked-mesh.png)
+![Draft wireframe on an embossed pad with Mesh health expanded](docs/images/baked-mesh.png)
 
 - Check the vertex and triangle counts and the world X × Y × Z size
   in model units. The wireframe hides internal polygon diagonals where
   possible. It is available up to 10 million triangles.
+- Expand **Mesh health** to check open edges, non-manifold edges,
+  degenerate or duplicate triangles and winding conflicts. A warning
+  gives advice for each finding. Adjust the model or resolution and
+  preview again to check the result. These checks leave geometry
+  untouched and do not measure wall thickness or detect self-intersections.
 - Orbit, zoom or use the [ruler](#measure-in-the-viewport) on the baked
   surface. Press **Esc** to leave the ruler, then **Esc** to return
   to live modeling. Turn the preview back on to compare at the same

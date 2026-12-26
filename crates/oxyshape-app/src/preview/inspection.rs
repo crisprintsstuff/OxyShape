@@ -2,16 +2,17 @@
 //! The existing bake queue serializes inspection with exports. A reply can only
 //! belong to the pending snapshot, even if the user has since left the view.
 use super::{Preview, sampled};
+use crate::bake::BakedPreview;
 use eframe::egui;
 use oxy_render::MAX_WIREFRAME_TRIANGLES;
-use oxyshape_core::{Mesh, Project};
+use oxyshape_core::{Mesh, MeshHealth, Project};
 
 // Sampled pages allocate IDs starting at one.
 pub(super) const MESH_ID: u64 = 0;
 
 pub(super) struct Inspection {
     source: Project,
-    pub mesh: Option<Box<Mesh>>,
+    pub result: Option<Box<BakedPreview>>,
     pub visible: bool,
     pub wireframe: bool,
     pub upload: bool,
@@ -21,7 +22,7 @@ impl Inspection {
     fn pending(source: Project) -> Self {
         Self {
             source,
-            mesh: None,
+            result: None,
             visible: true,
             wireframe: false,
             upload: false,
@@ -42,7 +43,7 @@ impl Preview {
     pub fn inspection_pending(&self) -> bool {
         self.inspection
             .as_ref()
-            .is_some_and(|view| view.mesh.is_none())
+            .is_some_and(|view| view.result.is_none())
     }
 
     pub fn wireframe(&self) -> bool {
@@ -66,19 +67,23 @@ impl Preview {
         }
     }
 
-    pub(super) fn inspected_mesh(&self) -> Option<&Mesh> {
+    fn visible_result(&self) -> Option<&BakedPreview> {
         self.inspection
             .as_ref()
             .filter(|view| view.visible)?
-            .mesh
+            .result
             .as_deref()
+    }
+
+    pub(super) fn inspected_mesh(&self) -> Option<&Mesh> {
+        self.visible_result().map(|result| &result.mesh)
     }
 
     /// Returns true only when the caller needs to start a new background bake.
     pub fn toggle_inspection(&mut self, project: &Project) -> bool {
         self.change();
         if let Some(view) = &mut self.inspection {
-            if view.mesh.is_none() {
+            if view.result.is_none() {
                 // The worker can finish, but its reply will be discarded.
                 self.inspection = None;
             } else {
@@ -93,10 +98,10 @@ impl Preview {
         true
     }
 
-    pub fn receive_mesh(&mut self, mesh: Box<Mesh>) {
+    pub fn receive_mesh(&mut self, result: Box<BakedPreview>) {
         if let Some(view) = &mut self.inspection {
             self.renderer.set_sdf_preview(&self.state.device, None);
-            view.mesh = Some(mesh);
+            view.result = Some(result);
             view.upload = true;
             self.change();
         }
@@ -116,7 +121,8 @@ impl Preview {
     }
 
     pub fn mesh_statistics(&self, ui: &mut egui::Ui) {
-        if let Some(mesh) = self.inspected_mesh() {
+        if let Some(result) = self.visible_result() {
+            let mesh = &result.mesh;
             let size = mesh.bounds().extent();
             ui.horizontal_wrapped(|ui| {
                 ui.label(format!("{} vertices", count(mesh.vertex_count())));
@@ -128,6 +134,7 @@ impl Preview {
                 size.x, size.y, size.z
             ))
             .on_hover_text("Baked bounds along world X, Y and Z in model units.");
+            mesh_health(ui, &result.health);
             if !self.can_wireframe() {
                 ui.weak("Wireframe is unavailable above 10 million triangles.");
             }
@@ -145,6 +152,67 @@ impl Preview {
             None => "Baking mesh · Esc to return".into(),
         }
     }
+}
+
+fn findings(report: &MeshHealth) -> [(&'static str, usize, &'static str); 5] {
+    [
+        (
+            "Open edges",
+            report.topology.boundary_edge_count,
+            "Only one face touches this edge. Check thin walls and gaps.",
+        ),
+        (
+            "Non-manifold edges",
+            report.topology.non_manifold_edge_count,
+            "More than two faces share an edge. Separate touching surfaces or increase their overlap.",
+        ),
+        (
+            "Degenerate triangles",
+            report.topology.degenerate_triangle_count + report.zero_area_triangles,
+            "Repeated vertices or zero area. Check very small features and try another resolution.",
+        ),
+        (
+            "Duplicate triangles",
+            report.duplicate_triangles,
+            "Extra faces share the same three vertices. Check for coincident surfaces.",
+        ),
+        (
+            "Winding conflicts",
+            report.inconsistent_winding_edges,
+            "Adjacent faces run in the same direction along an edge. Check the source mesh and face orientation.",
+        ),
+    ]
+}
+
+fn mesh_health(ui: &mut egui::Ui, report: &MeshHealth) {
+    let warning = report.has_findings();
+    let title = if warning {
+        egui::RichText::new("Mesh health · Warning").color(ui.visuals().warn_fg_color)
+    } else {
+        egui::RichText::new("Mesh health · Passed").color(egui::Color32::LIGHT_GREEN)
+    };
+    egui::CollapsingHeader::new(title)
+        .default_open(warning)
+        .show(ui, |ui| {
+            let checks = findings(report);
+            egui::Grid::new("mesh health counts").show(ui, |ui| {
+                for (label, amount, tip) in checks {
+                    let mut value = egui::RichText::new(count(amount)).monospace();
+                    if amount > 0 {
+                        value = value.color(ui.visuals().warn_fg_color);
+                    }
+                    ui.label(label).on_hover_text(tip);
+                    ui.label(value);
+                    ui.end_row();
+                }
+            });
+            for (_, amount, tip) in checks {
+                if amount > 0 {
+                    ui.small(tip);
+                }
+            }
+            ui.weak("These checks exclude self-intersections and wall thickness.");
+        });
 }
 
 fn count(n: usize) -> String {
@@ -178,6 +246,26 @@ mod tests {
         project.rows = view.source.rows.clone();
         project.rows[0].style_mut().color = Some([22, 144, 203]);
         assert!(!view.matches(&project));
+    }
+
+    #[test]
+    fn health_counts_open_pinched_flat_and_duplicated_faces() {
+        use glam::Vec3;
+        let check = |triangles, expected| {
+            let mesh = Mesh::new(
+                vec![Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z, -Vec3::Y, -Vec3::X],
+                triangles,
+            );
+            let report = oxyshape_core::inspect_mesh(&mesh);
+            assert_eq!(findings(&report).map(|(_, n, _)| n), expected);
+            assert_eq!(report.has_findings(), expected != [0; 5]);
+        };
+        check(vec![[0, 1, 2], [1, 0, 3], [2, 1, 3], [0, 2, 3]], [0; 5]);
+        check(vec![[0, 1, 2]], [3, 0, 0, 0, 0]);
+        check(vec![[0, 1, 2], [1, 0, 3], [0, 1, 4]], [6, 1, 0, 0, 0]);
+        check(vec![[0, 1, 5]], [3, 0, 1, 0, 0]);
+        check(vec![[0, 1, 2], [1, 0, 2]], [0, 0, 0, 1, 0]);
+        check(vec![[0, 1, 2], [0, 1, 3]], [4, 0, 0, 0, 1]);
     }
 
     #[test]

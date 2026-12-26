@@ -644,8 +644,71 @@ pub(super) fn vector(
     });
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BakePreset {
+    name: &'static str,
+    resolution: u32,
+    adaptive: bool,
+}
+
+impl BakePreset {
+    const ALL: [Self; 4] = [
+        Self {
+            name: "Draft",
+            resolution: 64,
+            adaptive: true,
+        },
+        Self {
+            name: "Standard",
+            resolution: 128,
+            adaptive: false,
+        },
+        Self {
+            name: "High",
+            resolution: 256,
+            adaptive: false,
+        },
+        Self {
+            name: "Ultra",
+            resolution: 512,
+            adaptive: false,
+        },
+    ];
+
+    fn current(project: &Project) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| {
+            (p.resolution, p.adaptive) == (project.bake_resolution, project.adaptive_detail)
+        })
+    }
+
+    fn apply(self, project: &mut Project) {
+        project.bake_resolution = self.resolution;
+        project.adaptive_detail = self.adaptive;
+    }
+}
+
 pub fn bake_settings(ui: &mut egui::Ui, project: &mut Project) {
-    ui.horizontal(|ui| {
+    // Derive the label from the recipe, including after undo or editable import.
+    let current = BakePreset::current(project);
+    egui::Grid::new("bake settings").show(ui, |ui| {
+        ui.label("Quality");
+        egui::ComboBox::from_id_salt("bake quality")
+            .selected_text(current.map_or("Custom", |p| p.name))
+            .show_ui(ui, |ui| {
+                for preset in BakePreset::ALL {
+                    let detail = if preset.adaptive { " · Adaptive" } else { "" };
+                    let label = format!("{} · {}{detail}", preset.name, preset.resolution);
+                    if ui
+                        .selectable_label(current == Some(preset), label)
+                        .clicked()
+                    {
+                        preset.apply(project);
+                    }
+                }
+            })
+            .response
+            .on_hover_text("Choose a preset or adjust resolution and adaptive detail below.");
+        ui.end_row();
         ui.label("Resolution");
         egui::ComboBox::from_id_salt("bake resolution")
             .selected_text(project.bake_resolution.to_string())
@@ -658,6 +721,66 @@ pub fn bake_settings(ui: &mut egui::Ui, project: &mut Project) {
                     );
                 }
             });
+        ui.end_row();
     });
-    ui.checkbox(&mut project.adaptive_detail, "Adaptive detail");
+    ui.checkbox(&mut project.adaptive_detail, "Adaptive detail")
+        .on_hover_text(
+            "Use larger triangles on smooth areas and keep fine detail near volume strokes.",
+        );
+    if project.bake_resolution > oxyshape_core::sdf::MAX_RESOLUTION {
+        ui.weak(format!(
+            "For editable .oxb export, use {} or lower.",
+            oxyshape_core::sdf::MAX_RESOLUTION
+        ));
+    }
+}
+
+#[cfg(test)]
+mod bake_tests {
+    use super::*;
+    use crate::session::Session;
+
+    #[test]
+    fn quality_tracks_the_recipe_and_each_preset_is_one_edit() {
+        let original = Project::default();
+        assert_eq!(BakePreset::current(&original).unwrap().name, "Standard");
+        let mut session = Session::new(original.clone(), None, "Test".into(), false);
+        for (preset, expected) in
+            BakePreset::ALL
+                .into_iter()
+                .zip([(64, true), (128, false), (256, false), (512, false)])
+        {
+            let before = session.current.clone();
+            preset.apply(&mut session.current.project);
+            let p = &session.current.project;
+            assert_eq!((p.bake_resolution, p.adaptive_detail), expected);
+            assert_eq!(BakePreset::current(p), Some(preset));
+            assert_eq!(original.rows, p.rows);
+            assert!(p.valid());
+            session.record(before.clone());
+            assert!(session.undo());
+            assert_eq!(session.current.project, before.project);
+            assert!(session.redo());
+            assert_eq!(BakePreset::current(&session.current.project), Some(preset));
+        }
+    }
+
+    #[test]
+    fn custom_settings_survive_inspection_and_selecting_the_current_preset_is_a_noop() {
+        let mut session = Session::new(Project::default(), None, "Test".into(), false);
+        let before = session.current.clone();
+        BakePreset::current(&before.project)
+            .unwrap()
+            .apply(&mut session.current.project);
+        session.record(before);
+        assert!(!session.dirty() && !session.can_undo());
+        for (resolution, adaptive) in [(48, true), (64, false), (128, true), (384, false)] {
+            let project = Project {
+                bake_resolution: resolution,
+                adaptive_detail: adaptive,
+                ..Project::default()
+            };
+            assert_eq!(BakePreset::current(&project), None);
+        }
+    }
 }

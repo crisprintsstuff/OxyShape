@@ -41,6 +41,26 @@ shaded image.
 cargo test --locked -p oxyshape-core --test modeling baked_wireframe -- --ignored
 ```
 
+## Bake quality and mesh health
+
+Start from Standard, choose Draft and undo once. Verify that both
+settings return to 128 with adaptive detail off. Redo, save and reopen.
+Check that Draft returns, then enable **Baked preview** and expand
+**Mesh health**. Orbit and toggle wireframe. The counts should stay
+fixed. Choose High and check that the old report disappears and the
+editable export limit appears. Switch to 384 and check for Custom.
+
+For a warning example, open the [coarse cylinder cut](../crates/oxyshape-core/tests/data/coarse-cut.oxyshape).
+The original v1 project uses resolution 33 and adaptive detail. On Linux
+the preview reported 12 zero-area triangles with no open edges. Switching
+to Draft and baking again cleared the warning. Counts may change with
+the mesher. The original recipe remains editable.
+
+The workspace tests check the five diagnostic counts against original
+meshes and compare the worker report with the actual colored bake.
+They also reopen native projects at all four presets and exchange
+Draft, Standard and a custom resolution of 80 through editable OXB.
+
 ## Relief edges
 
 The workspace tests probe a raised pad and a grouped recess, each with a

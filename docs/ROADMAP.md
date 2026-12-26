@@ -78,6 +78,11 @@ edits, update changed surface regions and refine the mesh after modeling drags.
 
 ## Viewport tools
 
+[Choose a bake quality](../README.md#choose-a-bake-quality) or adjust
+resolution and adaptive detail separately. Review edge and triangle
+warnings in the preview before exporting.
+[Bake quality and mesh health](rfcs/0035-bake-quality-and-health.md)
+
 [Inspect the baked mesh](../README.md#inspect-the-baked-mesh) before
 export. Compare the colored surface, wireframe, triangle and vertex
 counts and world dimensions at the chosen bake settings.
