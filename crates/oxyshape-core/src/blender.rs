@@ -37,6 +37,7 @@ fn encode(project: &Project) -> Result<(Vec<u8>, usize), String> {
     if let Some(base) = &project.source
         && project.rows.is_empty()
         && project.brush_strokes.is_empty()
+        && project.smooth_passes == 0
     {
         return encode_mesh(base.0.positions(), base.0.triangles(), &[]);
     }
@@ -224,6 +225,19 @@ mod tests {
         assert!(send(&project, folder).is_err());
         assert_eq!(fs::read(outgoing).unwrap(), b"unrelated file");
         assert_eq!(fs::read(incoming).unwrap(), input);
+    }
+
+    #[test]
+    fn smoothing_a_bare_blender_source_uses_the_baked_result() {
+        let mut project = decode(&tetrahedron()).unwrap();
+        project.bake_resolution = 32;
+        project.smooth_passes = 2;
+        let mesh = bake_mesh(&project).unwrap();
+        assert!(mesh.triangle_count() > 4);
+        assert_eq!(
+            encode(&project).unwrap(),
+            encode_mesh(&mesh.positions, &mesh.triangles, &mesh.color).unwrap()
+        );
     }
 
     #[test]

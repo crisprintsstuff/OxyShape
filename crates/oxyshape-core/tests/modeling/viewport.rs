@@ -611,3 +611,20 @@ fn baked_wireframe_toggles_without_replacing_the_surface() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn smoothing_preserves_the_bore_and_colored_plate_silhouette() {
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/smoothing-v31.oxb");
+    let mut project = oxyshape_core::open_brush_recipes(&fixture)
+        .unwrap()
+        .remove(0)
+        .project;
+    project.smooth_passes = 4;
+    compare_stack(Case {
+        name: "smoothed plate",
+        project,
+        probes: vec![(0.45, 0., None), (0., 0., Some(0.3))],
+    });
+}

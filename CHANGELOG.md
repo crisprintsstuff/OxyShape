@@ -10,6 +10,9 @@
 - [Preview the baked mesh](README.md#inspect-the-baked-mesh) before
   export. Toggle wireframe, check vertex and triangle counts, and
   measure the finished surface without writing a file.
+- [Smooth the baked mesh](README.md#smooth-the-baked-mesh) with one to
+  four passes. Smoothing defaults to Off. Enabling it requires native
+  project v23 and SDFM v31 for editable OxyBrush exchange.
 
 ## [0.1.0-alpha.10](docs/releases/v0.1.0-alpha.10.md)
 

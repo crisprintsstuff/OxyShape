@@ -997,6 +997,7 @@ impl OxyShapeApp {
                     ui.label("Saves and exports include the full stack.");
                 }
                 editor::bake_settings(ui, project);
+                editor::smoothing(ui, project);
                 ui.horizontal_wrapped(|ui| {
                     let mut inspect = self.preview.inspecting();
                     if ui.add_enabled(can_inspect, egui::Checkbox::new(&mut inspect, "Baked preview"))

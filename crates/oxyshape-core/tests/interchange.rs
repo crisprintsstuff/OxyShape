@@ -126,11 +126,11 @@ fn invalid_projects_and_empty_bakes_leave_existing_files_intact() {
     assert!(bake_glb(&project, &mesh_path, "Empty").is_err());
     assert_eq!(std::fs::read(&mesh_path).unwrap(), b"existing file");
 
-    std::fs::write(&project_path, b"{\"version\":23}").unwrap();
+    std::fs::write(&project_path, b"{\"version\":24}").unwrap();
     assert!(
         open_project(&project_path)
             .unwrap_err()
-            .contains("version 23")
+            .contains("version 24")
     );
 }
 
@@ -179,6 +179,7 @@ fn mirrored_intersection_reopens_and_bakes_both_sides_on_each_axis() {
             references: Default::default(),
             brush_strokes: Default::default(),
             adaptive_detail: false,
+            smooth_passes: 0,
         };
         save_project(&project, &path).unwrap();
         assert_eq!(project, open_project(&path).unwrap());
@@ -286,6 +287,7 @@ fn tapered_cylinders_keep_their_profile_after_save_and_glb_export() {
             references: Default::default(),
             brush_strokes: Default::default(),
             adaptive_detail: false,
+            smooth_passes: 0,
         };
         save_project(&project, &path).unwrap();
         let reopened = open_project(&path).unwrap();
@@ -382,6 +384,7 @@ fn fillets_and_chamfers_keep_distinct_edge_profiles_after_reopening_and_baking()
             references: Default::default(),
             brush_strokes: Default::default(),
             adaptive_detail: false,
+            smooth_passes: 0,
         };
         save_project(&project, &path).unwrap();
         let reopened = open_project(&path).unwrap();
@@ -477,6 +480,7 @@ fn chamfer_booleans_keep_their_flat_join_after_save_and_glb_export() {
             references: Default::default(),
             brush_strokes: Default::default(),
             adaptive_detail: false,
+            smooth_passes: 0,
         };
         save_project(&project, &path).unwrap();
         let reopened = open_project(&path).unwrap();
@@ -538,6 +542,7 @@ fn spline_sweep_preserves_controls_and_bakes_a_continuous_solid() {
         references: Default::default(),
         brush_strokes: Default::default(),
         adaptive_detail: false,
+        smooth_passes: 0,
     };
     save_project(&project, &path).unwrap();
     let reopened = open_project(&path).unwrap();
@@ -586,6 +591,7 @@ fn tapered_spline_preserves_radii_in_projects_brush_recipes_and_bakes() {
         references: Default::default(),
         brush_strokes: Default::default(),
         adaptive_detail: false,
+        smooth_passes: 0,
     };
     save_project(&project, &file).unwrap();
     let reopened = open_project(&file).unwrap();
@@ -668,6 +674,7 @@ fn color_only_operands_keep_geometry_and_export_ordered_colors_after_reopen() {
         references: Default::default(),
         brush_strokes: Default::default(),
         adaptive_detail: false,
+        smooth_passes: 0,
     };
     let base_bounds = project.recipe().bounds();
     bake_glb(&project, &glb, "Base").unwrap();
@@ -1111,6 +1118,7 @@ fn shell_preserves_the_outside_and_hollows_the_preceding_result() {
             references: Default::default(),
             brush_strokes: Default::default(),
             adaptive_detail: false,
+            smooth_passes: 0,
         };
         let origin = Vec3::new(-0.3, 0.0, 0.15);
         let mut probes = vec![origin];
