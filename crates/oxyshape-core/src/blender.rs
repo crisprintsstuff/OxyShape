@@ -156,7 +156,7 @@ fn decode(bytes: &[u8]) -> Result<Project, String> {
     Ok(Project {
         rows: Vec::new(),
         source: Some(MeshBase(Arc::new(source))),
-        ..Project::default()
+        ..Project::new_document()
     })
 }
 

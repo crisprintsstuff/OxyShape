@@ -195,7 +195,7 @@ struct OxyShapeApp {
 
 impl OxyShapeApp {
     fn new(state: egui_wgpu::RenderState) -> Self {
-        let project = Project::default();
+        let project = Project::new_document();
         let mut preview = Preview::new(state);
         preview.frame(&project);
         Self {
@@ -377,7 +377,7 @@ impl OxyShapeApp {
             Action::New => {
                 let project = Project {
                     rows: Vec::new(),
-                    ..Project::default()
+                    ..Project::new_document()
                 };
                 self.replace_document(Session::new(project, None, "Untitled".into(), false));
                 self.status = Ok(String::new());
@@ -992,6 +992,8 @@ impl OxyShapeApp {
                     });
                     ui.separator();
                 }
+                editor::boolean_colors(ui, project);
+                ui.separator();
                 ui.heading("Mesh bake");
                 if self.isolate {
                     ui.label("Saves and exports include the full stack.");
@@ -1048,7 +1050,9 @@ impl OxyShapeApp {
                 ctx.request_repaint();
                 return;
             }
-            if before.project.rows != self.doc.current.project.rows {
+            if before.project.rows != self.doc.current.project.rows
+                || before.project.color_blend_mode != self.doc.current.project.color_blend_mode
+            {
                 self.preview.change();
                 if dragging {
                     self.preview.edit_motion();

@@ -76,6 +76,28 @@ GLB from the front and at an angle.
 cargo test --locked -p oxyshape-core --test modeling relief_edge_preview -- --ignored --nocapture
 ```
 
+## Boolean colors
+
+Import the [Legacy v29](../crates/oxyshape-core/tests/data/boolean-colors-legacy-v29.oxb)
+and [Continuous v32](../crates/oxyshape-core/tests/data/boolean-colors-continuous-v32.oxb)
+fixtures in turn. Both contain nested groups, red, blue and green
+operands, and a gold paint mask. Switch **Color blending**. Check that
+the chamfer changes from a flat mix to a gradient, the smooth join
+changes gradually and the gold patch stays in place. Undo, redo, save
+and reopen. Inspect the baked result. Changing the mode should dismiss
+the old preview. Export an editable copy with two smoothing passes and
+check both settings on reimport.
+
+The workspace checks compare geometry, colors, native file versions,
+editable exchange and stroke preview updates. The optional GPU test
+compares the direction of RGB changes in a rendered GLB with changes
+in both live viewport qualities. It counts pixels with a change above
+20 in 8-bit RGB distance and requires over 90% agreement.
+
+```sh
+cargo test --locked -p oxyshape-core --test modeling boolean_color_changes -- --ignored --nocapture
+```
+
 ## Mesh smoothing
 
 Import the [two-pass plate](../crates/oxyshape-core/tests/data/smoothing-v31.oxb)

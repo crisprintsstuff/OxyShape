@@ -1,10 +1,21 @@
 use glam::Vec3;
 use oxy_mesh::sdf::{
-    BlendProfile, EdgeProfile, Group, OperandStyle, OperandSymmetry, Operation, Primitive,
-    ReliefEdge, Shape, SplinePoints,
+    BlendProfile, ColorBlendMode, EdgeProfile, Group, OperandStyle, OperandSymmetry, Operation,
+    Primitive, ReliefEdge, Shape, SplinePoints,
 };
 use oxy_mesh::symmetry::Axis;
 use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize, Serialize)]
+#[serde(remote = "ColorBlendMode", rename_all = "snake_case")]
+pub(crate) enum ColorBlendModeDef {
+    Legacy,
+    Continuous,
+}
+
+pub(crate) fn legacy_colors(mode: &ColorBlendMode) -> bool {
+    *mode == ColorBlendMode::Legacy
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(remote = "Shape", rename_all = "snake_case", tag = "kind")]

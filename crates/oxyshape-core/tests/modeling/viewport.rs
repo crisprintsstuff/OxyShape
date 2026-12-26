@@ -93,11 +93,11 @@ impl Viewport {
             tinted: false,
             interactive,
         });
-        self.renderer.set_sdf_preview_with_styles(
+        self.renderer.set_sdf_preview_with_appearance(
             &self.device,
             preview,
             recipe.mirrors,
-            &recipe.styles,
+            recipe.appearance(),
         );
         let side = self.texture.width();
         let target = RenderTarget {
@@ -627,4 +627,60 @@ fn smoothing_preserves_the_bore_and_colored_plate_silhouette() {
         project,
         probes: vec![(0.45, 0., None), (0., 0., Some(0.3))],
     });
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn boolean_color_changes_match_the_reimported_glb() {
+    use oxyshape_core::sdf::ColorBlendMode::{Continuous, Legacy};
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/boolean-colors-continuous-v32.oxb");
+    let mut project = oxyshape_core::open_brush_recipes(&path)
+        .unwrap()
+        .remove(0)
+        .project;
+    let mut camera = Camera {
+        orthographic: true,
+        yaw: 0.,
+        pitch: 0.,
+        ..Camera::default()
+    };
+    camera.frame(project.recipe().bounds());
+    let mut view = Viewport::new();
+    let dir = tempfile::tempdir().unwrap();
+    let glb = dir.path().join("joins.glb");
+    let mut render = |mode, id| {
+        project.color_blend_mode = mode;
+        bake_glb(&project, &glb, "Joins").unwrap();
+        let (_, mut mesh) = oxy_io::import_pieces(&glb).unwrap().pop().unwrap();
+        let item = upload(&mut view, id, &mut mesh);
+        let rgb = |p: &[u8; 4]| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
+        view.draw(&project, &camera, false, &[item]);
+        let baked = view.read_pixels(rgb);
+        let live = [true, false].map(|interactive| {
+            view.draw(&project, &camera, interactive, &[]);
+            view.read_pixels(rgb)
+        });
+        (baked, live)
+    };
+    let (old, previous) = render(Legacy, 1);
+    let (new, current) = render(Continuous, 2);
+    // Compare the direction of visible RGB changes, since lighting and
+    // triangle interpolation can differ between the two renderers.
+    for (before, after) in previous.iter().zip(&current) {
+        let mut changed = 0;
+        let mut matched = 0;
+        for i in 0..old.len() {
+            let delta = new[i] - old[i];
+            if delta.length() > 20. {
+                changed += 1;
+                if delta.dot(after[i] - before[i]) > 0. {
+                    matched += 1;
+                }
+            }
+        }
+        println!("Boolean color changes aligned at {matched}/{changed} pixels");
+        assert!(changed > 500 && matched * 10 > changed * 9);
+    }
 }

@@ -239,3 +239,38 @@ fn page_stream_matches_fresh_styled_surfaces_across_edits_and_resets() {
         }
     }
 }
+
+#[test]
+fn switching_color_modes_recolors_cached_stroke_pages_in_both_directions() {
+    use oxyshape_core::sdf::ColorBlendMode::{Continuous, Legacy};
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/boolean-colors-legacy-v29.oxb");
+    let mut project = oxyshape_core::open_brush_recipes(&path)
+        .unwrap()
+        .remove(0)
+        .project;
+    project.brush_strokes = VolumeStrokes::new(vec![BrushStroke::new(
+        BrushOperation::Subtract,
+        0.16,
+        0.05,
+        vec![Vec3::new(0.4, 0., 0.6)],
+    )])
+    .unwrap();
+    project.smooth_passes = 2;
+    let mut pages = std::collections::BTreeMap::new();
+    let mut cache = SampledPreviewCache::default();
+    let mut whole = SampledPreviewCache::default();
+    for (i, mode) in [Legacy, Continuous, Legacy].into_iter().enumerate() {
+        project.color_blend_mode = mode;
+        let delta = cache.pages(&project).unwrap();
+        assert_eq!(delta.reset, i == 0);
+        assert!(!delta.updates.is_empty());
+        for (key, mesh) in delta.updates {
+            pages.insert(key, mesh.unwrap());
+        }
+        let fresh = oxyshape_core::bake_mesh(&project).unwrap();
+        assert!(faces(pages.values()) == faces([&fresh]));
+        compare(&mut whole, &project);
+        assert!(cache.pages(&project).unwrap().updates.is_empty());
+    }
+}

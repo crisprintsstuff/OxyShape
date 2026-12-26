@@ -620,6 +620,19 @@ fn scalar(ui: &mut egui::Ui, label: &str, value: &mut f32, range: std::ops::Rang
     });
 }
 
+pub fn boolean_colors(ui: &mut egui::Ui, project: &mut Project) {
+    use oxyshape_core::sdf::ColorBlendMode::{Continuous, Legacy};
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Color blending").on_hover_text(
+            "Controls how colors meet across smooth and chamfer joins throughout the stack. Geometry and color-only masks stay the same.",
+        );
+        ui.selectable_value(&mut project.color_blend_mode, Legacy, "Legacy")
+            .on_hover_text("Use the original weights, including a 50/50 mix across chamfers.");
+        ui.selectable_value(&mut project.color_blend_mode, Continuous, "Continuous")
+            .on_hover_text("Ease colors across the full blend. Requires OxyShape v24 and OxyBrush SDFM v32 files.");
+    });
+}
+
 pub fn smoothing(ui: &mut egui::Ui, project: &mut Project) {
     ui.horizontal_wrapped(|ui| {
         ui.label("Smoothing").on_hover_text(
