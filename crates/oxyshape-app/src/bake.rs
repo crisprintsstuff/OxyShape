@@ -1,6 +1,9 @@
 use std::{path::PathBuf, process::Command};
 
-use oxyshape_core::{Mesh, Project, bake_brush_link, bake_glb, bake_mesh, export_brush_project};
+use oxyshape_core::{
+    Mesh, MeshHealth, Project, bake_brush_link, bake_glb, bake_mesh, export_brush_project,
+    inspect_mesh,
+};
 
 pub enum BakeTarget {
     Preview,
@@ -11,8 +14,14 @@ pub enum BakeTarget {
     Tandem(PathBuf, oxyshape_core::blender::tandem::Link),
 }
 
+/// Build the report once on the bake worker and retire it with its mesh.
+pub struct BakedPreview {
+    pub mesh: Mesh,
+    pub health: MeshHealth,
+}
+
 pub enum BakeOutput {
-    Preview(Box<Mesh>),
+    Preview(Box<BakedPreview>),
     Glb(usize),
     Blender(usize),
     Tandem(usize),
@@ -23,7 +32,11 @@ pub enum BakeOutput {
 impl BakeTarget {
     pub fn run(self, project: &Project, name: String) -> Result<BakeOutput, String> {
         match self {
-            Self::Preview => bake_mesh(project).map(Box::new).map(BakeOutput::Preview),
+            Self::Preview => {
+                let mesh = bake_mesh(project)?;
+                let health = inspect_mesh(&mesh);
+                Ok(BakeOutput::Preview(Box::new(BakedPreview { mesh, health })))
+            }
             Self::Tandem(folder, link) => link.publish(project, &folder).map(BakeOutput::Tandem),
             Self::Blender(folder) => {
                 oxyshape_core::blender::send(project, &folder).map(BakeOutput::Blender)
@@ -91,10 +104,13 @@ mod tests {
         };
         project.rows[0].style_mut().color = Some([239, 156, 91]);
         let before = project.clone();
-        let BakeOutput::Preview(mesh) = BakeTarget::Preview.run(&project, "Study".into()).unwrap()
+        let BakeOutput::Preview(result) =
+            BakeTarget::Preview.run(&project, "Study".into()).unwrap()
         else {
             panic!("expected a mesh")
         };
+        let mesh = &result.mesh;
+        assert_eq!(result.health, inspect_mesh(mesh));
         assert!(mesh.is_painted());
         assert!(mesh.vertex_count() > 0 && mesh.triangle_count() > 0);
         assert!(mesh.bounds().extent().min_element() > 1.);

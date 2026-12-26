@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "project": {
+    "rows": [
+      {
+        "type": "shape",
+        "primitive": {
+          "shape": {
+            "kind": "rounded_box",
+            "size": [
+              1.9,
+              1.35,
+              1.65
+            ],
+            "rounding": 0.24,
+            "degrees": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "center": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "operation": "add",
+          "blend": 0.0,
+          "enabled": true
+        }
+      },
+      {
+        "type": "shape",
+        "primitive": {
+          "shape": {
+            "kind": "cylinder",
+            "radius": 0.36,
+            "height": 2.0,
+            "degrees": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "center": [
+            0.54899997,
+            0.0,
+            0.36
+          ],
+          "operation": "subtract",
+          "blend": 0.0,
+          "enabled": true
+        }
+      }
+    ],
+    "bake_resolution": 33,
+    "adaptive_detail": true
+  }
+}

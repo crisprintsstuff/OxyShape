@@ -678,8 +678,8 @@ impl OxyShapeApp {
             }
         }
         self.status = result.map(|output| match output {
-            BakeOutput::Preview(mesh) => {
-                self.preview.receive_mesh(mesh);
+            BakeOutput::Preview(result) => {
+                self.preview.receive_mesh(result);
                 String::new()
             }
             BakeOutput::Tandem(count) => format!(

@@ -1783,3 +1783,32 @@ fn editable_masks_preserve_surface_and_style_slots_across_disabled_rows() {
     assert!(export_brush_project(&project, &empty, "Only masks").is_err());
     assert!(!empty.exists());
 }
+
+#[test]
+fn bake_settings_round_trip_without_quantizing_custom_resolutions() {
+    let dir = tempfile::tempdir().unwrap();
+    let native = dir.path().join("quality.oxyshape");
+    for (resolution, adaptive) in [
+        (64, true),
+        (80, false),
+        (128, false),
+        (256, false),
+        (512, false),
+    ] {
+        let project = Project {
+            bake_resolution: resolution,
+            adaptive_detail: adaptive,
+            ..Project::default()
+        };
+        save_project(&project, &native).unwrap();
+        let reopened = open_project(&native).unwrap();
+        assert_eq!(project, reopened);
+        if resolution <= oxyshape_core::sdf::MAX_RESOLUTION {
+            let brush = dir.path().join(format!("quality-{resolution}.oxb"));
+            export_brush_project(&reopened, &brush, "Quality").unwrap();
+            assert_eq!(open_brush_recipes(&brush).unwrap()[0].project, project);
+        } else {
+            assert!(oxyshape_core::check_brush_export(&reopened).is_err());
+        }
+    }
+}
