@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.1.0-alpha.11](docs/releases/v0.1.0-alpha.11.md)
+
 - [Blend colors continuously](README.md#blend-boolean-colors) across
   smooth and chamfer joins. New documents use Continuous. Older recipes
   keep Legacy colors until you switch. Continuous requires native v24
@@ -14,8 +16,8 @@
   export. Toggle wireframe, check vertex and triangle counts, and
   measure the finished surface without writing a file.
 - [Smooth the baked mesh](README.md#smooth-the-baked-mesh) with one to
-  four passes. Smoothing defaults to Off. Enabling it requires native
-  project v23 and SDFM v31 for editable OxyBrush exchange.
+  four passes. Smoothing defaults to Off. Enabling it requires at least
+  native project v23 and SDFM v31 for editable OxyBrush exchange.
 
 ## [0.1.0-alpha.10](docs/releases/v0.1.0-alpha.10.md)
 
