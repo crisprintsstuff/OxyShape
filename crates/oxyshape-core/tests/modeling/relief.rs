@@ -85,7 +85,20 @@ fn independent_edges_survive_native_and_editable_exchange_and_bake() {
     let returned = open_brush_recipes(&brush).unwrap().remove(0);
     assert_eq!(p, returned.project);
     let glb = dir.path().join("edges.glb");
-    bake_glb(&returned.project, &glb, case.name).unwrap();
+    let inspected = oxyshape_core::bake_mesh(&returned.project).unwrap();
+    assert!(inspected.is_painted());
+    let exported = bake_glb(&returned.project, &glb, case.name).unwrap();
+    assert_eq!(inspected.triangle_count(), exported);
+    let preview_glb = dir.path().join("inspection.glb");
+    oxy_io::export_pieces(
+        &[oxy_io::ExportPiece::new(case.name, &inspected)],
+        &preview_glb,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read(&preview_glb).unwrap(),
+        std::fs::read(&glb).unwrap()
+    );
     case.check_glb(&glb);
 }
 

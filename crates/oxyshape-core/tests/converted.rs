@@ -95,7 +95,11 @@ fn converted_source_survives_cut_preview_bake_and_both_formats() {
     let preview = sampled_preview(&reopened).unwrap().unwrap();
     check_cut(&preview);
     assert!(preview.is_painted());
-    bake_glb(&reopened, &glb, "Block").unwrap();
+    let inspected = oxyshape_core::bake_mesh(&reopened).unwrap();
+    check_cut(&inspected);
+    assert!(inspected.is_painted());
+    let triangles = bake_glb(&reopened, &glb, "Block").unwrap();
+    assert_eq!(inspected.triangle_count(), triangles);
     let baked = oxy_io::import_pieces(&glb).unwrap().remove(0).1;
     check_cut(&baked);
     assert!(baked.is_painted());

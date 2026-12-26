@@ -575,3 +575,39 @@ fn relief_edge_preview_matches_glb() {
     ];
     compare_stack(case);
 }
+
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn baked_wireframe_toggles_without_replacing_the_surface() {
+    let project = Project {
+        bake_resolution: 64,
+        ..Project::default()
+    };
+    let mut mesh = oxyshape_core::bake_mesh(&project).unwrap();
+    let mut viewport = Viewport::new();
+    let mut camera = Camera::default();
+    camera.frame(mesh.bounds());
+    let mut item = upload(&mut viewport, 0, &mut mesh);
+    item.active = true;
+    viewport.draw(&project, &camera, false, &[item]);
+    let solid = viewport.read_pixels(|p| *p);
+    for wireframe in [true, false] {
+        item.wireframe = wireframe;
+        viewport.renderer.sync(
+            &viewport.device,
+            &viewport.queue,
+            item.id,
+            &mut mesh,
+            oxy_render::DEFAULT_SPLIT_ANGLE_DEG,
+            wireframe,
+        );
+        viewport.draw(&project, &camera, false, &[item]);
+        let pixels = viewport.read_pixels(|p| *p);
+        let changed = pixels.iter().zip(&solid).filter(|(a, b)| a != b).count();
+        if wireframe {
+            assert!(changed > 1000, "only {changed} pixels changed");
+        } else {
+            assert_eq!(changed, 0);
+        }
+    }
+}

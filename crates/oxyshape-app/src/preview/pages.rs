@@ -8,6 +8,21 @@ use oxyshape_core::Mesh;
 use super::sampled::{Tier, Update};
 use glam::Vec3;
 
+pub(super) fn piece(id: u64) -> DrawItem {
+    DrawItem {
+        id,
+        // All pages belong to one surface. Never dim sibling pages.
+        active: true,
+        kind: DrawKind::Piece,
+        material: 0,
+        instances: None,
+        wireframe: false,
+        color_map: false,
+        fur_colors: None,
+        glass: None,
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Pages {
     tiers: [BTreeMap<[i32; 3], u64>; 2],
@@ -63,18 +78,7 @@ impl Pages {
                 }
             }
         }
-        self.items.extend(pages.values().map(|&id| DrawItem {
-            id,
-            // All pages belong to one surface. Never dim sibling pages.
-            active: true,
-            kind: DrawKind::Piece,
-            material: 0,
-            instances: None,
-            wireframe: false,
-            color_map: false,
-            fur_colors: None,
-            glass: None,
-        }));
+        self.items.extend(pages.values().map(|&id| piece(id)));
         self.items
             .is_empty()
             .then(|| "No surface at this resolution".into())

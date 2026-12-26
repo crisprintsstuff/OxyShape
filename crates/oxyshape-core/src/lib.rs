@@ -31,8 +31,9 @@ use serde::{Deserialize, Serialize};
 use serde_fields::{GroupDef, PrimitiveDef, StyleDef, style_is_default};
 
 pub use files::{
-    BrushLink, BrushRecipe, SampledPreviewCache, bake_brush_link, bake_glb, check_brush_export,
-    export_brush_project, open_brush_recipes, open_project, sampled_preview, save_project,
+    BrushLink, BrushRecipe, SampledPreviewCache, bake_brush_link, bake_glb, bake_mesh,
+    check_brush_export, export_brush_project, open_brush_recipes, open_project, sampled_preview,
+    save_project,
 };
 
 pub const PROJECT_EXTENSION: &str = "oxyshape";

@@ -43,7 +43,30 @@ in the native project.
 2. Use **Add shape** for a Sphere, Box, Cylinder, Capsule, Rounded box, or Spline. [Click a surface](#select-in-the-viewport) or select a row to edit its dimensions, transform, Boolean operation, and blend. The stack evaluates from top to bottom. Use the checkbox to disable a shape. See [Organize the stack](#organize-the-stack) for insertion, reordering, and grouping.
 3. Drag an arrow’s shaft or tip to move along one axis, a [plane handle](#move-on-a-plane) to move along two, an arc to rotate, or an outer square to scale. Groups scale uniformly. **View → Local gizmo axes** switches move and rotation to local coordinates. Scale uses the shape’s axes. Hold **Shift** to [snap during a drag](#grid-and-snapping) or press **Escape** to cancel. Use [Local scale](#scale-by-a-number) in the inspector for precise resizing.
 4. Choose **File → Save** to keep the editable recipe in a `.oxyshape` project. To copy a saved SDF recipe from OxyBrush Beta, choose **File → Import OxyBrush recipe…** and select a piece. OxyShape reads the saved stack and warns about later sculpt or vertex paint edits. See [converted meshes](#edit-a-converted-mesh) for recipes that start with a mesh.
-5. Set the resolution in **Mesh bake** and choose **Bake GLB…**. In OxyBrush, choose **File → Import mesh as piece…** and open the GLB. The `.oxyshape` project remains editable for later bakes. If OxyBrush reports scaling the GLB to match a scene with very different units, undo the scale adjustment once to keep the baked size.
+5. Set the resolution in **Mesh bake**, [inspect the surface](#inspect-the-baked-mesh) and choose **Bake GLB…**. In OxyBrush, choose **File → Import mesh as piece…** and open the GLB. The `.oxyshape` project remains editable for later bakes. If OxyBrush reports scaling the GLB to match a scene with very different units, undo the scale adjustment once to keep the baked size.
+
+### Inspect the baked mesh
+
+In **Mesh bake**, choose a resolution and **Adaptive detail**, then
+turn on **Baked preview**. The live view stays visible until the full
+stack finishes baking. Use **Wireframe** to see the polygon edges.
+Both switches are also in **View**.
+
+![A colored embossed pad with polygon edges and bake statistics](docs/images/baked-mesh.png)
+
+- Check the vertex and triangle counts and the world X × Y × Z size
+  in model units. The wireframe hides internal polygon diagonals where
+  possible. It is available up to 10 million triangles.
+- Orbit, zoom or use the [ruler](#measure-in-the-viewport) on the baked
+  surface. Press **Esc** to leave the ruler, then **Esc** to return
+  to live modeling. Turn the preview back on to compare at the same
+  camera angle without baking again.
+- Changing the stack or bake settings returns you to live modeling.
+  Turn the preview on again to inspect the new result. Leave isolation
+  and finish pivot editing before previewing the full project.
+
+Previewing keeps the recipe editable and writes no file. Choose **Bake
+GLB…** when you're ready to export.
 
 ### Select in the viewport
 

@@ -24,6 +24,23 @@ surface positions to within 0.02 model units.
 | Smooth seam | A width of 0.4 joins the two spheres. The surface on the centerline reaches Z ≈ 0.196. |
 | Chamfer seam | The same width produces a beveled join reaching Z ≈ 0.385 on the centerline. |
 
+## Baked mesh preview
+
+At resolution 64 inspect the starter model, toggle wireframe and use
+the ruler on the cut. Return to live modeling and compare the camera
+angle. Change adaptive detail and verify that the old result clears.
+Start another preview and press Escape while it bakes. Check that the
+late result leaves the viewport live and the project unchanged.
+
+The workspace tests compare an inspected relief stack with its exported
+GLB and probe the cut on a converted base. On a wgpu adapter, check that
+the wireframe changes visible pixels and switching it off restores the
+shaded image.
+
+```sh
+cargo test --locked -p oxyshape-core --test modeling baked_wireframe -- --ignored
+```
+
 ## Relief edges
 
 The workspace tests probe a raised pad and a grouped recess, each with a
